@@ -94,6 +94,7 @@ void memory_print(void) {
     char host[160];
     host_memory_describe(host, sizeof host);
     say("memory: direct %llu MB, flexible %llu MB, %u mappings, %s", direct >> 20, soft >> 20, mapped.count, host);
+    game_memory_print();
 }
 
 static void publish(void) {

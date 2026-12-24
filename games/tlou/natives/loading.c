@@ -2,7 +2,6 @@
 
 enum { LOADING_SCREEN = 0x1519A70, SCREEN_SHOWN = 1, SCREEN_WAITS = 2, PACKAGE_STATUS = 0x20, STATUS_LOGIN = 10 };
 
-const u8 *game_image(void);
 GuestFn f_0a55800_original;
 
 static bool behind_screen(void) {

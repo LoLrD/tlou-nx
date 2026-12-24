@@ -52,6 +52,7 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 | Name | What it is |
 | --- | --- |
 | `game_patch`, `game_report` | changes to the loaded image; what to print when the port stops |
+| `game_memory_print` | how full the game's own memory pools are, printed after the `memory:` line |
 | `game_settings`, `game_items` | usual values of settings for this game; its own entries in the menu |
 | `game_icons` | the picture where the game keeps the signs of the buttons |
 | `shader_edits` | single words of the game's shaders to change by hash, for the Mac and for `tools/shaders/pack.sh` |
