@@ -5,7 +5,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
 source "$ROOT/tools/mac/queues.sh"
 build_queue "link $GAME"
 mkdir -p "$ROOT/out/switch/inside"
+rm -f "$ROOT/out/switch/inside/edits.bin"
 cp -c "$ROOT/generated/image.bin" "$ROOT/out/shaders/shaders.bin" "$ROOT/out/switch/inside/"
+if [ -f "$ROOT/generated/edits.bin" ]; then
+  cp -c "$ROOT/generated/edits.bin" "$ROOT/out/switch/inside/"
+else
+  echo "no generated/edits.bin: the game will read its archives as they are. The scripts in $GAME_FOLDER/scripts make it, see docs/porting.md" >&2
+fi
 cd "$ROOT/out/switch"
 sips -s format jpeg -s formatOptions 90 -z 256 256 "$DISC_DATA/sce_sys/$ICON" --out icon.jpg > /dev/null
 docker run --rm --cpus 4 -v "$PWD:/w" -w /w -e APP="$APP" -e TITLE="$TITLE" -e AUTHOR="$AUTHOR" -e VERSION="$VERSION" devkitpro/devkita64:20260219 bash -c '

@@ -1,4 +1,5 @@
 #include "packed.h"
+#include "edits.h"
 
 #include <fcntl.h>
 #include <stdlib.h>
@@ -16,6 +17,7 @@ struct Packed {
     u64 *places;
     u8 *kept;
     u32 kept_block, guard;
+    Edits edits;
 };
 
 static struct {
@@ -35,13 +37,14 @@ static u32 scratch_take(void) {
 }
 static void scratch_give(u32 k) { __atomic_store_n(&scratches[k].busy, 0, __ATOMIC_RELEASE); }
 
-Packed *packed_open(int file) {
+Packed *packed_open(int file, const char *path) {
     PackedHead head;
     if (host_read_at(file, &head, sizeof head, 0) != sizeof head || memcmp(head.mark, PACKED_MARK, sizeof head.mark) || head.version != PACKED_LZ4 || head.block > SCRATCH) return NULL;
     Packed *packed = calloc(1, sizeof *packed);
     packed->head = head;
     packed->file = file;
     packed->kept_block = ~0u;
+    packed->edits = edits_for(path);
     packed->places = malloc((head.count + 1ull) * sizeof *packed->places);
     off_t end = lseek(file, 0, SEEK_END);
     PackedFoot foot;
@@ -116,5 +119,6 @@ i64 packed_read(Packed *packed, void *out, u64 size, u64 at) {
         if (!good) return -1;
         done += piece;
     }
+    edits_apply(&packed->edits, out, done, at);
     return (i64)done;
 }

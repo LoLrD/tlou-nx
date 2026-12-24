@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 import argparse
+import ctypes
 import hashlib
 import struct
+import subprocess
 import sys
 import zlib
 from collections import defaultdict
 from dataclasses import dataclass
+from itertools import accumulate
 from pathlib import Path
 
 
@@ -18,10 +21,50 @@ class Entry:
     offset: int
 
 
+class Packed:
+    def __init__(self, path: Path):
+        prefix = subprocess.run(["brew", "--prefix", "lz4"], capture_output=True, text=True, check=True).stdout.strip()
+        self.unpack = ctypes.CDLL(f"{prefix}/lib/liblz4.dylib").LZ4_decompress_safe
+        self.file = path.open("rb")
+        mark, version, self.block, self.size, count, _ = struct.unpack("<8sIIQII", self.file.read(32))
+        if mark != b"RXLZ4BLK" or version != 1:
+            raise ValueError(f"{path} is not a packed archive")
+        self.file.seek(-16, 2)
+        self.file.seek(struct.unpack("<Q", self.file.read(8))[0])
+        self.places = list(accumulate(struct.unpack(f"<{count}I", self.file.read(4 * count)), initial=32))
+        self.at, self.kept, self.kept_block = 0, b"", -1
+
+    def seek(self, at: int):
+        self.at = at
+
+    def read(self, size: int) -> bytes:
+        parts = []
+        while size > 0 and self.at < self.size:
+            index, inside = divmod(self.at, self.block)
+            if index != self.kept_block:
+                self.kept, self.kept_block = self.block_of(index), index
+            piece = self.kept[inside:inside + size]
+            parts.append(piece)
+            self.at += len(piece)
+            size -= len(piece)
+        return b"".join(parts)
+
+    def block_of(self, index: int) -> bytes:
+        self.file.seek(self.places[index])
+        data = self.file.read(self.places[index + 1] - self.places[index])
+        plain = min(self.block, self.size - index * self.block)
+        if len(data) == plain:
+            return data
+        out = ctypes.create_string_buffer(plain)
+        if self.unpack(data, out, len(data), plain) != plain:
+            raise ValueError(f"block {index} is broken")
+        return out.raw
+
+
 class Archive:
     def __init__(self, path: Path):
         self.path = path
-        self.file = path.open("rb")
+        self.file = Packed(path) if path.suffix == ".lz4b" else path.open("rb")
         magic, version, self.method, toc, entry_size, count, self.block, flags = struct.unpack(">4sI4sIIIII", self.file.read(32))
         if magic != b"PSAR":
             raise ValueError(f"{path} is not a plain archive")
@@ -37,8 +80,9 @@ class Archive:
         self.sizes = [int.from_bytes(sizes[k:k + width], "big") for k in range(0, len(sizes) // width * width, width)]
         listing = self.read(self.entries[0])
         names = listing.split(b"\0" if b"\0" in listing else b"\n")
-        for entry, name in zip(self.entries[1:], names):
-            entry.name = name.decode().strip("\0")
+        places = {entry.digest: entry for entry in self.entries[1:]}
+        for name in (name.decode().strip("\0") for name in names if name):
+            places[next(digest for digest in digests(name) if digest in places)].name = name
 
     def blocks(self, entry: Entry):
         self.file.seek(entry.offset)
@@ -52,6 +96,10 @@ class Archive:
 
     def read(self, entry: Entry) -> bytes:
         return b"".join(unpack(data, plain) for data, plain in self.blocks(entry))
+
+
+def digests(name: str) -> list[bytes]:
+    return [hashlib.md5(text.encode()).digest() for text in (name, "/" + name, name.upper(), "/" + name.upper())]
 
 
 def unpack(data: bytes, plain: int) -> bytes:

@@ -110,6 +110,11 @@ tools/shaders/pack.sh
 tools/mac/build.sh switch && tools/switch/link.sh
 ```
 
+`generated/edits.bin` is optional. It lists words to replace while the packed archives are read, so a game can load less without
+packing it again; `base/platform/packed.h` has its layout. A script in `games/<name>/scripts` makes it from the packed data, once
+and before `link.sh`, for example `../venv/bin/python games/tlou/scripts/smaller_textures.py`. Without the file `link.sh` says so
+and the journal shows `edits: off`.
+
 Pack the data once with `tools/pack/pack_game.sh` and `tools/pack/movies.sh`. After that the runs on the Mac take the packed
 data too, and of the disc only `eboot.bin`, `sce_sys` and the other small files are needed. Then make the forwarder with
 `tools/switch/forwarder.sh` and gather the card with `tools/switch/card.sh`. After that only the NRO changes.

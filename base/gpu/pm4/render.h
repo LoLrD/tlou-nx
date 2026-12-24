@@ -66,6 +66,7 @@ EffectStep gpu_effect_step(u64 hash);
 bool gpu_effect_empty(const u32 *flat);
 bool guest_mapping(u64 at, u64 *start, u64 *end);
 u64 guest_mappings_version(void);
+u64 skip_level_from(void);
 
 #ifdef __cplusplus
 }

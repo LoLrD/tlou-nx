@@ -201,7 +201,7 @@ void refresh(Image *image, Access access) {
 }
 
 u32 skip_of(const Image *image) {
-    static const u64 smallest = option(SET_SKIP_LEVEL_FROM);
+    static const u64 smallest = skip_level_from();
     const Surface &surface = image->surface;
     return smallest && compressed(image->format) && surface.levels > 1 && !surface.volume && std::max(surface.width, surface.height) >= smallest;
 }

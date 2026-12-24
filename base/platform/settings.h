@@ -15,6 +15,7 @@ extern "C" {
     X(PICTURE, FRAME_COUNTER, SWITCH, "0", "Frame rate in the corner of the screen") \
     X(SYSTEM, GAME_DATA, TEXT, "", "Folder with the game's files, its usual place when empty") \
     X(SYSTEM, GAME_USER, TEXT, "", "Folder for saves and caches, its usual place when empty") \
+    X(SYSTEM, PACKED_EDITS, SWITCH, "1", "Replace the words listed in edits.bin while reading the packed archives, for smaller textures") \
     X(SYSTEM, DIRECT_MB, NUMBER, "4608", "Direct memory the game sees") \
     X(SYSTEM, FLEXIBLE_MB, NUMBER, "448", "Flexible memory the game sees") \
     X(SYSTEM, MAIN_STACK_KB, NUMBER, "2048", "Stack of the game's main thread") \

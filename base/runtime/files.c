@@ -1,3 +1,4 @@
+#include "edits.h"
 #include "packed.h"
 
 #include <dirent.h>
@@ -61,6 +62,7 @@ void files_start(void) {
         mkdir(path, 0755);
     }
     saves_start();
+    edits_start();
 }
 
 #if HOST_MAC
@@ -137,7 +139,7 @@ static i32 open_file(const char *path, i32 flags, bool posix) {
             if (host < 0 && errno == ENOENT && !(flags & 3)) {
                 strlcat(real, PACKED_SUFFIX, sizeof real);
                 host = open(real, O_RDONLY);
-                if (host >= 0 && !(packed = packed_open(host))) stop("%s cannot be unpacked", real);
+                if (host >= 0 && !(packed = packed_open(host, real))) stop("%s cannot be unpacked", real);
             }
         }
     }
