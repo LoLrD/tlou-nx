@@ -468,9 +468,9 @@ void render_present(const Screen *screen) {
         if (scene && !watched_frame && dispatched - dispatches_before > 300 && frame_number > scene_since + 40) watched_frame = frame_number;
         if (dispatched - dispatches_before <= 300) scene_since = frame_number;
         dispatches_before = dispatched;
+        Image *image = image_screen(screen);
         render_submit();
         if (watched_frame != frame_number - 1 && (!every || frame_number % every)) return;
-        Image *image = image_screen(screen);
         if (!image) return say("frame %llu: no picture at %#llx", frame_number, screen->address);
         static const char *chosen = option_text(SET_SHOT_FOLDER);
         std::string folder = chosen ? chosen : std::string(host_user_folder()) + "/shots";
