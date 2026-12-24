@@ -17,7 +17,7 @@ STRICT = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"]
 TARGETS = {
     "mac": {"flags": ["-target", "arm64-apple-macos15", "-O2", "-DHOST_MAC=1"], "platform": "mac"},
     "switch": {"flags": ["-target", "aarch64-none-elf", "-mcpu=cortex-a57+crc+crypto", "-mno-outline-atomics", "-O2", "-fPIE",
-                         "-ffunction-sections", "-D__SWITCH__=1", "-DHOST_SWITCH=1", "-D_GNU_SOURCE", "-Wno-format", "-nostdlibinc",
+                         "-ffunction-sections", "-D__SWITCH__=1", "-DHOST_SWITCH=1", "-D_GNU_SOURCE", "-nostdlibinc",
                          *(f"-isystem {SYSROOT / path}" for path in ("devkitA64/aarch64-none-elf/include", "libnx/include"))], "platform": "switch"},
 }
 
@@ -52,7 +52,7 @@ def main() -> int:
     lines = ["ninja_required_version = 1.10", f"flags = {' '.join(flags)}", "",
              "rule quiet", f"  command = {cache}clang $flags {' '.join(QUIET)} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
-             "rule strict", f"  command = {cache}clang $flags {' '.join(STRICT)} -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
+             "rule strict", f"  command = {cache}clang $flags {' '.join(STRICT)}{' -Wno-format' if args.target == 'switch' else ''} -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
              "rule metal", f"  command = {cache}clang++ -std=c++23 -target arm64-apple-macos15 -O2 -g -fobjc-arc -fno-strict-aliasing -DHOST_MAC=1 {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
              "  depfile = $out.d", "  deps = gcc", "  description = $in",
