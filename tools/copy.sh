@@ -17,6 +17,7 @@ cp -cp "$ROOT/out/shader/libgcn_recompiler.a" "$ROOT/out/shader/gcn_build_id.h" 
 cp -cRp "$USER_DATA" "$COPY/out/user"
 
 cd "$COPY"
+git update-index -q --refresh || true
 git reset -q --hard
 git clean -fdq
 git checkout -q -b "$NAME"
