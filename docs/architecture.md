@@ -64,6 +64,8 @@ that exists, so there is a moment without `<NAME>`; the next start finishes the 
 - Shaders are translated by `base/third_party/gcn-recompiler`. The Mac does it while the game runs. For the Switch
   `tools/shaders/pack.cpp` turns them into GLSL and compiles them with uam. Reads with a fixed index go to one uniform buffer
   that the processor fills for each call.
+- Nothing checks a buffer's bounds on the Switch, and a stray write lands in the commands or data next to it. So every write a
+  shader makes is compared with the size of its buffer, and a shader with a write that cannot be compared is not packed.
 - `pack.cpp` compiles pixel and compute shaders a second time for speed; `fast_pixels` and `fast_compute` choose that code. In
   a pixel shader a discard comes first, and a small table read by a variable index moves into the uniform buffer too, when the
   index is provably small.

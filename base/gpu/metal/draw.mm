@@ -4,6 +4,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "../pm4/shared.h"
 #include "../shader/effect.h"
 
 Hazards hazards;
@@ -84,7 +85,6 @@ void buffers_bind(const GpuState *state, Stage &stage, id<MTLCommandEncoder> whe
         case GCN_BUFFER_SHARED_MEMORY: {
             u8 *data;
             u32 size = shader->info.shared_memory_size * groups;
-            if (!size) stop("shader %#llx shares memory and the GPU chooses its groups", shader->info.pgm_hash);
             span = upload_room(size, &data);
             break;
         }
@@ -410,6 +410,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         Stage stage = {};
         if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
         if (effect_skip(stage.shader->info.pgm_hash, stage.flat.data(), [&](bool written) { return image_first(stage, written); })) return void(++skipped[SKIP_EFFECT]);
+        if (shared_unsized(stage, groups)) return void(++skipped[SKIP_KIND]);
         shader_running = stage.shader->number;
         u32 copies = gpu_shader_copies(stage.shader->info.pgm_hash, stage.user);
         Copy copy = {};

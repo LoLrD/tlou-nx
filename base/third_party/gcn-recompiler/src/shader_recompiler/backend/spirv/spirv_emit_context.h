@@ -144,11 +144,18 @@ public:
         return last_label;
     }
 
+    void RequireBounds(BufferType type, Id size) const {
+        if (profile.needs_buffer_bounds_checks && !Sirit::ValidId(size)) {
+            UNREACHABLE_MSG("a write into a buffer of type {} without a bound", u32(type));
+        }
+    }
+
     // PS4Recomp: GCN drops out-of-range buffer stores/atomics and returns 0 for out-of-range
     // loads (shadPS4 gets this from Vulkan robustBufferAccess; Metal has no such feature).
     // `size` is the buffer size in elements of the accessed width (invalid Id = unchecked).
     template <typename F>
     void EmitBoundsCheckedStore(BufferType type, Id index, Id size, F&& emit_store) {
+        RequireBounds(type, size);
         if (!Sirit::ValidId(size) && !ProbeGuarded(type)) {
             emit_store();
             return;
@@ -167,6 +174,7 @@ public:
     // Like EmitBoundsCheckedStore, but the access produces a value (atomics): 0 when OOB.
     template <typename F>
     Id EmitBoundsCheckedValue(BufferType buffer_type, Id type, Id zero, Id index, Id size, F&& emit_access) {
+        RequireBounds(buffer_type, size);
         if (!Sirit::ValidId(size) && !ProbeGuarded(buffer_type)) {
             return emit_access();
         }
@@ -554,6 +562,7 @@ private:
     void DefineOutputs();
     void DefinePushDataBlock();
     void DefineBuffers();
+    Id BufferSizeBytes(const BufferDefinition& buffer);
     void DefineImagesAndSamplers();
     void DefineSharedMemory();
     void DefineFunctions();

@@ -234,24 +234,45 @@ Id EmitContext::GetBufferSize(const u32 sharp_idx) {
     return OpSelect(U32[1], stride_zero, num_records, stride_size);
 }
 
+Id EmitContext::BufferSizeBytes(const BufferDefinition& buffer) {
+    constexpr u32 gds_size = 0x10000;
+    switch (buffer.buffer_type) {
+    case BufferType::GdsBuffer:
+        return ConstU32(gds_size);
+    case BufferType::SharedMemory: {
+        const Id groups{OpLoad(U32[3], num_workgroups_id)};
+        const Id count{OpIMul(U32[1], OpCompositeExtract(U32[1], groups, 0),
+                              OpIMul(U32[1], OpCompositeExtract(U32[1], groups, 1),
+                                     OpCompositeExtract(U32[1], groups, 2)))};
+        return OpIMul(U32[1], count, ConstU32(runtime_info.hw.cs.shared_memory_size));
+    }
+    default: {
+        const Id size_type{TypePointer(spv::StorageClass::PushConstant, U32[1])};
+        const Id ptr{profile.deko3d ? OpAccessChain(size_type, push_data_block, ConstU32(PushData::BufSizeIndex),
+                                                    ConstU32(buffer.binding / 4), ConstU32(buffer.binding % 4))
+                                    : OpAccessChain(size_type, push_data_block, ConstU32(PushData::BufSizeIndex),
+                                                    ConstU32(buffer.binding))};
+        return OpLoad(U32[1], ptr);
+    }
+    }
+}
+
 void EmitContext::DefineBufferProperties() {
     if (profile.needs_buffer_bounds_checks) {
         // PS4Recomp: buffer sizes (bytes) come from push_data.buf_sizes[binding].
         for (u32 i = 0; i < buffers.size(); i++) {
             auto& buffer = buffers[i];
             const auto& desc = info.buffers[i];
-            if (buffer.buffer_type != BufferType::Guest || buffer.binding >= NUM_BUFFERS) {
+            const bool own_size = buffer.buffer_type == BufferType::GdsBuffer ||
+                                  buffer.buffer_type == BufferType::SharedMemory;
+            if (!own_size &&
+                (buffer.buffer_type != BufferType::Guest || buffer.binding >= NUM_BUFFERS)) {
                 continue;
             }
             if (profile.deko3d && !desc.is_written) {
                 continue;
             }
-            const Id size_type{TypePointer(spv::StorageClass::PushConstant, U32[1])};
-            const Id ptr{profile.deko3d ? OpAccessChain(size_type, push_data_block, ConstU32(PushData::BufSizeIndex),
-                                                        ConstU32(buffer.binding / 4), ConstU32(buffer.binding % 4))
-                                        : OpAccessChain(size_type, push_data_block, ConstU32(PushData::BufSizeIndex),
-                                                        ConstU32(buffer.binding))};
-            const Id size_bytes{OpLoad(U32[1], ptr)};
+            const Id size_bytes{BufferSizeBytes(buffer)};
             Name(size_bytes, fmt::format("buf{}_size", buffer.binding));
             if (True(desc.used_types & IR::Type::U8) ||
                 ((buffer.misalign & 1) != 0 && True(desc.used_types & IR::Type::U16))) {

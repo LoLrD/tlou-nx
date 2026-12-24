@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "../pm4/shared.h"
 #include "../shader/effect.h"
 
 Late<Stage> late;
@@ -209,6 +210,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     static Bound bound;
     if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
     if (effect_skip(stage.shader->info.pgm_hash, stage.flat.data(), [&](bool written) { return image_first(stage, written); })) return void(++skipped[SKIP_EFFECT]);
+    if (shared_unsized(stage, groups)) return void(++skipped[SKIP_KIND]);
     u32 copies = gpu_shader_copies(stage.shader->info.pgm_hash, stage.user);
     Copy copy = {};
     if (copies && buffer_copy(stage, copies, copy)) return;
