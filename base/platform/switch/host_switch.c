@@ -23,7 +23,7 @@ typedef struct Started {
     struct Started *next;
 } Started;
 
-extern char __start__[];
+extern char _start[];
 
 static Started *running;
 static uint32_t threads_lock, log_lock, read_lock, pad_lock, core_count = OWN_CORES;
@@ -229,7 +229,7 @@ _Noreturn void host_abort(void) {
 
 uint64_t host_symbol(uint64_t pc, const char **name) {
     *name = "nro";
-    return pc - (uint64_t)__start__;
+    return pc - (uint64_t)_start;
 }
 
 void host_install_crash_report(void (*report)(uint64_t, uint64_t, const uint64_t *)) { crash_report = report; }

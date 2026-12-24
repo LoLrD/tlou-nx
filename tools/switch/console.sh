@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "${CONSOLE_ENV:-$HOME/work/gtav/port/tools/mac/console.env}"
+CARD="ftp://$SWITCH_IP:${FTP_PORT:-5000}"
+HOME_FOLDER="/switch/tlou-nx"
+
+ftp() { curl -sS --connect-timeout 5 --retry 3 --retry-delay 2 --retry-all-errors --user "${FTP_USER:-anonymous}:${FTP_PASS:-}" "$@"; }
+names() { ftp --max-time 20 "$CARD$1/" -l | tr -d '\r' | sed 's#.*/##'; }
+
+case "${1:-}" in
+  list) names "${2:-$HOME_FOLDER}" ;;
+  log)
+    TO="$ROOT/out/console/$(date '+%m%d-%H%M%S')"
+    mkdir -p "$TO"
+    present="$(names "$HOME_FOLDER")"
+    for name in log.txt log-before.txt; do
+      if grep -qx "$name" <<< "$present"; then ftp --max-time 100 "$CARD$HOME_FOLDER/$name" -o "$TO/$name"; fi
+    done
+    last="$(names /atmosphere/crash_reports | grep '\.log$' | sort | tail -1 || true)"
+    [ -z "$last" ] || ftp --max-time 60 "$CARD/atmosphere/crash_reports/$last" -o "$TO/$last"
+    ls -la "$TO"
+    ;;
+  deploy)
+    ftp --max-time 600 -T "$ROOT/out/switch/tlou-nx.nro" "$CARD$HOME_FOLDER/tlou-nx.nro"
+    size="$(ftp --max-time 20 -I "$CARD$HOME_FOLDER/tlou-nx.nro" | tr -d '\r' | awk '/Content-Length/ {print $2}')"
+    [ "$size" = "$(stat -f %z "$ROOT/out/switch/tlou-nx.nro")" ] || { echo "the console holds $size bytes"; exit 1; }
+    echo "tlou-nx.nro is on the console, $size bytes"
+    ;;
+  put) ftp --max-time 600 -T "${2:?put FILE NAME}" "$CARD$HOME_FOLDER/${3:?put FILE NAME}" ;;
+  *) echo "console.sh list [FOLDER] | log | deploy | put FILE NAME"; exit 2 ;;
+esac

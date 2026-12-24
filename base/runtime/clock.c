@@ -3,7 +3,13 @@
 #include <string.h>
 #include <time.h>
 
+#if HOST_MAC
+#define COUNTER "cntvct_el0"
 enum { TSC_SCALE = 66 };
+#else
+#define COUNTER "cntpct_el0"
+enum { TSC_SCALE = 83 };
+#endif
 
 typedef struct {
     i64 seconds, rest;
@@ -21,7 +27,7 @@ void clock_start(void) { started = host_now(); }
 
 static u64 counter(void) {
     u64 value;
-    __asm__ volatile("isb\n\tmrs %0, cntvct_el0" : "=r"(value));
+    __asm__ volatile("isb\n\tmrs %0, " COUNTER : "=r"(value));
     return value;
 }
 
