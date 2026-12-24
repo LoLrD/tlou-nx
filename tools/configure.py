@@ -16,6 +16,7 @@ TRANSLATOR = [f"-I{path}" for path in (ROOT / "base" / "recomp", ROOT / "base" /
                                        LIBRARY / "externals" / "magic_enum" / "include", LIBRARY / "externals" / "boost", LIBRARY, LIBRARY / "externals" / "sirit" / "include", LIBRARY / "externals" / "sirit" / "src",
                                        LIBRARY / "externals" / "sirit" / "externals" / "SPIRV-Headers" / "include", LIBRARY / "externals" / "sirit" / "externals" / "SPIRV-Headers" / "include" / "spirv" / "unified1",
                                        ROOT / "out" / "shader", ROOT / "base" / "platform" / "switch")] + ["-w", "-DFMT_USE_NONTYPE_TEMPLATE_ARGS=0"]
+SAMPLED = "-fdebug-info-for-profiling"
 STRICT = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"]
 SWITCH = ["-target", "aarch64-none-elf", "-mcpu=cortex-a57+crc+crypto", "-mno-outline-atomics", "-O2", "-fPIE", "-ffunction-sections", "-fdata-sections", "-D__SWITCH__=1", "-DHOST_SWITCH=1", "-D_GNU_SOURCE", "-nostdlibinc"]
 SYSTEM = [f"-isystem {SYSROOT / path}" for path in ("devkitA64/aarch64-none-elf/include", "libnx/include")]
@@ -66,11 +67,11 @@ def main() -> int:
     lines = ["ninja_required_version = 1.10", f"flags = {' '.join(flags)}", "",
              "rule quiet", f"  command = {cache}clang $flags {' '.join(QUIET)} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
-             "rule strict", f"  command = {cache}clang $flags {' '.join(STRICT)}{' -Wno-format -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} -DGAME_NAME='\"{game.app}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
+             "rule strict", f"  command = {cache}clang $flags {' '.join(STRICT)}{' -Wno-format ' + SAMPLED + ' -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} -DGAME_NAME='\"{game.app}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
              "rule metal", f"  command = {cache}clang++ -std=c++23 -target arm64-apple-macos15 -O2 -g -fobjc-arc -fno-strict-aliasing -DHOST_MAC=1 {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
              "  depfile = $out.d", "  deps = gcc", "  description = $in",
-             "rule cpp", f"  command = {cache}clang++ -std=c++23 {' '.join([*SWITCH, '-nostdinc++', *STANDARD, *SYSTEM])} -fno-strict-aliasing -fvisibility=hidden -DNDEBUG -g1 {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
+             "rule cpp", f"  command = {cache}clang++ -std=c++23 {' '.join([*SWITCH, '-nostdinc++', *STANDARD, *SYSTEM])} -fno-strict-aliasing -fvisibility=hidden -DNDEBUG -g1 {SAMPLED} {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
              "  depfile = $out.d", "  deps = gcc", "  description = $in",
              "rule link", "  command = clang++ -target arm64-apple-macos15 -o $out @$out.rsp $libraries", "  rspfile = $out.rsp",
              "  rspfile_content = $in", "  description = link $out", ""]
