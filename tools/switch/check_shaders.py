@@ -14,7 +14,7 @@ def main() -> int:
     if READER.stat().st_mtime < BUILD.stat().st_mtime:
         print("the Switch build is older than the shader translator, run tools/mac/build.sh switch", file=sys.stderr)
         return 1
-    if build.encode() not in PACK.read_bytes():
+    if set(re.findall(rb"([0-9a-f]{32})-f\d", PACK.read_bytes())) != {build.encode()}:
         print("shaders.bin is from another shader translator, run tools/shaders/pack.sh", file=sys.stderr)
         return 1
     return 0
