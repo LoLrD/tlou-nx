@@ -16,7 +16,7 @@ from iced_x86 import Decoder, Encoder, FlowControl, Instruction, MemorySizeExt, 
 import emit
 import flags as fl
 import flow
-from registers import GENERAL, HIGH, NAMES, XMM, YMM
+from registers import GENERAL, HIGH, NAMES, owner
 from world import World
 import image as images
 
@@ -26,6 +26,7 @@ SKIP = {"PUSH", "POP", "LEAVE", "INT", "INT1", "INT3", "UD2", "RDTSC", "PAUSE", 
         "LODSD", "CLD"} | emit.NOTHING | set(emit.FENCES)
 TINY = 1.2e-38
 FLAGS_READ = {"CMPXCHG": "z", "VPTEST": "zc"}
+READ_ONLY = {"CMP", "TEST", "BT", "VUCOMISS", "VUCOMISD", "VPTEST", "DIV", "IDIV", "MUL"}
 ROTATES = {"ROL", "ROR", "SHLD", "SHRD"}
 ESTIMATES = {"VRCPPS", "VRCPSS", "VRSQRTPS", "VRSQRTSS"}
 DOUBLES = ("PD", "SD", "SD2SI", "2SD", "SD2SS")
@@ -93,6 +94,10 @@ def c_function(number: int, ins: Instruction, world: World) -> tuple[str, int]:
     if known:
         e.plan.stored[ins.ip] = set(known)
     lines = e.translate(ins)
+    if ins.op_count and ins.op0_kind == OpKind.REGISTER and emit.NAME[ins.mnemonic] not in READ_ONLY:
+        target = owner(ins.op0_register)
+        if target and target not in world.written(ins):
+            raise AssertionError(f"{ins} is not seen as a write of {target}")
     head = [f"static void t_{number}(State *s) {{", "Thread *c = &thread; (void)c;"]
     head += [f"u64 {name} = s->g[{k}];" for k, name in enumerate(NAMES)]
     head += [f"V x{k} = s->v[{k}], y{k} = s->v[{16 + k}];" for k in range(16)]

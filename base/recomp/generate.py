@@ -14,7 +14,7 @@ from world import REGION, World
 
 BUCKET = 15
 WORLD: World | None = None
-REFERENCE = re.compile(r"\b(f_[0-9a-f]{7}|imp_\w+|f_missing_\w+)\b")
+REFERENCE = re.compile(r"\b(f_[0-9a-f]{7}(?:_original)?|imp_\w+|f_missing_\w+)\b")
 HEAD = '#include "guest.h"\n#include "regions.h"\n\n'
 
 
@@ -26,9 +26,10 @@ def write(path: Path, text: str) -> bool:
     return True
 
 
-def prepare(executable: Path, names: Path, loose: list[int] | None = None) -> None:
+def prepare(executable: Path, names: Path, replaced: frozenset[int], loose: list[int] | None = None) -> None:
     global WORLD
     WORLD = World(images.load(executable), names, loose)
+    WORLD.replaced = replaced
 
 
 def translate(start: int) -> str:
@@ -44,7 +45,7 @@ def bucket(job: tuple[int, list[int], Path]) -> dict:
     WORLD.missing = set()
     texts = [translate(start) for start in starts]
     body = "\n".join(texts)
-    own = {WORLD.name(start) for start in starts}
+    own = {WORLD.definition(start) for start in starts}
     needed = sorted(set(REFERENCE.findall(body)) - own)
     declared = "".join(f"GuestFn {name};\n" for name in (*sorted(own), *needed))
     changed = write(folder / f"code_{number:03x}.c", HEAD + declared + "\n" + body)
@@ -107,19 +108,19 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=6)
     args = parser.parse_args()
     begin = time.time()
-    prepare(args.executable, args.names)
-    replaced = {int(line.split()[0], 16) for line in args.replaced.read_text().splitlines() if line.strip()} if args.replaced else set()
+    lines = args.replaced.read_text().splitlines() if args.replaced else []
+    replaced = frozenset(int(line.split()[0], 16) for line in lines if line.strip())
+    prepare(args.executable, args.names, replaced)
     buckets = defaultdict(list)
     for start in sorted(WORLD.functions):
-        if start not in replaced:
-            buckets[start >> BUCKET].append(start)
+        buckets[start >> BUCKET].append(start)
     folder = args.output
     folder.mkdir(parents=True, exist_ok=True)
     regions(WORLD, folder)
     tables(WORLD, folder)
     jobs = [(number, starts, folder) for number, starts in sorted(buckets.items(), key=lambda item: -len(item[1]))]
     unsupported, missing, changed = defaultdict(list), set(), 0
-    with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(args.executable, args.names, WORLD.loose)) as pool:
+    with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(args.executable, args.names, replaced, WORLD.loose)) as pool:
         for result in pool.map(bucket, jobs, chunksize=2):
             changed += result["changed"]
             missing.update(result["missing"])

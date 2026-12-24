@@ -18,6 +18,7 @@ for _width, _names in ((64, _64), (32, _32), (16, _16), (8, _8)):
 HIGH = {getattr(Register, n): f for n, f in (("AH", "rax"), ("CH", "rcx"), ("DH", "rdx"), ("BH", "rbx"))}
 XMM = {getattr(Register, f"XMM{i}"): i for i in range(16)}
 YMM = {getattr(Register, f"YMM{i}"): i for i in range(16)}
+WIDEST = {getattr(Register, f"ZMM{i}"): i for i in range(16)}
 
 
 def owner(register: int) -> str | None:
@@ -29,4 +30,6 @@ def owner(register: int) -> str | None:
         return f"x{XMM[register]}"
     if register in YMM:
         return f"x{YMM[register]}"
+    if register in WIDEST:
+        return f"x{WIDEST[register]}"
     return None

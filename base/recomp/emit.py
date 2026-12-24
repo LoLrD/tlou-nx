@@ -400,7 +400,7 @@ class Emitter:
 
     def wrap(self, body: list[str]) -> str:
         arguments = [f"u64 {name}" for name in ARGUMENTS] + ["u64 rsp", "Thread *c"] + [f"V x{i}" for i in range(8)]
-        head = [f"GUEST Ret {self.world.name(self.function.start)}({', '.join(arguments)}) {{", "u64 U; V UV;"]
+        head = [f"GUEST Ret {self.world.definition(self.function.start)}({', '.join(arguments)}) {{", "u64 U; V UV;"]
         own = set(ARGUMENTS) | {"rsp"} | {f"x{i}" for i in range(8)}
         for name in (*NAMES, *VECTORS, *UPPERS):
             if name not in self.used or name in own:

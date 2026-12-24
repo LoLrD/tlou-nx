@@ -29,6 +29,7 @@ class World:
         self.slots = {target: index for target, index, _ in image.imported}
         self.unsupported = defaultdict(list)
         self.setters = {}
+        self.replaced: frozenset[int] = frozenset()
         self.info = InstructionInfoFactory()
         self.stubs: dict[int, str] = {}
         self.missing: set[int] = set()
@@ -86,6 +87,9 @@ class World:
 
     def name(self, start: int) -> str:
         return f"f_{start:07x}"
+
+    def definition(self, start: int) -> str:
+        return self.name(start) + ("_original" if start in self.replaced else "")
 
     def callee(self, target: int) -> str:
         if target in self.functions:
