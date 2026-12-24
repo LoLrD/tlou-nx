@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { HANDLE = 1, STEPS = 256 };
+enum { HANDLE = 1, STEPS = 256, CIRCLE = 0x2000, CROSS = 0x4000 };
 
 typedef struct {
     u32 buttons;
@@ -100,6 +100,11 @@ static void released(PadState *out) {
     out->left[0] = out->left[1] = out->right[0] = out->right[1] = 128;
 }
 
+static u32 laid(u32 buttons, bool by_letter) {
+    if (!by_letter) return buttons;
+    return (buttons & ~(u32)(CIRCLE | CROSS)) | (buttons & CIRCLE ? CROSS : 0) | (buttons & CROSS ? CIRCLE : 0);
+}
+
 static void pad_read(PadState *out) {
     memset(out, 0, sizeof *out);
     released(out);
@@ -108,15 +113,16 @@ static void pad_read(PadState *out) {
     out->connected = 1;
     out->connections = 1;
     out->time = host_now() / 1000;
+    bool by_letter = !strcmp(option_text(SET_BUTTONS), "nintendo");
     HostPad pad;
     if (host_pad(&pad)) {
-        out->buttons = pad.buttons;
+        out->buttons = laid(pad.buttons, by_letter);
         memcpy(out->left, pad.left, sizeof pad.left);
         memcpy(out->right, pad.right, sizeof pad.right);
         memcpy(out->triggers, pad.triggers, sizeof pad.triggers);
     }
     scripted(out);
-    if (menu_takes(out->buttons, out->left)) released(out);
+    if (menu_takes(laid(out->buttons, by_letter), out->left)) released(out);
 }
 
 i32 IMPORT(scePadInit)(void) { return 0; }

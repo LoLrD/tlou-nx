@@ -9,6 +9,7 @@ extern "C" {
 #define SETTINGS(X) \
     X(GAME, GAME_LANGUAGE, TEXT, "auto", "Language the game is told: auto takes the one of the console, or a PS4 number: 1 English, 8 Russian") \
     X(GAME, LOADING_MS, NUMBER, "0", "Milliseconds a frame may spend on loading behind a loading screen, for games that can use it; 0 one step a frame") \
+    X(GAME, BUTTONS, TEXT, "ps4", "ps4: every button by its place, the bottom one confirms; nintendo: A confirms, B goes back") \
     X(GAME, MENU, SWITCH, "1", "Settings over the game on L + R + Minus") \
     X(PICTURE, FRAME_LIMIT, NUMBER, "60", "Most frames a second on the screen: 60, 30, 20") \
     X(PICTURE, FRAME_COUNTER, SWITCH, "0", "Frame rate in the corner of the screen") \
