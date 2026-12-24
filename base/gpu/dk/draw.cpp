@@ -85,7 +85,7 @@ void dispatch_send(const GpuState *state, Stage &stage, const Bound &bound, cons
     for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
     bool aligned = stage_bind(state, stage, bound, DkStage_Compute, counts[0] * counts[1] * counts[2]);
     images_fill(fill_of(stage, groups));
-    if (!groups) hazards.range(arguments, 12, false);
+    if (!groups) hazards.arguments(arguments, 12);
     hazards_place(!groups);
     gpu_stamp(stage.shader->pack->hash, 6, 0, 0);
     u32 split = stage.shader->pack->split;
@@ -171,7 +171,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
             if (color.image) hazards.image(color.image->marks, Use::Draw);
         if (pass.depth.image) hazards.image(pass.depth.image->marks, pass.depth_write || registers.depth_control.stencil_enable ? Use::Draw : Use::Sample);
         if (draw->indexed) hazards.range(index_at, index_size, false), late.read(index_at, index_size);
-        if (draw->indirect) hazards.range(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20), false), late.read(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20));
+        if (draw->indirect) hazards.arguments(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20)), late.read(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20));
     };
     bind();
     if (late.wanted()) late_launch(), bind();
