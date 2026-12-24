@@ -17,11 +17,18 @@ game's GPU commands are translated straight to deko3d. A Mac build with a Metal 
 | `base/gpu/pm4` | PS4 GPU command decoding, texture layouts |
 | `base/gpu/dk`, `base/gpu/metal` | output: deko3d for the Switch, Metal for the Mac |
 | `base/third_party` | shader translator, sound decoder |
-| `games/tlou` | addresses, patches, native functions, settings and scripts of this game |
+| `games/tlou` | `game.env` with the facts of this game, its patches, native functions, settings and scripts |
 | `tools` | builds, runs, checks |
 | `docs` | how the base works and how to add a game |
 
-`base` never names a game or one of its addresses; `tools/check_base.py` checks it.
+`base` and `tools` never name a game, its functions or its shaders; `tools/check_base.py` checks it before every commit after
+`git config core.hooksPath tools/hooks`.
+
+## More
+
+- [How the base works](docs/architecture.md)
+- [Porting a game](docs/porting.md), from a dump to the first frame and the console
+- [Debugging](docs/debugging.md): crashes, pictures, time, scratch copies
 
 ## License
 

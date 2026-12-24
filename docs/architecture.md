@@ -1,0 +1,74 @@
+# How the base works
+
+The game's machine code is translated to C ahead of time, compiled for ARM and linked with a runtime that takes the place
+of the PS4 system. Nothing is translated or compiled on the console.
+
+```
+eboot.bin ──► base/recomp ──► generated/*.c ─┐
+                                             ├─► one program ──► NRO
+base/runtime, base/gpu, base/platform ───────┤
+games/<name>/natives ────────────────────────┘
+recorded shaders ──► tools/shaders/pack ──► shaders.bin, inside the NRO
+```
+
+## Code
+
+- `base/recomp` reads the executable, finds the functions by their unwind tables and writes one C function for each.
+- The PS4 calling convention lies on ARM registers through `swiftcall`: six arguments, `rsp`, the thread context and eight
+  vectors travel in registers, results too.
+- A system function is ordinary C named `imp_<name>`, written with the `IMPORT` macro. Arguments past the sixth are read from
+  the game's stack through `rsp`. A function nobody wrote returns 0 and says so once: `NOT WRITTEN`.
+- An address of the game is an address of the machine. A pointer to a game function is a pointer to our function, so there is
+  no lookup table.
+- `Thread *` belongs to a fiber. A fiber switch changes `fs` inside it.
+- The whole image is loaded, code included, because games keep constants between functions.
+- clang needs `-Xclang -no-enable-noundef-analysis`: unused arguments are passed undefined, and without the flag it removes
+  code that touches them.
+- x86 keeps the order of memory writes between cores and ARM does not. Functions with interlocked instructions, and the ranges
+  in `config/ordered.txt`, are translated with ordered loads and stores.
+
+## Memory
+
+One pool holds the direct and flexible memory of the PS4 and is mapped where the game expects it. On the Switch it is
+committed on first touch, 2 MB at a time. The GPU sees the same memory without copies.
+
+## GPU
+
+- `base/gpu/pm4` decodes the PS4 command buffers. Labels, waits and writes of the command processor live here, and so does
+  `hazards.h`: a call waits for earlier ones only if it reads or writes what they wrote.
+- `base/gpu/dk` and `base/gpu/metal` have the same files with the same meaning:
+
+| File | What it does |
+| --- | --- |
+| `draw` | one draw or dispatch from start to end |
+| `bind` | buffers, constants and textures of a shader (inside `draw` in Metal) |
+| `pass` | render targets, clears, when a pass goes on |
+| `state` | viewport, blending, depth and stencil |
+| `textures` | images over game memory, copies between them, samplers |
+| `memory` | batches, uploads, game memory for the GPU |
+| `shaders` | which variant of a shader fits this call |
+
+- One piece of memory can be several images. The newest write wins, and data moves only when another image is read.
+- A clear through CMASK or HTILE becomes a clear at the start of a pass.
+- In deko3d one thread decides and another records, through the ring in `stream.h`.
+- Shaders are translated by `base/third_party/gcn-recompiler`. The Mac does it while the game runs. For the Switch
+  `tools/shaders/pack.cpp` turns them into GLSL and compiles them with uam. Reads with a fixed index go to one uniform buffer
+  that the processor fills for each call.
+
+## Settings
+
+`base/platform/settings.h` is the only list: name, usual value, meaning. A game gives its own values in
+`games/<name>/natives/settings.c`. What the user sets wins over both: the environment on the Mac, `settings.txt` next to the NRO
+on the Switch, one `NAME=value` a line. The journal starts with everything that was set.
+
+A risky change goes in with a line in this list as its switch. When it has proved itself the switch is deleted; when it has
+lost, the code is.
+
+## Border
+
+`base` and `tools` never name a game, a function address or a shader hash of a game. `tools/check_base.py` looks for them
+before every commit once the hook is installed:
+
+```bash
+git config core.hooksPath tools/hooks
+```

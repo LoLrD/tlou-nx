@@ -1,0 +1,97 @@
+# Porting a game
+
+A new game is a new folder in `games`. If it needs an edit in `base` or `tools` to be named or found, the border is broken.
+
+One checkout builds one game at a time: `generated` and `out` belong to it. `GAME=<name>` picks the game,
+`games/default.txt` names the usual one.
+
+## Tools
+
+A Mac with Apple silicon, clang, ninja, cmake, ccache, Docker, the Vulkan SDK in `~/VulkanSDK`, and two folders next to the
+repository: `venv`, Python with `iced-x86` and `numpy`, and `sysroot`, the headers of devkitA64, libnx and the Switch
+portlibs. Linking for the Switch runs in the `devkitpro/devkita64` image. Rosetta is needed only for the x86 tests.
+
+## 1. Files
+
+Put your own dump next to the repository, in the folder `DATA` names: `../<DATA>/<DISC>/eboot.bin` and the rest of the disc
+beside it. The executable is the one of a decrypted dump, still in its SELF wrapper. Nothing from the dump goes into git.
+
+`games/<name>/game.env` holds every fact the tools need. All of these lines must be there:
+
+| Line | Meaning |
+| --- | --- |
+| `TITLE`, `RUSSIAN_TITLE`, `ICON`, `RUSSIAN_ICON` | names and pictures of the program on the HOME menu, pictures from `sce_sys` |
+| `AUTHOR`, `VERSION` | shown for the NRO |
+| `DISC`, `DATA` | folder of the disc and the folder it lies in |
+| `APP` | name of the NRO and of its folder in `/switch` on the card |
+| `PROGRAM` | program ID of the forwarder, `01…000`, not used by anything else |
+| `WORDS` | more names that must not get into the base |
+| `MOVIES`, `MOVIE_FILES` | folder and pattern of the movies |
+
+`games/<name>/config` steers the translation:
+
+| File | One line |
+| --- | --- |
+| `replaced.txt` | address of a function you write yourself |
+| `patches.txt` | address, old bytes, new bytes |
+| `ordered.txt` | start and end of code that needs the memory order of the PS4 |
+
+`games/<name>/natives` is C linked into the program. It must define `game_patch`, `game_report`, `gpu_shader_copies` and
+`game_settings`; empty bodies are fine to begin with. A replaced function is `GUEST Ret f_<7 digits>(…)`.
+
+## 2. Code
+
+```bash
+GENERATE=1 tools/mac/build.sh mac
+```
+
+The translator prints instructions it does not know. Add them in `base/recomp/emit.py` and check against a real x86:
+
+```bash
+../venv/bin/python tools/test_translator.py
+```
+
+```bash
+../venv/bin/python tools/test_functions.py
+```
+
+## 3. First start on the Mac
+
+```bash
+RENDER=0 tools/mac/run.sh first --seconds 20
+```
+
+Read `out/runs/first/stdout.txt`. `NOT WRITTEN` names the next system function to write in `base/runtime`, `STOP` and `CRASH`
+come with a call stack. Go on until the game asks for frames.
+
+## 4. First frame
+
+```bash
+SHOT_EVERY=60 tools/mac/run.sh first --seconds 60
+```
+
+Pictures are in `out/runs/first/shots`. `INPUT` presses buttons by a script; keep good ones in `games/<name>/scenarios`.
+
+## 5. Switch
+
+```bash
+EXPORT_SHADERS=1 tools/mac/run.sh shaders --seconds 90
+```
+
+```bash
+tools/shaders/pack.sh
+```
+
+```bash
+tools/mac/build.sh switch && tools/switch/link.sh
+```
+
+Then pack the data once with `tools/pack/pack_game.sh` and `tools/pack/movies.sh`, make the forwarder with
+`tools/switch/forwarder.sh` and gather the card with `tools/switch/card.sh`. After that only the NRO changes.
+
+Shaders the Mac never met are written by the console itself to `user/export`; `tools/switch/console.sh shaders` brings them.
+
+## 6. Speed
+
+Measure on the console, not on the Mac. Start with `GPU frame` in the journal and the function profile, both described in
+`debugging.md`.
