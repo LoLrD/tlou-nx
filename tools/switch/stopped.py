@@ -18,7 +18,7 @@ SENT = struct.Struct("<QII")
 REUSED, BEFORE, KEPT = 1, 2, 4
 JOB_DATA, NEAREST, PAGE = 0x100 + 32 + 128, 16, 4096
 HEAD = struct.Struct("<5Q4I")
-ENTRY = struct.Struct("<4Q17I")
+ENTRY = struct.Struct("<5Q18I")
 ITEM_SIZES = (8, 16, 16, 8, 16, 16, 56, 16, 8, 16, 16)
 WORDS, SHADER, BUFFER, HANDLE, DISPATCH, INDIRECT = 3, 6, 7, 8, 9, 10
 REPORT, PROGRAM, SELECT, BIND_PROGRAM, LOAD_AT, LOAD_DATA, SELECTOR, BIND = 0x6C0, 0x800, 0xE0C, 0xE0E, 0x8E3, 0x8E4, 0x8E0, 0x900
@@ -28,6 +28,7 @@ LISTS_SHOWN, COPY_MOST, MOST_GROUPS, MOST_SHARED, MOST_THREADS, MOST_REGISTERS =
 
 Call = namedtuple("Call", "kind count width height hash other arguments fast marked alone")
 Memory = namedtuple("Memory", "gpu cpu size kind")
+Entry = namedtuple("Entry", "hash whole blob_at code_at fast_at stage variant blob_size code_size fast_size split wide push flat words idle table_slot table_from table_words rated textures images buffers")
 Program = namedtuple("Program", "name fast wide textures images buffers at size registers")
 Buffer = namedtuple("Buffer", "at size")
 
@@ -110,17 +111,17 @@ class Pack:
         if data:
             _, size, count, _ = struct.unpack_from("<IIQQ", data)
             for k in range(count):
-                fields = ENTRY.unpack_from(data, 24 + k * size)
-                for place, fast in ((fields[2], False), (fields[3], True)):
-                    if fields[8 if fast else 7]:
-                        entries[place] = (fields, fast)
-                        hashes.setdefault(place, set()).add(f"{fields[0]:016x}")
+                entry = Entry(*ENTRY.unpack_from(data, 24 + k * size))
+                for place, length, fast in ((entry.code_at, entry.code_size, False), (entry.fast_at, entry.fast_size, True)):
+                    if length:
+                        entries[place] = (entry, fast)
+                        hashes.setdefault(place, set()).add(f"{entry.hash:016x}")
         for in_pack, at, size in sorted(record.placed, key=lambda one: one[1]):
-            fields, fast = entries.get(in_pack, (None, False))
+            entry, fast = entries.get(in_pack, (None, False))
             name = " or ".join(sorted(hashes.get(in_pack, {"a shader the pack does not have"})))
-            wide, textures, images, buffers = (fields[10], *fields[18:21]) if fields else (0, TEXTURES, IMAGES, 16)
+            wide, textures, images, buffers = (entry.wide, entry.textures, entry.images, entry.buffers) if entry else (0, TEXTURES, IMAGES, 16)
             registers = 0
-            if data and fields:
+            if data and entry:
                 _, _, control, code_size, programs_at, _ = struct.unpack_from("<6I", data, in_pack)
                 registers = struct.unpack_from("<3I", data, in_pack + programs_at)[2]
                 if data[in_pack + control:in_pack + control + code_size] != record.read(at, code_size):
