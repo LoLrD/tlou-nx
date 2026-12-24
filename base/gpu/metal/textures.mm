@@ -268,6 +268,17 @@ id<MTLTexture> view(Image *image, View wanted) {
     return wanted.texture;
 }
 
+bool stencil_copy(u64 to, u64 from) {
+    Image *source = nullptr, *twin = nullptr;
+    for (auto &[start, image] : images)
+        if (image->is_depth && image->on_gpu && image->stencil == from && (!source || image->order > source->order)) source = image;
+    if (!source) return false;
+    for (auto &[start, image] : images)
+        if (image->on_gpu && image->twin == source->order && (!twin || image->order > twin->order)) twin = image;
+    if (twin) twin->stencil = to;
+    return twin;
+}
+
 }
 
 MTLPixelFormat color_format(DataFormat data, NumberFormat number) {
@@ -348,8 +359,11 @@ Place image_of(const u32 *words, bool written) {
     for (auto at = range.first; at != range.second; ++at)
         if (at->second->on_gpu && (!newest || at->second->order > newest->order)) newest = at->second;
     if (newest && newest->is_depth && !written && newest->surface.pitch == surface.pitch && newest->surface.bits == surface.bits && !newest->stale) return newest->used = frame_number, Place{newest, 0};
-    for (auto &[start, image] : images)
-        if (image->is_depth && image->stencil == address && surface.bits == 8) return image->used = frame_number, Place{image, 0};
+    Image *owner = nullptr;
+    if (surface.bits == 8)
+        for (auto &[start, image] : images)
+            if (image->is_depth && image->stencil == address && (!owner || image->order > owner->order)) owner = image;
+    if (owner && (!newest || owner->order > newest->order)) return owner->used = frame_number, Place{owner, 0};
     Access access = written ? WRITE : READ;
     Place place = find(address, surface, format, false, true, access);
     if (place.image) refresh(place.image, access);
@@ -444,6 +458,7 @@ void image_touch(Image *image) {
     image->stale = false;
     image->order = ++work_order;
     image->fresh = false;
+    image->twin = 0;
     for (u64 page = image->address >> 16; page <= (image->address + image->bytes - 1) >> 16; ++page) touched[page % PAGES] = work_order;
 }
 
@@ -458,6 +473,7 @@ void images_flush(u64 at, u64 size) {
 }
 
 bool images_copy(u64 to, u64 from, u64 size) {
+    if (stencil_copy(to, from)) return true;
     Image *source = nullptr;
     overlapping(from, size, [&](Image *image) {
         if (image->on_gpu && image->address == from && image->bytes <= size && (!source || image->order > source->order)) source = image;
@@ -469,6 +485,7 @@ bool images_copy(u64 to, u64 from, u64 size) {
         [blit_encoder() copyFromTexture:source->texture sourceSlice:0 sourceLevel:level toTexture:target->texture destinationSlice:0 destinationLevel:level sliceCount:source->surface.volume ? 1 : source->surface.layers levelCount:1];
     target->used = frame_number;
     image_touch(target);
+    target->twin = source->order;
     return true;
 }
 

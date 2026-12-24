@@ -37,7 +37,7 @@ struct Image {
     id<MTLTexture> texture;
     std::vector<View> views;
     bool on_gpu, is_depth, fresh, stale;
-    u64 stencil, used;
+    u64 stencil, twin, used;
     Marks marks;
 };
 

@@ -48,7 +48,7 @@ struct Image {
     Room room;
     std::vector<View> views;
     bool on_gpu, is_depth, stale;
-    u64 stencil, used;
+    u64 stencil, twin, used;
     u32 skipped;
     Marks marks;
 };
