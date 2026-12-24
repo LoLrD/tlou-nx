@@ -15,6 +15,7 @@ extern "C" {
     X(PICTURE, SHADOW_SIZE, NUMBER, "100", "Side of the shadow maps in percent of the size on the PS4, for games that can change it: 100, 75, 50") \
     X(PICTURE, ANISOTROPY, NUMBER, "8", "Most samples along a texture seen at an angle: 1, 2, 4, 8") \
     X(PICTURE, FRAME_COUNTER, SWITCH, "0", "Frame rate in the corner of the screen") \
+    X(PICTURE, CORNER_SHADE, NUMBER, "3", "Size of the picture with the shade of corners, for games that can change it: 3 as on the PS4, 2 two thirds of its side, 1 half") \
     X(PICTURE, CLOTH, NUMBER, "3", "Physics of hair and cloth, for games that can change it: 3 as on the PS4, 2 with longer steps, 1 with the longest") \
     X(SYSTEM, GAME_DATA, TEXT, "", "Folder with the game's files, its usual place when empty") \
     X(SYSTEM, GAME_USER, TEXT, "", "Folder for saves and caches, its usual place when empty") \
