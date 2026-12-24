@@ -57,6 +57,13 @@ public:
         fresh_marks.push_back(use == Use::Sample ? &marks.sampled : use == Use::Store ? &marks.stored : &marks.drawn);
     }
 
+    void forget(void) {
+        fresh_reads.clear();
+        fresh_writes.clear();
+        fresh_marks.clear();
+        needed = fresh_all = fresh_all_written = false;
+    }
+
     void passed(void) {
         writes.clear();
         reads_all = writes_all = false;
@@ -74,10 +81,7 @@ public:
         for (u32 *mark : fresh_marks) *mark = epoch;
         reads_all |= fresh_all;
         writes_all |= fresh_all_written;
-        fresh_reads.clear();
-        fresh_writes.clear();
-        fresh_marks.clear();
-        needed = fresh_all = fresh_all_written = false;
+        forget();
         return now;
     }
 };

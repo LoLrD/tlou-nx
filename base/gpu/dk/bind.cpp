@@ -113,11 +113,18 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
             if (found) gcn_decode_buffer(words, &about);
             found = found && about.size_bytes && guest_mapping(about.base_address, &start, &end);
             u32 size = found ? (u32)std::min<u64>(about.size_bytes, end - about.base_address) : 0;
+            if (where != DkStage_Compute && (binding.is_read || !binding.is_written)) late.read(about.base_address, size);
+            if (where != DkStage_Compute && binding.is_written) late.wrote(about.base_address, size, false);
             if (bytes) {
                 constants_fill(constants, at, found ? (about.base_address & ~3ull) + first : 0, size > first ? size - first : 0, bytes);
                 break;
             }
             if (!found) break;
+            if (stage.held && about.base_address == stage.held_at) {
+                extents[slot] = {upload(stage.held, size).gpu, size};
+                if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = size;
+                break;
+            }
             const void *latest = shader->fast && pack->wide >> slot & 1 && about.base_address & 12 && !(about.base_address & 3) && !binding.is_written && size <= COPIED_MOST ? guest_latest(about.base_address, size) : nullptr;
             if (latest) {
                 extents[slot] = {upload(latest, size).gpu, size};

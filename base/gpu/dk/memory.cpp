@@ -463,6 +463,7 @@ void guest_wait(u64 at, u64 size) {
 }
 
 void render_write(u64 at, const u32 *values, u32 count, bool same) {
+    late_wrote(at, (u64)count * 4);
     if (same) values += count - 1, count = 1;
     DkGpuAddr to = guest_gpu(at, count * 4, true);
     if (to == DK_GPU_ADDR_INVALID) return;
@@ -474,6 +475,8 @@ void render_write(u64 at, const u32 *values, u32 count, bool same) {
 }
 
 void render_copy(u64 to, u64 from, u64 size) {
+    late_read(from, size);
+    late_wrote(to, size);
     DkGpuAddr source = guest_gpu(from, size, false), target = guest_gpu(to, size, true);
     if (source == DK_GPU_ADDR_INVALID || target == DK_GPU_ADDR_INVALID) return;
     barrier_wanted();
@@ -485,6 +488,7 @@ void render_copy(u64 to, u64 from, u64 size) {
 
 void render_fill(u64 to, u32 value, u64 size) {
     if (meta_clear(to, size, value)) return;
+    late_wrote(to, size);
     DkGpuAddr target = guest_gpu(to, size, true);
     if (target == DK_GPU_ADDR_INVALID || !size) return;
     u64 piece = std::min<u64>(size, 256 << 10);

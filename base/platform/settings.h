@@ -23,6 +23,7 @@ extern "C" {
     X(SYSTEM, FAST_COMPUTE, SWITCH, "1", "Switch: read the buffers of compute shaders sixteen bytes at a time and split their groups") \
     X(SYSTEM, LIGHT_CACHE, SWITCH, "1", "Switch: write the processor cache back without dropping it, and only the first megabyte of a buffer without an end") \
     X(SYSTEM, LIGHT_WAITS, SWITCH, "1", "Switch: stop the whole GPU only for the arguments of indirect calls") \
+    X(SYSTEM, LATE_SKINNING, SWITCH, "1", "Leave the meshes nobody draws unbent until somebody draws them") \
     X(SYSTEM, SKIP_LEVEL_FROM, NUMBER, "512", "Switch: compressed textures of this size and larger lose their top level, 0 keeps it") \
     X(DEBUG, RENDER, SWITCH, "1", "Draw the picture") \
     X(DEBUG, STOP_ON_INT, SWITCH, "1", "Stop after a failed check of the game") \
@@ -43,6 +44,7 @@ extern "C" {
     X(MAC, SKIP_SHADER, NUMBER, "0", "Hash of a shader to leave out") \
     X(MAC, CHECK_CHOICE, SWITCH, "0", "Compare the fast choice of a shader variant with the full search") \
     X(MAC, CHECK_READS, SWITCH, "0", "Compare every constant read beside unfinished GPU writes with the memory after a full wait") \
+    X(MAC, LATE_NOISE, SWITCH, "0", "Fill the meshes late_skinning leaves with noise, so that a reader it misses shows") \
     X(MAC, ALWAYS_WAIT, SWITCH, "0", "Wait before every dispatch") \
     X(MAC, TRACE_IMAGES, SWITCH, "0", "Print every image the renderer makes") \
     X(MAC, TRACE_WRITE, NUMBER, "0", "Address whose writes by the GPU are printed") \

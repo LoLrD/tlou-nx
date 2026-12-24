@@ -6,6 +6,7 @@
 
 Hazards hazards;
 u64 drawn;
+Late<Stage> late;
 
 namespace {
 
@@ -56,6 +57,11 @@ void buffers_bind(const GpuState *state, Stage &stage, id<MTLCommandEncoder> whe
             gcn_buffer_desc about;
             if (!gcn_shader_fetch_buffer_sharp(shader->shader, (u32)k, stage.flat.data(), stage.code, words)) break;
             gcn_decode_buffer(words, &about);
+            if (stage.held && about.base_address == stage.held_at) {
+                span = upload(stage.held, about.size_bytes);
+                if (binding.buffer_slot < GCN_MAX_BUFFERS) push.buf_sizes[binding.buffer_slot] = about.size_bytes;
+                break;
+            }
             Span found = about.size_bytes ? guest_span(about.base_address) : Span{};
             if (!found.buffer) break;
             span = found;
@@ -225,6 +231,61 @@ bool buffer_copy(Stage &stage, u32 count, Copy &copy) {
     return false;
 }
 
+bool dispatch_send(const GpuState *state, Stage &stage, Bound &bound, const u32 *groups, u64 arguments) {
+    stage_trace(stage, "dispatch", groups ? groups[0] * groups[1] * groups[2] : 0);
+    id<MTLComputeCommandEncoder> to = compute_encoder();
+    [to setComputePipelineState:stage.shader->compute];
+    buffers_bind(state, stage, to, true, [&](id<MTLBuffer> buffer, u64 offset, u32 slot) { [to setBuffer:buffer offset:offset atIndex:slot]; });
+    images_fill(stage, groups);
+    for (u32 k = 0; k < stage.shader->info.msl_num_textures && k < 128; ++k)
+        if (bound.textures[k]) [to setTexture:bound.textures[k] atIndex:k];
+    for (size_t k = 0; k < stage.shader->samplers.size(); ++k)
+        if (stage.shader->samplers[k].msl_sampler < 16) [to setSamplerState:sampler_at(stage, k) atIndex:stage.shader->samplers[k].msl_sampler];
+    for (Image *image : bound.sampled) hazards.image(image->marks, Use::Sample);
+    for (Image *image : bound.written) hazards.image(image->marks, Use::Store);
+    if (!groups) hazards.range(arguments, 12, false);
+    static const bool always = option(SET_ALWAYS_WAIT);
+    if (hazards.take(false) || always) [to memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
+    const u32 *size = stage.shader->info.workgroup_size;
+    MTLSize local = MTLSizeMake(size[0], size[1], size[2]);
+    if (groups) {
+        bool threads = groups[3] >> 5 & 1;
+        MTLSize count = threads ? MTLSizeMake((groups[0] + size[0] - 1) / size[0], (groups[1] + size[1] - 1) / size[1], (groups[2] + size[2] - 1) / size[2]) : MTLSizeMake(groups[0], groups[1], groups[2]);
+        [to dispatchThreadgroups:count threadsPerThreadgroup:local];
+    } else {
+        Span span = guest_span(arguments);
+        if (!span.buffer) return false;
+        [to dispatchThreadgroupsWithIndirectBuffer:span.buffer indirectBufferOffset:span.offset threadsPerThreadgroup:local];
+    }
+    ++dispatched;
+    shader_running = 0;
+    return true;
+}
+
+void late_launch(void) {
+    static const GpuState nowhere = {};
+    late.launch([](Stage &stage, const u32 *groups) {
+        Bound nothing = {};
+        dispatch_send(&nowhere, stage, nothing, groups, 0);
+    });
+}
+
+void noise(const Stage &stage) {
+    static const bool wanted = option(SET_LATE_NOISE);
+    if (!wanted) return;
+    static std::vector<float> values;
+    while (values.size() < 65536) values.push_back((float)(rand() % 20000) / 100.0f - 100.0f);
+    for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
+        u32 words[4];
+        gcn_buffer_desc about;
+        if (!stage.shader->buffers[k].is_written || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
+        gcn_decode_buffer(words, &about);
+        Span to = guest_span(about.base_address), from = upload(values.data(), MIN(about.size_bytes, 262144u));
+        [blit_encoder() copyFromBuffer:from.buffer sourceOffset:from.offset toBuffer:to.buffer destinationOffset:to.offset size:MIN(about.size_bytes, 262144u)];
+        guest_written(about.base_address, about.size_bytes);
+    }
+}
+
 void start(void) {
     if (zeros) return;
     zeros = [device newBufferWithLength:65536 options:MTLResourceStorageModeShared];
@@ -232,6 +293,16 @@ void start(void) {
     fault_store = [device newBufferWithLength:GCN_GUEST_FAULT_DWORDS * 4 options:MTLResourceStorageModeShared];
 }
 
+}
+
+void late_read(u64 at, u64 size) {
+    late.read(at, size);
+    if (late.wanted()) late_launch();
+}
+
+void late_wrote(u64 at, u64 size) {
+    late.wrote(at, size, true);
+    if (late.wanted()) late_launch();
 }
 
 void render_draw(const GpuState *state, const Draw *draw) {
@@ -271,6 +342,10 @@ void render_draw(const GpuState *state, const Draw *draw) {
             if (!arguments.buffer || !draws || converted || rectangle) return clears_only(pass), void(++skipped[SKIP_KIND]);
         }
         for (const Bound &bound : bounds) layers_settle(bound);
+        for (const Stage &stage : stages) late.uses(stage, false);
+        if (draw->indexed) late.read(draw->indices, (u64)(draw->indirect ? draw->index_room : draw->first + draw->count) * (draw->index_type ? 4 : 2));
+        if (draw->indirect) late.read(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20));
+        if (late.wanted()) late_launch();
         if (!pass_continues(pass, bounds)) pass_begin(pass);
         state_set(registers, pass);
         for (u32 k = 0; k < 2; ++k)
@@ -322,6 +397,8 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         Bound bound = {};
         textures_prepare(stage, bound);
         layers_settle(bound);
+        late.uses(stage, copy.size || gpu_shader_skin(stage.shader->info.pgm_hash));
+        if (!groups) late.read(arguments, 12);
         for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
             const gcn_buffer_binding &binding = stage.shader->buffers[k];
             u32 words[4];
@@ -331,34 +408,10 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
             if (binding.is_written && !copies && !stage.shader->info.has_bitwise_xor) meta_clear(about.base_address, about.size_bytes, 0);
             if (binding.is_read && about.size_bytes >= 65536 && about.size_bytes <= 64u << 20) images_flush(about.base_address, about.size_bytes);
         }
-        stage_trace(stage, "dispatch", groups ? groups[0] * groups[1] * groups[2] : 0);
-        id<MTLComputeCommandEncoder> to = compute_encoder();
-        [to setComputePipelineState:stage.shader->compute];
+        if (late.wanted()) late_launch();
+        if (late.put_off(stage, groups)) return noise(stage);
         if (copy.size) guest_copying(copy.to, copy.from, copy.size);
-        buffers_bind(state, stage, to, true, [&](id<MTLBuffer> buffer, u64 offset, u32 slot) { [to setBuffer:buffer offset:offset atIndex:slot]; });
-        images_fill(stage, groups);
-        for (u32 k = 0; k < stage.shader->info.msl_num_textures && k < 128; ++k)
-            if (bound.textures[k]) [to setTexture:bound.textures[k] atIndex:k];
-        for (size_t k = 0; k < stage.shader->samplers.size(); ++k)
-            if (stage.shader->samplers[k].msl_sampler < 16) [to setSamplerState:sampler_at(stage, k) atIndex:stage.shader->samplers[k].msl_sampler];
-        for (Image *image : bound.sampled) hazards.image(image->marks, Use::Sample);
-        for (Image *image : bound.written) hazards.image(image->marks, Use::Store);
-        if (!groups) hazards.range(arguments, 12, false);
-        static const bool always = option(SET_ALWAYS_WAIT);
-        if (hazards.take(false) || always) [to memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
-        const u32 *size = stage.shader->info.workgroup_size;
-        MTLSize local = MTLSizeMake(size[0], size[1], size[2]);
-        if (groups) {
-            bool threads = groups[3] >> 5 & 1;
-            MTLSize count = threads ? MTLSizeMake((groups[0] + size[0] - 1) / size[0], (groups[1] + size[1] - 1) / size[1], (groups[2] + size[2] - 1) / size[2]) : MTLSizeMake(groups[0], groups[1], groups[2]);
-            [to dispatchThreadgroups:count threadsPerThreadgroup:local];
-        } else {
-            Span span = guest_span(arguments);
-            if (!span.buffer) return void(++skipped[SKIP_KIND]);
-            [to dispatchThreadgroupsWithIndirectBuffer:span.buffer indirectBufferOffset:span.offset threadsPerThreadgroup:local];
-        }
-        ++dispatched;
-        shader_running = 0;
+        if (!dispatch_send(state, stage, bound, groups, arguments)) return void(++skipped[SKIP_KIND]);
         for (Image *image : bound.written) image_touch(image);
         if (watched_frame == frame_number) outputs_save(stage.shader->info.pgm_hash, bound);
     }
@@ -369,6 +422,8 @@ void render_present(const Screen *screen) {
         static u64 every = option(SET_SHOT_EVERY);
         static u64 second = option(SET_WATCH_SECOND), began = host_now();
         ++frame_number;
+        late.frame(frame_number);
+        if (frame_number % 600 == 0) late.print();
         static u64 dispatches_before;
         static bool scene = option(SET_WATCH_SCENE);
         if (second && !watched_frame && host_now() - began > second * 1000000000ull) watched_frame = frame_number;

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+Late<Stage> late;
+
 namespace {
 
 enum { SKIP_SHADER, SKIP_TARGET, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE, SKIPS };
@@ -54,6 +56,48 @@ bool buffer_copy(Stage &stage, u32 count, Copy &copy) {
     return false;
 }
 
+void late_launch(void);
+
+void dispatch_send(const GpuState *state, Stage &stage, const Bound &bound, const u32 *groups, u64 arguments, DkGpuAddr indirect) {
+    bool aligned = stage_bind(state, stage, bound, DkStage_Compute);
+    images_fill(stage, groups);
+    if (!groups) hazards.range(arguments, 12, false);
+    hazards_place(!groups);
+    gpu_stamp(stage.shader->pack->hash, 6, 0, 0);
+    u32 split = stage.shader->pack->split;
+    bool fast = stage.shader->fast && aligned && (groups || split == 1);
+    dispatched_fast += fast;
+    unaligned += stage.shader->fast && !aligned;
+    const DkShader *code = fast ? stage.shader->fast : stage.shader->code;
+    const u32 *size = stage.shader->info.workgroup_size;
+    u32 counts[3] = {};
+    for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
+    u32 x = counts[0] * (fast ? split : 1), y = counts[1], z = counts[2];
+    put([=](DkCmdBuf to) {
+        dkCmdBufBindShaders(to, DkStageFlag_Compute, &code, 1);
+        if (x) dkCmdBufDispatchCompute(to, x, y, z);
+        else dkCmdBufDispatchComputeIndirect(to, indirect);
+    });
+    ++dispatched;
+}
+
+void late_launch(void) {
+    static const GpuState nowhere = {};
+    static const Bound nothing = {};
+    hazards.forget();
+    late.launch([](Stage &stage, const u32 *groups) { dispatch_send(&nowhere, stage, nothing, groups, 0, 0); });
+}
+
+}
+
+void late_read(u64 at, u64 size) {
+    late.read(at, size);
+    if (late.wanted()) late_launch();
+}
+
+void late_wrote(u64 at, u64 size) {
+    late.wrote(at, size, true);
+    if (late.wanted()) late_launch();
 }
 
 void render_draw(const GpuState *state, const Draw *draw) {
@@ -96,13 +140,17 @@ void render_draw(const GpuState *state, const Draw *draw) {
     }
     for (const Bound &bound : bounds) layers_settle(bound);
     if (!pass_continues(pass, bounds)) pass_begin(pass);
-    for (u32 k = 0; k < 2; ++k)
-        if (stages[k].shader) stage_bind(state, stages[k], bounds[k], k ? DkStage_Fragment : DkStage_Vertex);
-    for (const Target &color : pass.colors)
-        if (color.image) hazards.image(color.image->marks, Use::Draw);
-    if (pass.depth.image) hazards.image(pass.depth.image->marks, pass.depth_write || registers.depth_control.stencil_enable ? Use::Draw : Use::Sample);
-    if (draw->indexed) hazards.range(index_at, index_size, false);
-    if (draw->indirect) hazards.range(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20), false);
+    auto bind = [&] {
+        for (u32 k = 0; k < 2; ++k)
+            if (stages[k].shader) stage_bind(state, stages[k], bounds[k], k ? DkStage_Fragment : DkStage_Vertex);
+        for (const Target &color : pass.colors)
+            if (color.image) hazards.image(color.image->marks, Use::Draw);
+        if (pass.depth.image) hazards.image(pass.depth.image->marks, pass.depth_write || registers.depth_control.stencil_enable ? Use::Draw : Use::Sample);
+        if (draw->indexed) hazards.range(index_at, index_size, false), late.read(index_at, index_size);
+        if (draw->indirect) hazards.range(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20), false), late.read(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20));
+    };
+    bind();
+    if (late.wanted()) late_launch(), bind();
     static const bool light = option(SET_LIGHT_WAITS);
     hazards_place(draw->indirect || (draw->indexed && !light));
     gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
@@ -146,6 +194,8 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     bound.sampled.clear();
     textures_prepare(stage, bound);
     layers_settle(bound);
+    late.uses(stage, copy.size || gpu_shader_skin(stage.shader->info.pgm_hash));
+    if (!groups) late.read(arguments, 12);
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
         const gcn_buffer_binding &binding = stage.shader->buffers[k];
         u32 words[4];
@@ -155,34 +205,18 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (binding.is_written && !copies && !stage.shader->info.has_bitwise_xor) meta_clear(about.base_address, about.size_bytes, 0);
         if (binding.is_read && about.size_bytes >= 65536 && about.size_bytes <= 64u << 20) images_flush(about.base_address, about.size_bytes);
     }
+    if (late.wanted()) late_launch();
+    if (late.put_off(stage, groups)) return;
     DkGpuAddr indirect = 0;
     if (!groups && (indirect = guest_gpu(arguments, 12, false)) == DK_GPU_ADDR_INVALID) return void(++skipped[SKIP_KIND]);
     if (copy.size) guest_copying(copy.to, copy.from, copy.size);
-    bool aligned = stage_bind(state, stage, bound, DkStage_Compute);
-    images_fill(stage, groups);
-    if (!groups) hazards.range(arguments, 12, false);
-    hazards_place(!groups);
-    gpu_stamp(stage.shader->pack->hash, 6, 0, 0);
-    u32 split = stage.shader->pack->split;
-    bool fast = stage.shader->fast && aligned && (groups || split == 1);
-    dispatched_fast += fast;
-    unaligned += stage.shader->fast && !aligned;
-    const DkShader *code = fast ? stage.shader->fast : stage.shader->code;
-    const u32 *size = stage.shader->info.workgroup_size;
-    u32 counts[3] = {};
-    for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
-    u32 x = counts[0] * (fast ? split : 1), y = counts[1], z = counts[2];
-    put([=](DkCmdBuf to) {
-        dkCmdBufBindShaders(to, DkStageFlag_Compute, &code, 1);
-        if (x) dkCmdBufDispatchCompute(to, x, y, z);
-        else dkCmdBufDispatchComputeIndirect(to, indirect);
-    });
-    ++dispatched;
+    dispatch_send(state, stage, bound, groups, arguments, indirect);
     for (Image *image : bound.written) image_touch(image);
 }
 
 void render_present(const Screen *screen) {
     ++frame_number;
+    late.frame(frame_number);
     frame_end(screen);
     gpu_watch();
     static u64 every = option(SET_PRINT_EVERY);
@@ -192,5 +226,6 @@ void render_present(const Screen *screen) {
     say("waits: %llu of %llu calls had to wait, %llu in full; %llu states and %llu programs kept, %llu waits for the recorder, %llu constants copied by the GPU", hazards.placed, hazards.asked, waits_full, states_kept, programs_kept, stream_waits(), constants_copied);
     say("fast compute: %llu of %llu dispatches, %llu kept from it by an address", dispatched_fast, dispatched, unaligned);
     waits_print();
+    late.print();
     render_print();
 }

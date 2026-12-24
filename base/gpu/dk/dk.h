@@ -79,6 +79,8 @@ struct Stage {
     u64 code;
     u32 user[16];
     std::vector<u32> flat;
+    u64 held_at;
+    const u8 *held;
 };
 
 extern DkDevice device;
@@ -105,6 +107,8 @@ bool guest_read(void *context, u64 at, void *out, u64 size);
 void guest_reads_begin(void);
 bool guest_read_ready(void *context, u64 at, void *out, u64 size);
 u64 batch_done(void);
+void late_read(u64 at, u64 size);
+void late_wrote(u64 at, u64 size);
 void gpu_stamp(u64 hash, u32 stage, u32 width, u32 height);
 void gpu_watch(void);
 DkQueue queue_main(void);

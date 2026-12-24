@@ -272,6 +272,7 @@ bool guest_read_ready(void *context, u64 at, void *out, u64 size) {
 
 void render_write(u64 at, const u32 *values, u32 count, bool same) {
     @autoreleasepool {
+        late_wrote(at, (u64)count * 4);
         if (same) values += count - 1, count = 1;
         Span to = guest_span(at), from = upload(values, count * 4);
         if (!to.buffer) return;
@@ -282,6 +283,8 @@ void render_write(u64 at, const u32 *values, u32 count, bool same) {
 
 void render_copy(u64 to, u64 from, u64 size) {
     @autoreleasepool {
+        late_read(from, size);
+        late_wrote(to, size);
         while (size) {
             Span a = guest_span(to), b = guest_span(from);
             if (!a.buffer || !b.buffer) return;
@@ -299,6 +302,7 @@ void render_copy(u64 to, u64 from, u64 size) {
 void render_fill(u64 to, u32 value, u64 size) {
     @autoreleasepool {
         if (meta_clear(to, size, value)) return;
+        late_wrote(to, size);
         bool bytes = value == (value & 0xFF) * 0x01010101u;
         while (size) {
             Span a = guest_span(to);

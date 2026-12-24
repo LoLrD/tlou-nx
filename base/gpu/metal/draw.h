@@ -2,6 +2,8 @@
 
 #include "metal.h"
 
+#include "../pm4/late.h"
+
 struct Target {
     Image *image;
     id<MTLTexture> texture;
@@ -27,6 +29,7 @@ struct Bound {
 extern id<MTLRenderCommandEncoder> encoder;
 extern Hazards hazards;
 extern u64 drawn;
+extern Late<Stage> late;
 
 bool targets_find(const GpuState *state, Pass &pass);
 bool pass_continues(const Pass &pass, const Bound *bounds);

@@ -42,7 +42,8 @@ that exists, so there is a moment without `<NAME>`; the next start finishes the 
 ## GPU
 
 - `base/gpu/pm4` decodes the PS4 command buffers. Labels, waits and writes of the command processor live here, and so does
-  `hazards.h`: a call waits for earlier ones only if it reads or writes what they wrote.
+  `hazards.h`: a call waits for earlier ones only if it reads or writes what they wrote. `late.h` keeps back the skinning of
+  meshes nobody has read for sixty frames and runs it when somebody does.
 - `base/gpu/dk` and `base/gpu/metal` have the same files with the same meaning:
 
 | File | What it does |

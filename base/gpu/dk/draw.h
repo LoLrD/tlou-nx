@@ -2,6 +2,8 @@
 
 #include "dk.h"
 
+#include "../pm4/late.h"
+
 struct Target {
     Image *image;
     DkImageView view;
@@ -22,6 +24,7 @@ struct Bound {
     std::vector<Image *> written, sampled;
 };
 
+extern Late<Stage> late;
 extern bool state_known;
 extern u64 states_kept, constants_copied;
 

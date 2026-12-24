@@ -71,6 +71,8 @@ struct Stage {
     u64 code;
     u32 user[16];
     std::vector<u32> flat;
+    u64 held_at;
+    const u8 *held;
 };
 
 extern id<MTLDevice> device;
@@ -96,6 +98,8 @@ void guest_reads_begin(void);
 bool guest_read_ready(void *context, u64 at, void *out, u64 size);
 void reads_print(void);
 bool guest_present(u64 at, u64 size);
+void late_read(u64 at, u64 size);
+void late_wrote(u64 at, u64 size);
 
 const AmdGpu::Regs &registers_of(const GpuState *state);
 void shader_export(const GpuState *state, gcn_hw_stage stage, u64 code, const u32 *user);
