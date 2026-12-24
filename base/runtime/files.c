@@ -227,11 +227,20 @@ static int stat_file(char *real, size_t room, struct stat *about) {
     close(file);
     return problem;
 }
+static bool stat_opened(const char *path, struct stat *about) {
+    bool found = false;
+    lock_take(&files_lock);
+    for (i32 id = 3; id < FILES && !found; ++id)
+        found = files[id].used && !files[id].folder && !files[id].packed && !strcmp(files[id].path, path) && !fstat(files[id].host, about);
+    lock_give(&files_lock);
+    return found;
+}
 i32 IMPORT(sceKernelStat)(const char *path, GuestStat *out) {
     char real[1024];
     struct stat about;
     int problem = -1;
-    if (guest_path(path, real, sizeof real)) problem = stat_file(real, sizeof real, &about);
+    if (stat_opened(path, &about)) problem = 0;
+    else if (guest_path(path, real, sizeof real)) problem = stat_file(real, sizeof real, &about);
     else errno = ENOENT;
     if (!problem) describe(&about, out);
     if (option("TRACE_FILES", 0)) say("stat %s: %s", path, problem ? strerror(errno) : "ok");
