@@ -382,6 +382,8 @@ void guest_written(u64 at, u64 size) {
 
 bool guest_pending(u64 at, u64 size) { return pending.batch(at, size, batch_done()); }
 
+void guest_reads_begin(void) { pending.mapped(guest_mappings_version()); }
+
 bool guest_read_ready(void *context, u64 at, void *out, u64 size) {
     if (!pending.is_calm(at, size)) {
         if (!guest_present(at, size)) return false;

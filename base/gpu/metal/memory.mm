@@ -248,6 +248,8 @@ void reads_print(void) {
     if (words_read) say("reads: %llu, checked beside unfinished writes %llu, wrong %llu", words_read, words_checked, words_wrong);
 }
 
+void guest_reads_begin(void) { pending.mapped(guest_mappings_version()); }
+
 bool guest_read_ready(void *context, u64 at, void *out, u64 size) {
     static const bool check = option(SET_CHECK_READS);
     if (!pending.is_calm(at, size)) {

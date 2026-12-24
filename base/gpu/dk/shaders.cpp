@@ -80,6 +80,7 @@ Built *build(const PackEntry *entry, u64 code) {
 
 void flatten(const Built *shader, Stage *out) {
     out->flat.resize(shader->info.flatbuf_size_dw > 16 ? shader->info.flatbuf_size_dw : 16);
+    guest_reads_begin();
     gcn_shader_build_flatbuf(shader->shader, out->user, guest_read_ready, nullptr, out->flat.data(), out->flat.size());
 }
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <iterator>
 #include <vector>
 
 #include "numbers.h"
@@ -19,8 +20,15 @@ class Pending {
     std::deque<Write> writes;
     std::vector<u32> pages = std::vector<u32>(PAGES);
     Span calm[SLOTS] = {};
+    u64 mappings = 0;
 
 public:
+    void mapped(u64 version) {
+        if (version == mappings) return;
+        std::fill(std::begin(calm), std::end(calm), Span{});
+        mappings = version;
+    }
+
     bool is_calm(u64 at, u64 size) const {
         const Span &span = calm[(at >> PIECE) % SLOTS];
         return at >= span.start && at < span.end && size <= span.end - at;

@@ -100,6 +100,7 @@ void guest_wait(u64 at, u64 size);
 bool guest_pending(u64 at, u64 size);
 bool guest_present(u64 at, u64 size);
 bool guest_read(void *context, u64 at, void *out, u64 size);
+void guest_reads_begin(void);
 bool guest_read_ready(void *context, u64 at, void *out, u64 size);
 u64 batch_done(void);
 void gpu_stamp(u64 hash, u32 stage, u32 width, u32 height);

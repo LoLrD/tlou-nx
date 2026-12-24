@@ -87,6 +87,7 @@ Span guest_pages(void);
 void guest_written(u64 at, u64 size);
 void guest_wait(u64 at, u64 size);
 bool guest_read(void *context, u64 at, void *out, u64 size);
+void guest_reads_begin(void);
 bool guest_read_ready(void *context, u64 at, void *out, u64 size);
 void reads_print(void);
 bool guest_present(u64 at, u64 size);
