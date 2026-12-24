@@ -54,6 +54,16 @@ struct Batch {
     u64 number;
 };
 
+struct ListChunk {
+    ListChunk *next;
+    size_t size;
+};
+
+struct ListChunks {
+    u8 before[32];
+    ListChunk *used, *free;
+};
+
 struct ImageBlock {
     DkMemBlock memory;
     u32 size;
@@ -109,6 +119,17 @@ void command_room(void *data, DkCmdBuf commands, size_t least) {
     dkCmdBufAddMemory(commands, batch->extra.back().memory, 0, (size + 0xFFF) & ~0xFFFu);
 }
 
+void commands_clear(DkCmdBuf commands) {
+    ListChunks *chunks = (ListChunks *)commands;
+    while (chunks->used && chunks->used->next) {
+        ListChunk *chunk = chunks->used->next;
+        chunks->used->next = chunk->next;
+        chunk->next = chunks->free;
+        chunks->free = chunk;
+    }
+    dkCmdBufClear(commands);
+}
+
 Batch *batch_make(void) {
     Batch *batch = new Batch();
     DkCmdBufMaker about;
@@ -142,7 +163,7 @@ void batch_begin(void) {
     put([batch = current](DkCmdBuf) {
         DkCmdBuf to = batch->commands;
         stream_target(to);
-        dkCmdBufClear(to);
+        commands_clear(to);
         dkCmdBufAddMemory(to, batch->own.memory, 0, COMMAND_ROOM);
         dkCmdBufReportCounter(to, DkCounter_TimestampPipelineTop, batch->stamps.gpu);
         dkCmdBufBarrier(to, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
