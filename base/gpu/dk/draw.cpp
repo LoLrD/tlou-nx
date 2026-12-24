@@ -80,6 +80,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
         arguments = guest_gpu(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20), false);
         if (arguments == DK_GPU_ADDR_INVALID || !draws) return clears_only(pass), void(++skipped[SKIP_KIND]);
     }
+    for (const Bound &bound : bounds) layers_settle(bound);
     if (!pass_continues(pass, bounds)) pass_begin(pass);
     for (u32 k = 0; k < 2; ++k)
         if (stages[k].shader) stage_bind(state, stages[k], bounds[k], k ? DkStage_Fragment : DkStage_Vertex);
@@ -128,6 +129,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     bound.written.clear();
     bound.sampled.clear();
     textures_prepare(stage, bound);
+    layers_settle(bound);
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
         const gcn_buffer_binding &binding = stage.shader->buffers[k];
         u32 words[4];

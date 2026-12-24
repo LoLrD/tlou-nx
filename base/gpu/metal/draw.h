@@ -32,6 +32,7 @@ bool targets_find(const GpuState *state, Pass &pass);
 bool pass_continues(const Pass &pass, const Bound *bounds);
 void pass_begin(const Pass &pass);
 void clears_only(const Pass &pass);
+void layers_settle(const Bound &bound);
 
 MTLPrimitiveType primitive(AmdGpu::PrimitiveType type);
 id<MTLRenderPipelineState> pipeline(const AmdGpu::Regs &registers, const Pass &pass, Built *vertex, Built *fragment, u32 kind, MTLPrimitiveTopologyClass shape);

@@ -110,6 +110,7 @@ void load(Image *image) {
     image->checked = frame_number;
     image->on_gpu = false;
     image->stale = false;
+    image->blank_slices = 0;
     ++loads;
 }
 
@@ -598,6 +599,10 @@ bool meta_take(u64 at, u32 slice) {
     if (meta == metas.end() || !(meta->second.clean_slices >> (slice & 31) & 1)) return false;
     meta->second.clean_slices &= ~(1u << (slice & 31));
     return true;
+}
+u32 meta_waiting(u64 at, u32 slices) {
+    auto meta = metas.find(at);
+    return meta == metas.end() ? 0 : meta->second.clean_slices & (slices < 32 ? (1u << slices) - 1 : ~0u);
 }
 
 u32 sampler_of(const u32 *words, bool compare) {

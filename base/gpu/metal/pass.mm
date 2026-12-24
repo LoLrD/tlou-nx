@@ -105,8 +105,11 @@ bool targets_find(const GpuState *state, Pass &pass) {
             if (registers.depth_buffer.z_info.tile_surface_enable && registers.depth_htile_data_base.address) {
                 meta_register(registers.depth_htile_data_base.GetAddress());
                 pass.depth.clear = meta_take(registers.depth_htile_data_base.GetAddress(), registers.depth_view.slice_start);
+                image->htile = registers.depth_htile_data_base.GetAddress();
             }
             pass.depth.clear |= registers.depth_render_control.depth_clear_enable && registers.depth_control.depth_enable && pass.depth_write;
+            image->empty = registers.depth_clear;
+            if (pass.depth_write || pass.depth.clear) image->blank_slices &= ~(1u << (registers.depth_view.slice_start & 31));
             pass.width = MIN(pass.width, image->surface.width);
             pass.height = MIN(pass.height, image->surface.height);
             any = true;
@@ -172,4 +175,28 @@ void clears_only(const Pass &pass) {
     for (const Target &color : pass.colors)
         if (color.clear) image_touch(color.image);
     if (pass.depth.clear) image_touch(pass.depth.image);
+}
+
+static void layer_clear(Image *image, u32 slice) {
+    meta_take(image->htile, slice);
+    if (image->blank_slices >> slice & 1) return;
+    Pass pass = {};
+    pass.depth.image = image;
+    pass.depth.format = image->format;
+    pass.depth.texture = target_view({image, 0}, image->format, slice);
+    pass.depth.clear = true;
+    pass.clear_depth = image->empty;
+    pass.width = image->surface.width;
+    pass.height = image->surface.height;
+    pass_begin(pass);
+    image_touch(image);
+    image->blank_slices |= 1u << slice;
+    attached_batch = 0;
+}
+
+void layers_settle(const Bound &bound) {
+    for (Image *image : bound.sampled) {
+        if (!image->is_depth || image->surface.layers < 2) continue;
+        for (u32 waiting = meta_waiting(image->htile, image->surface.layers); waiting; waiting &= waiting - 1) layer_clear(image, (u32)__builtin_ctz(waiting));
+    }
 }

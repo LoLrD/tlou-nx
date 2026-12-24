@@ -255,6 +255,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
             arguments = guest_span(draw->arguments);
             if (!arguments.buffer || !draws || converted || rectangle) return clears_only(pass), void(++skipped[SKIP_KIND]);
         }
+        for (const Bound &bound : bounds) layers_settle(bound);
         if (!pass_continues(pass, bounds)) pass_begin(pass);
         state_set(registers, pass);
         for (u32 k = 0; k < 2; ++k)
@@ -304,6 +305,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (copies && buffer_copy(stage)) return;
         Bound bound = {};
         textures_prepare(stage, bound);
+        layers_settle(bound);
         for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
             const gcn_buffer_binding &binding = stage.shader->buffers[k];
             u32 words[4];
