@@ -586,7 +586,7 @@ bool render_start(void) {
 
 namespace {
 
-constexpr u32 WATCHED = 8192, SHOWN = 32;
+constexpr u32 WATCHED = 8192, SHOWN = 256;
 struct Mark {
     u64 hash;
     u32 stage, width, height, calls;
