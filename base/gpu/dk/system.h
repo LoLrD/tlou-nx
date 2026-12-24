@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -16,6 +17,7 @@ uint32_t system_chunk_map(void *device, SystemMap *map, void *cpu, uint32_t size
 void system_cache_flush(const void *at, uint64_t size);
 void system_cache_clean(const void *at, uint64_t size);
 void *system_window(void);
+bool system_gpu_problem(char *text, size_t size);
 
 #ifdef __cplusplus
 }

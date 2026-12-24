@@ -74,6 +74,7 @@ void dispatch_send(const GpuState *state, Stage &stage, const Bound &bound, cons
     if (!groups) hazards.range(arguments, 12, false);
     hazards_place(!groups);
     gpu_stamp(stage.shader->pack->hash, 6, 0, 0);
+    gpu_call(stage.shader->pack->hash, 0, groups ? groups[0] : 0, groups ? groups[1] : 0, groups ? groups[2] : 0);
     u32 split = stage.shader->pack->split;
     bool fast = stage.shader->fast && aligned && (groups || split == 1);
     dispatched_fast += fast;
@@ -166,6 +167,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
     static const bool light = option(SET_LIGHT_WAITS);
     hazards_place(draw->indirect || (draw->indexed && !light));
     gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
+    gpu_call(stages[1].shader ? stages[1].shader->pack->hash : 0, stages[0].shader->pack->hash, draw->indirect ? 0 : draw->count, pass.width, pass.height);
     state_set(registers, pass);
     programs_set(codes[0], codes[1]);
     DkPrimitive shape = primitive(registers.primitive_type);

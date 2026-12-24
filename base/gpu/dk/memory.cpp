@@ -53,6 +53,12 @@ struct Batch {
     std::vector<DkImage *> images;
     DkFence fence;
     u64 number;
+    u32 first_call, last_call;
+};
+
+struct Call {
+    u64 hash, vertex;
+    u32 count, width, height;
 };
 
 struct ListChunk {
@@ -93,6 +99,10 @@ u8 *mapped;
 SystemMap *maps;
 u64 mapped_chunks, image_bytes, arena_count;
 bool lists_known, light_cache;
+constexpr u32 CALLS = 65536, CALLS_APART = 16, CALLS_SHOWN = 40, PASSED = 2 * sizeof(Stamp);
+Call calls[CALLS];
+u32 calls_made, calls_marked;
+bool computed;
 
 void take(u32 *lock) {
     u32 seen = 0;
@@ -159,7 +169,7 @@ Batch *batch_make(void) {
     about.cbAddMem = command_room;
     batch->commands = dkCmdBufCreate(&about);
     batch->own = block_make(COMMAND_ROOM, SHARED);
-    batch->stamps = block_make(4096, SHARED);
+    batch->stamps = block_make(4096, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached);
     return batch;
 }
 
@@ -179,6 +189,8 @@ void batch_begin(void) {
     if (!current) current = batch_make();
     current->number = batch_number;
     pending.finished(batch_done());
+    current->first_call = calls_marked = calls_made;
+    computed = false;
     batch_began = host_now();
     ++flush_round;
     put([batch = current](DkCmdBuf) {
@@ -186,6 +198,7 @@ void batch_begin(void) {
         stream_target(to);
         commands_clear(to);
         dkCmdBufAddMemory(to, batch->own.memory, 0, COMMAND_ROOM);
+        ((volatile Stamp *)(batch->stamps.cpu + PASSED))->value = batch->first_call;
         dkCmdBufReportCounter(to, DkCounter_TimestampPipelineTop, batch->stamps.gpu);
         dkCmdBufBarrier(to, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
         dkCmdBufBindImageDescriptorSet(to, image_descriptors.gpu, DESCRIPTORS);
@@ -195,8 +208,25 @@ void batch_begin(void) {
     hazards.passed();
 }
 
+void batch_dissect(const Batch *batch) {
+    u32 passed = (u32)((const volatile Stamp *)(batch->stamps.cpu + PASSED))->value;
+    if (passed == batch->last_call) return;
+    char text[256] = "nothing from the channel";
+    system_gpu_problem(text, sizeof text);
+    say("the GPU stopped: %s; batch %llu, %u of %u calls surely finished", text, batch->number, passed - batch->first_call, batch->last_call - batch->first_call);
+    std::string all;
+    for (u32 k = passed; k != batch->last_call && k - passed < CALLS_SHOWN; ++k) {
+        const Call &call = calls[k % CALLS];
+        snprintf(text, sizeof text, "  call %u: %s %016llx, vertex shader %016llx, count %u, %ux%u\n", k - batch->first_call, call.vertex ? "draw" : "compute", call.hash, call.vertex, call.count, call.width, call.height);
+        all += text;
+    }
+    host_log(all.data(), all.size());
+    stop("the GPU stopped in batch %llu", batch->number);
+}
+
 void batch_finish(Batch *batch) {
     if (dkFenceWait(&batch->fence, -1) != DkResult_Success) say("GPU batch %llu did not finish", batch->number);
+    if (dkQueueIsInErrorState(queue)) batch_dissect(batch);
     const volatile Stamp *stamps = (const volatile Stamp *)batch->stamps.cpu;
     u64 from = std::max((u64)stamps[0].time, gpu_last), to = stamps[1].time;
     if (to > from) __atomic_add_fetch(&gpu_busy, dkTimestampToNs(to - from), __ATOMIC_RELAXED), gpu_last = to;
@@ -322,14 +352,15 @@ void render_submit(void) {
     if (!current) return;
     gpu_stamp(0, PAUSE, 0, 0);
     Batch *batch = current;
+    batch->last_call = calls_made;
     current = nullptr;
     ++batch_number;
     put([=](DkCmdBuf to) {
+        dkCmdBufReportValue(to, batch->last_call, batch->stamps.gpu + PASSED);
         dkCmdBufReportCounter(to, DkCounter_Timestamp, batch->stamps.gpu + sizeof(Stamp));
         dkQueueSubmitCommands(queue, dkCmdBufFinishList(to));
         dkQueueSignalFence(queue, &batch->fence, true);
         dkQueueFlush(queue);
-        if (dkQueueIsInErrorState(queue)) stop("the GPU stopped in batch %llu", batch->number);
         take(&guard);
         sent.push_back(batch);
         give(&guard);
@@ -656,6 +687,22 @@ void gpu_stamp(u64 hash, u32 stage, u32 width, u32 height) {
     DkGpuAddr at = watch_block.gpu + marks.size() * sizeof(Stamp);
     marks.push_back({hash, stage, width, height, 1});
     put([=](DkCmdBuf to) { dkCmdBufReportCounter(to, DkCounter_Timestamp, at); });
+}
+
+void gpu_call(u64 hash, u64 vertex, u32 count, u32 width, u32 height) {
+    if (computed == !!vertex || calls_made - calls_marked >= (computed ? CALLS : CALLS_APART)) {
+        put([made = calls_made, at = current->stamps.gpu + PASSED](DkCmdBuf to) { dkCmdBufReportValue(to, made, at); });
+        calls_marked = calls_made;
+        computed = !vertex;
+    }
+    calls[calls_made++ % CALLS] = {hash, vertex, count, width, height};
+}
+
+extern "C" _Noreturn void __wrap__ZN2dk6detail10RaiseErrorE8DkResult(DkResult result) {
+    host_sleep(2000000000);
+    char text[256] = "nothing from the channel";
+    system_gpu_problem(text, sizeof text);
+    stop("deko3d gave up with %d: %s", (int)result, text);
 }
 
 void gpu_watch(void) {
