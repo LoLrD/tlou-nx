@@ -53,8 +53,15 @@ with the memory after each batch and at a stop:
   that is there now, which often tells who wrote it. Below it are the block the address belongs to, its neighbours for the GPU and
   for the processor, and what lay there before. A neighbour that ends right below wrote past its end, a former block was written
   after it was given back.
-- `0 of the last … pieces of commands are not what was sent`: the memory is whole. The word was wrong when it was recorded, or the GPU
-  read something else, from its cache or past the end of a piece. `stopped.py` tells the first case from the second.
+- `that word was sent so`: it was wrong before the GPU saw it.
+- `the GPU did not see what was sent`: before each batch the GPU copies its commands into a buffer nobody caches, the same way it is
+  about to read them. The copy differs, so the GPU has an old word in its cache or wrote there itself.
+- `the commands are what was sent and every one reads` and `the GPU saw all … words as they were sent`: the list is not to blame, look
+  at what the commands point to.
+
+`stopped.py` says more about a place that was written over: how many words, with what step, whether they look like fractions, integers or
+one value of a clear, and who writes nearest in this batch and the one before: render targets, depth, copies, images and buffers of
+compute shaders, with addresses and sizes.
 
 `gpu_steps = true` in the settings file turns on both the waits and the copies from the first call, `gpu_lists = true` only the copies.
 

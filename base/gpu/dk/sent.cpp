@@ -55,6 +55,18 @@ void around_print(const char *title, const u32 *list, u32 count, u32 wanted) {
     say("    %s%s", title, line.c_str());
 }
 
+void numbers_print(const u32 *list, u32 count, u32 from) {
+    std::string line;
+    char text[32];
+    for (u32 k = from; k < std::min(from + AROUND, count); ++k) {
+        float number;
+        memcpy(&number, list + k, 4);
+        snprintf(text, sizeof text, " %g", number);
+        line += text;
+    }
+    say("    as fractions:%s", line.c_str());
+}
+
 void damage_print(const std::vector<Damage> &all) {
     for (const Damage &one : all) {
         const Sent *piece = sent_piece(one.index);
@@ -63,6 +75,7 @@ void damage_print(const std::vector<Damage> &all) {
         say("  commands changed after they were sent: %llu words between %#llx and %#llx, %llu bytes", one.count, one.from, one.to, one.to - one.from);
         around_print("sent:", copy, piece->count, one.word);
         around_print("now: ", piece->cpu, piece->count, one.word);
+        numbers_print(piece->cpu, piece->count, one.word);
         block_print(one.from);
     }
 }
@@ -106,6 +119,7 @@ void sent_start(bool keep) {
     if (copies) say("GPU lists: every command is copied when it is sent and compared later");
 }
 
+bool sent_kept(void) { return copies; }
 u64 sent_now(void) { return __atomic_load_n(&made, __ATOMIC_ACQUIRE); }
 
 const Sent *sent_piece(u64 index) { return index < sent_now() && sent_now() - index < PIECES ? &pieces[index % PIECES] : nullptr; }
@@ -143,6 +157,28 @@ void sent_check(u64 batch, u64 first, u64 end) {
     if (damage.empty() || told >= TOLD) return;
     say("GPU lists: batch %llu ran to its end, but its commands were written over", batch);
     damage_print(damage);
+}
+
+void sent_seen(u64 batch, u64 first, u64 end, const Seen &seen) {
+    u64 compared = 0, wrong = 0;
+    for (u64 k = first; k < end; ++k) {
+        const Sent *piece = sent_piece(k);
+        const u32 *copy = piece ? sent_copy(*piece) : nullptr;
+        if (!copy || piece->at < seen.at || piece->at + piece->count * 4ull > seen.at + seen.size) continue;
+        const u32 *read = seen.words + (piece->at - seen.at) / 4;
+        compared += piece->count;
+        for (u32 n = 0; n < piece->count; ++n) {
+            if (read[n] == copy[n]) continue;
+            if (wrong++ || told++ >= TOLD) continue;
+            say("GPU lists: at the start of batch %llu the GPU did not see what was sent, first at %#llx: its cache or its writes", batch, piece->at + n * 4ull);
+            around_print("sent:       ", copy, piece->count, n);
+            around_print("the GPU saw:", read, piece->count, n);
+            around_print("now:        ", piece->cpu, piece->count, n);
+            block_print(piece->at + n * 4ull);
+        }
+    }
+    if (wrong) say("  %llu of %llu words of this batch are different for the GPU", wrong, compared);
+    else if (calls_stopping()) say("GPU lists: at the start of batch %llu the GPU saw all %llu words as they were sent", batch, compared);
 }
 
 void sent_print(u64 first) {

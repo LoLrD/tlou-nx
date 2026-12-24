@@ -15,7 +15,8 @@ CALL = struct.Struct("<4I3Q3?5x")
 MEMORY = struct.Struct("<QQQI4x")
 PLACED = struct.Struct("<3Q")
 SENT = struct.Struct("<QII")
-REUSED = 1
+REUSED, BEFORE, KEPT = 1, 2, 4
+JOB_DATA, NEAREST, PAGE = 0x100 + 32 + 128, 16, 4096
 HEAD = struct.Struct("<5Q4I")
 ENTRY = struct.Struct("<4Q17I")
 ITEM_SIZES = (8, 16, 16, 8, 16, 16, 56, 16, 8, 16, 16)
@@ -23,7 +24,7 @@ WORDS, SHADER, BUFFER, HANDLE, DISPATCH, INDIRECT = 3, 6, 7, 8, 9, 10
 REPORT, PROGRAM, SELECT, BIND_PROGRAM, LOAD_AT, LOAD_DATA, SELECTOR, BIND = 0x6C0, 0x800, 0xE0C, 0xE0E, 0x8E3, 0x8E4, 0x8E0, 0x900
 DRAWS, CLEARS = (0xE06, 0xE08), (0xE00, 0xE02)
 STAGE_BYTES, STAGE_START, TEXTURES, IMAGES = 416, 16, 32, 8
-LISTS_SHOWN, COPY_MOST, MOST_GROUPS, MOST_SHARED, MOST_THREADS, MOST_REGISTERS = 20, 0x3FFFFF, 65535, 48 << 10, 1536, 255
+LISTS_SHOWN, COPY_MOST, MOST_GROUPS, MOST_SHARED, MOST_THREADS, MOST_REGISTERS = 80, 0x3FFFFF, 65535, 48 << 10, 1536, 255
 
 Call = namedtuple("Call", "kind count width height hash other arguments fast marked alone")
 Memory = namedtuple("Memory", "gpu cpu size kind")
@@ -33,14 +34,18 @@ Buffer = namedtuple("Buffer", "at size")
 
 class Names:
     def __init__(self) -> None:
-        self.known = {}
+        self.known, self.numbers = {}, {}
         for line in (ROOT / "tools/switch/maxwell.txt").read_text().splitlines()[1:]:
             engine, first, name, count, step, *parts = line.split(" ")
+            self.numbers[engine, name] = int(first, 16)
             inner = [part.split("=") for part in parts[0].split(",")] if parts else [[f"{k:x}", ""] for k in range(int(step, 16))]
             for turn in range(int(count)):
                 index = f"[{turn}]" if int(count) > 1 else ""
                 for at, part in inner:
                     self.known.setdefault((engine, int(first, 16) + turn * int(step, 16) + int(at, 16)), f"{name}{index}" + (f".{part}" if part else "Low" if at != "0" else ""))
+
+    def number(self, engine: str, name: str) -> int:
+        return self.numbers[engine, name]
 
     def of(self, engine: str, method: int) -> str:
         return self.known.get((engine, method), f"method {method:#x}")
@@ -68,7 +73,8 @@ class Record:
         self.code_at = self.pieces["code"][0][0] if "code" in self.pieces else 0
         self.whole = self.pieces["list"][0][0] == 1
         self.sent = [fields for fields in SENT.iter_unpack(self.one("sent"))]
-        self.was = dict(self.pieces.get("was", []))
+        self.copies = dict(self.pieces.get("copy", []))
+        self.seen = self.pieces.get("seen", [(0, b"")])[0]
 
     def one(self, name: str) -> bytes:
         return self.pieces[name][0][1]
@@ -84,6 +90,14 @@ class Record:
             place, body = self.bytes[k]
             out += body[at + len(out) - place:][:size - len(out)]
         return out
+
+    def row(self, index: int) -> bytes | None:
+        at, count, flags = self.sent[index]
+        return self.copies.get(index) or (None if flags & REUSED else self.read(at, count * 4))
+
+    def seen_words(self, at: int, count: int) -> bytes | None:
+        start = at - self.seen[0]
+        return self.seen[1][start:start + count * 4] if 0 <= start and start + count * 4 <= len(self.seen[1]) else None
 
     def place(self, at: int) -> Memory | None:
         return next((one for one in self.memory if one.gpu <= at < one.gpu + one.size), None)
@@ -125,14 +139,67 @@ class Work:
         self.kind, self.about, self.lines, self.problems, self.raw = kind, about, [], [], []
 
 
-class Reader:
+class Stream:
+    def __init__(self) -> None:
+        self.mode = self.method = self.left = 0
+        self.engine, self.start = "", False
+
+    def send(self, value: int) -> None:
+        raise NotImplementedError
+
+    def ended(self) -> None:
+        pass
+
+    def broken(self, word: int, at: int, words: tuple[int, ...]) -> None:
+        pass
+
+    def skip(self, count: int) -> None:
+        self.left = max(self.left - count, 0)
+
+    def feed(self, words: tuple[int, ...]) -> None:
+        for at, word in enumerate(words):
+            if self.left:
+                self.send(word)
+                self.left -= 1
+                if self.mode == 1 or (self.mode == 5 and self.start):
+                    self.method += 1
+                self.start = False
+                if not self.left:
+                    self.ended()
+            elif word:
+                self.mode, amount, self.engine, self.method = word >> 29, word >> 16 & 0x1FFF, SUBCHANNELS.get(word >> 13 & 7, "?"), word & 0x1FFF
+                self.start = True
+                if self.mode not in (1, 3, 4, 5) or self.engine == "?":
+                    self.broken(word, at, words)
+                elif self.mode == 4:
+                    self.send(amount)
+                    self.ended()
+                else:
+                    self.left = amount
+
+
+class Check(Stream):
+    def __init__(self, names: "Names") -> None:
+        super().__init__()
+        self.names, self.where, self.origin, self.problems = names, "", "", []
+
+    def send(self, value: int) -> None:
+        if self.start and self.method and (self.engine, self.method) not in self.names.known:
+            self.problems.append(f"{self.where}: {self.engine} method {self.method:#x} is none deko3d writes")
+
+    def broken(self, word: int, at: int, words: tuple[int, ...]) -> None:
+        near = " ".join(f"{one:08x}" for one in words[max(at - 3, 0):at + 5])
+        self.problems.append(f"{self.where}: word {at} = {word:#010x} is no command{self.origin}, around it: {near}")
+
+
+class Reader(Stream):
     def __init__(self, record: Record, pack: Pack) -> None:
-        self.record, self.pack, self.names = record, pack, Names()
+        super().__init__()
+        self.record, self.pack, self.names, self.where_now = record, pack, Names(), 0
         self.registers, self.works, self.raw = {}, [], []
         self.constants, self.select, self.selected = bytearray(4096), 0, None
         self.programs, self.uniforms = {}, {}
         self.shader, self.buffers, self.handles, self.compute_uniforms = None, {}, {}, {}
-        self.mode = self.engine = self.method = self.left = 0
         self.macro, self.marks, self.loose = [], [], []
         self.base = record.code_at & ~0xFFFFFFFF if record.code_at else 0
 
@@ -162,28 +229,17 @@ class Reader:
         body = self.record.read(place, count * 4)
         if body is None:
             self.loose.append(f"{count} command words at {place:#x} are not in the record: {self.where(place)}")
-            self.left = max(self.left - count, 0)
+            self.skip(count)
             return
-        for word in struct.unpack(f"<{count}I", body):
-            if self.left:
-                self.send(word)
-                self.left -= 1
-                if self.mode == 1 or (self.mode == 5 and self.start):
-                    self.method += 1
-                self.start = False
-                if not self.left and self.macro:
-                    self.macro_done()
-            elif word:
-                self.mode, amount, self.engine, self.method = word >> 29, word >> 16 & 0x1FFF, SUBCHANNELS.get(word >> 13 & 7, "?"), word & 0x1FFF
-                self.start = True
-                if self.mode == 4:
-                    self.send(amount)
-                    if self.macro:
-                        self.macro_done()
-                elif self.mode in (1, 3, 5) and self.engine != "?":
-                    self.left = amount
-                else:
-                    self.loose.append(f"word {word:#010x} near {place:#x} is not a command")
+        self.where_now = place
+        self.feed(struct.unpack(f"<{count}I", body))
+
+    def ended(self) -> None:
+        if self.macro:
+            self.macro_done()
+
+    def broken(self, word: int, at: int, words: tuple[int, ...]) -> None:
+        self.loose.append(f"word {word:#010x} near {self.where_now:#x} is not a command")
 
     def send(self, value: int) -> None:
         method = self.method
@@ -348,42 +404,138 @@ class Reader:
         self.add(work)
 
 
-def lists_problems(record: Record, reader: Reader) -> list[str]:
-    out, over, left = [], [], 0
-    engine, method, mode = "", 0, 0
-    for index, (at, count, flags) in enumerate(record.sent):
-        if flags & REUSED:
-            left = 0
-            continue
-        where = f"piece {index} of {len(record.sent)}, {count} words at {at:#x}, {reader.where(at)}"
-        body = record.read(at, count * 4)
+class Writers(Stream):
+    def __init__(self, record: Record, pack: Pack, names: Names) -> None:
+        super().__init__()
+        self.record, self.pack, self.names, self.registers = record, pack, names, {}
+        self.found, self.jobs, self.inline = {}, {}, None
+        self.base = record.code_at & ~0xFFFFFFFF if record.code_at else 0
+
+    def value(self, engine: str, name: str, more: int = 0) -> int:
+        return self.registers.get((engine, self.names.number(engine, name) + more), 0)
+
+    def address(self, engine: str, name: str) -> int:
+        return (self.value(engine, name) & 0xFF) << 32 | self.value(engine, name, 1)
+
+    def write(self, who: str, at: int, size: int) -> None:
+        if at:
+            self.found[who, at] = max(size, self.found.get((who, at), 0))
+
+    def send(self, value: int) -> None:
+        engine, method = self.engine, self.method
+        if engine == "3D" and method >= 0xE00:
+            if method in (*DRAWS, *CLEARS) and self.start:
+                self.targets()
+            return
+        self.registers[engine, method] = value
+        if engine in ("Compute", "Inline") and method == 0x6C:
+            at, size = self.address(engine, "OffsetOut"), self.value(engine, "LineLengthIn") * max(self.value(engine, "LineCount"), 1)
+            self.inline = [at, size, bytearray()]
+            self.write("a job or constants from the command list", at, size)
+        elif engine in ("Compute", "Inline") and method == 0x6D and self.inline:
+            self.inline[2] += struct.pack("<I", value)
+            if len(self.inline[2]) >= self.inline[1]:
+                self.jobs[self.inline[0]] = bytes(self.inline[2])
+                self.inline = None
+        elif engine == "Compute" and method == 0xAD:
+            self.job(self.jobs.get(value << 8, b""))
+        elif engine == "Copy" and method == 0xC0:
+            lines = max(self.value("Copy", "LineCount"), 1) if value >> 9 & 1 else 1
+            self.write("copy", self.address("Copy", "OffsetOut"), max(self.value("Copy", "LineLengthIn"), self.value("Copy", "PitchOut") if lines > 1 else 0) * lines)
+        elif engine == "2D" and self.names.of("2D", method).endswith("SrcY0"):
+            self.write("2D copy", self.address("2D", "SetDstOffset"), max(self.value("2D", "SetDstPitch"), self.value("2D", "SetDstWidth") * 4) * self.value("2D", "SetDstHeight"))
+        elif engine == "3D" and method == REPORT + 3:
+            self.write("mark", self.address("3D", "SetReportSemaphoreOffset"), 16)
+
+    def targets(self) -> None:
+        for k in range(8):
+            at = 0x200 + 16 * k
+            fields = [self.registers.get(("3D", at + n), 0) for n in range(8)]
+            if fields[4]:
+                self.write(f"color target {fields[2]}x{fields[3]}", (fields[0] & 0xFF) << 32 | fields[1], fields[7] * 4 * max(fields[6] & 0xFFFF, 1))
+        if self.value("3D", "DepthTargetEnable"):
+            self.write(f"depth target {self.value('3D', 'DepthTargetHorizontal')}x{self.value('3D', 'DepthTargetVertical')}", self.address("3D", "DepthTargetAddr"), self.value("3D", "DepthTargetLayerStride") * 4 * max(self.value("3D", "DepthTargetArrayMode") & 0xFFFF, 1))
+
+    def job(self, body: bytes) -> None:
+        if len(body) < JOB_DATA + STAGE_BYTES:
+            return
+        program = self.pack.at(self.base + struct.unpack_from("<I", body, 0x20)[0] - self.record.code_at)
+        name = program.name if program else "an unknown program"
+        handles = struct.unpack_from(f"<{TEXTURES + IMAGES}I", body, JOB_DATA)
+        for slot in range(program.buffers if program else 16):
+            at, size = struct.unpack_from("<QI", body, JOB_DATA + (TEXTURES + IMAGES) * 4 + slot * 16)
+            self.write(f"compute {name}, buffer {slot} if it writes there", at, size)
+        for slot in range(program.images if program else 0):
+            words = picture_words(self.record, handles[TEXTURES + slot] & 0xFFFFF)
+            if words:
+                self.write(f"compute {name}, image {slot}", (words[2] & 0xFFFF) << 32 | words[1], ((words[4] & 0xFFFF) + 1) * ((words[5] & 0xFFFF) + 1) * 4)
+
+
+def merged(found: dict[tuple[str, int], int]) -> list[tuple[str, int, int]]:
+    out = []
+    for (who, start), size in sorted(found.items()):
+        if out and out[-1][0] == who and start <= out[-1][1] + out[-1][2] + PAGE:
+            out[-1] = (who, out[-1][1], max(out[-1][2], start + size - out[-1][1]))
+        else:
+            out.append((who, start, size))
+    return out
+
+
+def picture_words(record: Record, number: int) -> tuple[int, ...] | None:
+    body = record.read(record.pieces["pictures"][0][0] + number * 32, 32) if "pictures" in record.pieces else None
+    return struct.unpack("<8I", body) if body else None
+
+
+def spans(places: list[int]) -> list[tuple[int, int]]:
+    out = []
+    for at in places:
+        if out and at == out[-1][0] + out[-1][1]:
+            out[-1] = (out[-1][0], out[-1][1] + 1)
+        else:
+            out.append((at, 1))
+    return out
+
+
+def content(words: list[int]) -> str:
+    numbers = struct.unpack(f"<{len(words)}f", struct.pack(f"<{len(words)}I", *words))
+    usual = sum(word == 0 or 1e-6 < abs(number) < 1e6 for word, number in zip(words, numbers))
+    look = "one value everywhere, a fill or a clear" if len(words) > 3 and len(set(words)) == 1 else "looks like fractions" if usual > 0.8 * len(words) and any(words) else "looks like integers"
+    return f"{look}; hex {' '.join(f'{word:08x}' for word in words[:8])}; fractions {' '.join(f'{number:.4g}' for number in numbers[:8])}; integers {' '.join(map(str, words[:8]))}"
+
+
+def damage(title: str, at: int, sent: tuple[int, ...], other: tuple[int, ...], writers: Writers, reader: Reader) -> list[str]:
+    changed = [k for k in range(len(sent)) if sent[k] != other[k]]
+    runs = spans(changed)
+    steps = {after[0] - before[0] for before, after in zip(runs, runs[1:])}
+    shape = f"{len(changed)} words in {len(runs)} runs of {min(run[1] for run in runs)} to {max(run[1] for run in runs)} words" + (f", every {steps.pop() * 4} bytes" if len(steps) == 1 else "")
+    first = at + changed[0] * 4
+    out = [f"{title}: {shape}, from {first:#x} to {at + changed[-1] * 4 + 4:#x}, {reader.where(first)}", f"  sent: {content([sent[k] for k in changed])}", f"  there: {content([other[k] for k in changed])}", "  who writes nearest, in this batch and the one before:"]
+    near = sorted(((0 if start <= first < start + size else start - first if start > first else first - start - size, who, start, size) for who, start, size in merged(writers.found)))
+    return out + [f"    {'covers it' if not far else f'{far} bytes ' + ('above' if start > first else 'below')}: {who}, {size} bytes at {start:#x}, {reader.where(start)}" for far, who, start, size in near[:NEAREST]]
+
+
+def lists_problems(record: Record, reader: Reader, pack: Pack) -> list[str]:
+    writers, check = Writers(record, pack, reader.names), Check(reader.names)
+    rows = [(index, at, count, flags, record.row(index)) for index, (at, count, flags) in enumerate(record.sent)]
+    for index, at, count, flags, body in rows:
         place = record.place(at)
-        now = struct.unpack(f"<{count}I", body) if body else ()
-        if index in record.was:
-            was = struct.unpack(f"<{count}I", record.was[index])
-            changed = [k for k in range(count) if was[k] != now[k]]
-            some = ", ".join(f"[{k}] {was[k]:#x} -> {now[k]:#x}" for k in changed[:6])
-            over.append(f"{where}: {len(changed)} words changed after they were sent, {some}")
-        if not body or not place or PLACES[place.kind] != "commands":
-            if count > left:
-                out.append(f"{where}: {count} words come from here, the command before waits for {left}")
-            left = max(left - count, 0)
-            continue
-        for k, word in enumerate(now):
-            if left:
-                left -= 1
-                continue
-            if not word:
-                continue
-            mode, amount, engine, method = word >> 29, word >> 16 & 0x1FFF, SUBCHANNELS.get(word >> 13 & 7, "?"), word & 0x1FFF
-            if mode not in (1, 3, 4, 5) or (engine, method) not in reader.names.known and method:
-                near = " ".join(f"{one:08x}" for one in now[max(k - 3, 0):k + 5])
-                out.append(f"{where}: word {k} = {word:#010x} is no command deko3d writes, around it: {near}")
-                break
-            left = 0 if mode == 4 else amount
-    if left:
-        out.append(f"the last command waits for {left} more words")
-    return over or out
+        commands = place and PLACES[place.kind] in ("commands", "deko3d")
+        for stream in (writers, check):
+            if not body or not commands:
+                stream.skip(count)
+            else:
+                check.where = f"piece {index} of {len(rows)}, {at:#x}, {reader.where(at)}"
+                check.origin = " and was SENT SO" if flags & KEPT else ", sent so or written over since"
+                stream.feed(struct.unpack(f"<{count}I", body))
+    out = []
+    for index, at, count, flags, body in rows:
+        now = record.read(at, count * 4)
+        if flags & KEPT and not flags & (REUSED | BEFORE) and now and now != body:
+            out += damage(f"piece {index} was WRITTEN OVER after it was sent", at, struct.unpack(f"<{count}I", body), struct.unpack(f"<{count}I", now), writers, reader)
+        seen = None if flags & BEFORE else record.seen_words(at, count)
+        if flags & KEPT and seen and seen != body:
+            out += damage(f"piece {index} looked DIFFERENT TO THE GPU when the batch began", at, struct.unpack(f"<{count}I", body), struct.unpack(f"<{count}I", seen), writers, reader)
+    return out or check.problems
 
 
 def pairs(calls: list[Call], works: list[Work]) -> list[list[Work]]:
@@ -438,10 +590,12 @@ def main() -> int:
     print(f"{record.why}\nframe {record.frame}, batch {record.batch}: {passed} of {len(record.calls)} calls let the last mark through, suspects are calls {passed} to {end - 1}")
     if not record.whole:
         print("the list of commands is broken")
-    lists = lists_problems(record, reader)
-    print(f"{len(record.sent)} pieces of commands since the batch began, {len(record.was)} of them written over")
+    lists = lists_problems(record, reader, pack)
+    print(f"{len(record.sent)} pieces of commands in this batch, the one before and those after; {len(record.copies)} with a copy; the GPU showed what it saw of {len(record.seen[1]) // 1024} KB")
     for line in [*pack.wrong, *(lists or reader.loose)[:LISTS_SHOWN]]:
-        print(f"WRONG: {line}")
+        print(line if line.startswith(" ") else f"WRONG: {line}")
+    if not lists and record.copies:
+        print("the commands are what was sent, every word reads as a command" + (", and the GPU saw the same when the batch began" if record.seen[1] else ""))
     matched = pairs(record.calls, reader.works)
     for number, (call, works) in enumerate(zip(record.calls, matched)):
         guilty = passed <= number < end

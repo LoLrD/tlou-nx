@@ -34,7 +34,7 @@ u64 former_count, batch_now;
 u32 guard;
 
 const char *name_of(MemoryKind kind) {
-    static const char *const names[] = {"game memory", "commands", "upload", "pictures", "shader code", "picture list", "sampler list", "small tables", "memory of deko3d itself"};
+    static const char *const names[] = {"game memory", "commands", "upload", "pictures", "shader code", "picture list", "sampler list", "marks, tables and check buffers", "memory of deko3d itself"};
     return names[kind];
 }
 

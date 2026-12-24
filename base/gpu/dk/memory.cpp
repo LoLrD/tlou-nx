@@ -56,7 +56,9 @@ struct Batch {
     u64 number;
     u32 first_call, last_call;
     DkCmdList list;
-    u64 first_sent, end_sent;
+    u64 first_sent, end_sent, before_sent, looked;
+    DkCmdBuf look;
+    Block look_room, seen;
 };
 
 struct ListChunk {
@@ -97,7 +99,8 @@ u8 *mapped;
 SystemMap *maps;
 u64 mapped_chunks, image_bytes, arena_count;
 bool lists_known, light_cache;
-constexpr u32 PASSED = 2 * sizeof(Stamp);
+constexpr u32 PASSED = 2 * sizeof(Stamp), LOOKED = 3 * sizeof(Stamp);
+constexpr u32 UNCACHED = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached;
 constexpr u64 RAISE_NS = 2000000000, STOPPING_NS = 10000000000;
 
 void take(u32 *lock) {
@@ -166,7 +169,7 @@ Batch *batch_make(void) {
     about.cbAddMem = command_room;
     batch->commands = dkCmdBufCreate(&about);
     batch->own = block_make(COMMAND_ROOM, SHARED, MEMORY_COMMANDS);
-    batch->stamps = block_make(4096, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached, MEMORY_OTHER);
+    batch->stamps = block_make(4096, UNCACHED, MEMORY_OTHER);
     return batch;
 }
 
@@ -204,6 +207,29 @@ void batch_begin(void) {
     hazards.passed();
 }
 
+Seen seen_of(const Batch *batch) {
+    bool looked = batch->looked && (u32)((const volatile Stamp *)(batch->stamps.cpu + LOOKED))->value == (u32)batch->number;
+    return {batch->own.gpu, (const u32 *)batch->seen.cpu, looked ? batch->looked : 0};
+}
+
+void commands_look(Batch *batch) {
+    if (!batch->look) {
+        DkCmdBufMaker about;
+        dkCmdBufMakerDefaults(&about, device);
+        batch->look = dkCmdBufCreate(&about);
+        batch->look_room = block_make(4096, UNCACHED, MEMORY_COMMANDS);
+        batch->seen = block_make(COMMAND_ROOM, UNCACHED, MEMORY_OTHER);
+    }
+    batch->looked = list_reach(batch->list, batch->own.gpu, COMMAND_ROOM);
+    if (!batch->looked) return;
+    dkCmdBufClear(batch->look);
+    dkCmdBufAddMemory(batch->look, batch->look_room.memory, 0, 4096);
+    dkCmdBufCopyBuffer(batch->look, batch->own.gpu, batch->seen.gpu, (u32)batch->looked);
+    dkCmdBufBarrier(batch->look, DkBarrier_Full, 0);
+    dkCmdBufReportValue(batch->look, (u32)batch->number, batch->stamps.gpu + LOOKED);
+    dkQueueSubmitCommands(queue, dkCmdBufFinishList(batch->look));
+}
+
 void game_memory_list(std::vector<Memory> &out) {
     for (u64 slot = 0, run = 0; slot < WINDOW / SWITCH_CHUNK; slot += run ? run : 1) {
         for (run = 0; slot + run < WINDOW / SWITCH_CHUNK && mapped[slot + run];) ++run;
@@ -214,7 +240,7 @@ void game_memory_list(std::vector<Memory> &out) {
 void batch_check(const Batch *batch) {
     u32 passed = (u32)((const volatile Stamp *)(batch->stamps.cpu + PASSED))->value;
     if (passed == batch->last_call) return;
-    Stopped stopped = {.range = {batch->number, batch->first_call, passed, batch->last_call}, .list = batch->list, .first_sent = batch->first_sent, .mark = batch->stamps.gpu + PASSED};
+    Stopped stopped = {.range = {batch->number, batch->first_call, passed, batch->last_call}, .list = batch->list, .first_sent = batch->first_sent, .before_sent = batch->before_sent, .seen = seen_of(batch), .mark = batch->stamps.gpu + PASSED};
     game_memory_list(stopped.memory);
     calls_stopped(stopped);
 }
@@ -232,6 +258,7 @@ void batch_finish(Batch *batch) {
     }
     gpu_labels_done((u32)batch->labels.size());
     sent_check(batch->number, batch->first_sent, batch->end_sent);
+    if (Seen seen = seen_of(batch); seen.size) sent_seen(batch->number, batch->first_sent, batch->end_sent, seen);
     for (const Block &block : batch->big) dkMemBlockDestroy(block.memory);
     for (const Block &block : batch->extra) dkMemBlockDestroy(block.memory);
     batch->big.clear();
@@ -370,7 +397,10 @@ void render_submit(void) {
         submitting = batch;
         blocks_batch(batch->number);
         batch->list = dkCmdBufFinishList(to);
-        batch->first_sent = sent_now();
+        static u64 before;
+        batch->before_sent = before;
+        before = batch->first_sent = sent_now();
+        if (sent_kept()) commands_look(batch);
         dkQueueSubmitCommands(queue, batch->list);
         dkQueueSignalFence(queue, &batch->fence, true);
         dkQueueFlush(queue);

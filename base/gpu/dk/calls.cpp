@@ -185,6 +185,7 @@ void calls_stopped(Stopped &stopped) {
     else say("only marks, no waits: one of the calls with > stopped it%s", begin == range.passed ? "" : ", or one of those with ?, compute that no wait held back and that a mark does not wait for");
     list_print(range, begin, end);
     sent_print(stopped.first_sent);
+    if (stopped.seen.size) sent_seen(range.batch, stopped.first_sent, sent_now(), stopped.seen);
     trace_leave(begin, end);
     std::vector<Call> list;
     for (u32 k = range.first; k != range.last; ++k) list.push_back(call_of(k));

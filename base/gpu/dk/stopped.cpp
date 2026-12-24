@@ -12,7 +12,8 @@
 
 namespace {
 
-constexpr u32 PAGE = 4096, REACH_MOST = 64 << 10, PAGES_MOST = 6144, BOUNCE = 256 << 10, VERSION = 1, REUSED = 1;
+constexpr u32 PAGE = 4096, REACH_MOST = 64 << 10, PAGES_MOST = 6144, BOUNCE = 256 << 10, VERSION = 2;
+enum { PIECE_REUSED = 1, PIECE_BEFORE = 2, PIECE_KEPT = 4 };
 
 enum ItemKind { ITEM_RETURN, ITEM_JUMP, ITEM_CALL, ITEM_WORDS, ITEM_WAIT, ITEM_SIGNAL, ITEM_SHADER, ITEM_BUFFER, ITEM_HANDLE, ITEM_DISPATCH, ITEM_INDIRECT };
 
@@ -175,22 +176,25 @@ void commands_write(const Stopped &stopped) {
     pages_write(pages_of(seeker.reaches));
 }
 
-void sent_write(u64 first) {
+void sent_write(const Stopped &stopped) {
     struct Row {
         u64 at;
         u32 count, flags;
     };
     std::vector<Row> rows;
-    u64 end = sent_now();
+    u64 first = stopped.before_sent, end = sent_now();
     std::vector<bool> reused = sent_reused(first, end);
     for (u64 k = first; k < end; ++k) {
         const Sent *one = sent_piece(k);
         if (!one) continue;
-        rows.push_back({one->at, one->count, one->flags | (reused[k - first] ? REUSED : 0)});
+        const u32 *copy = sent_copy(*one);
+        rows.push_back({one->at, one->count, one->flags | (reused[k - first] ? PIECE_REUSED : 0u) | (k < stopped.first_sent ? PIECE_BEFORE : 0u) | (copy ? PIECE_KEPT : 0u)});
+        if (copy) piece("copy", rows.size() - 1, copy, one->count * 4ull);
+        if (reused[k - first]) continue;
         if (const u8 *cpu = memory_cpu(one->at, one->count * 4ull)) piece("words", one->at, cpu, one->count * 4ull);
-        if (!reused[k - first] && sent_changed(*one)) piece("was", rows.size() - 1, sent_copy(*one), one->count * 4ull);
     }
     piece("sent", first, rows.data(), rows.size() * sizeof(Row));
+    if (stopped.seen.size) piece("seen", stopped.seen.at, stopped.seen.words, stopped.seen.size);
 }
 
 void tables_write(const Stopped &stopped) {
@@ -220,6 +224,16 @@ const u8 *memory_cpu(DkGpuAddr at, u64 size) {
     return nullptr;
 }
 
+u64 list_reach(DkCmdList list, DkGpuAddr from, u64 room) {
+    u64 reach = 0;
+    list_walk(list, [&](const Item *item) {
+        const Words *words = (const Words *)(item + 1);
+        for (u32 k = 0; item->type == ITEM_WORDS && k < item->arg; ++k)
+            if (words[k].at - from < room) reach = std::max<u64>(reach, words[k].at + words[k].count * 4ull - from);
+    });
+    return reach;
+}
+
 void record_start(void) {
     remove(switch_record_file(true));
     rename(switch_record_file(false), switch_record_file(true));
@@ -233,7 +247,7 @@ bool record_write(const Stopped &stopped) {
     piece("GPUSTOP", 0, &head, sizeof head);
     tables_write(stopped);
     commands_write(stopped);
-    sent_write(stopped.first_sent);
+    sent_write(stopped);
     bool whole = !ferror(file);
     return !fclose(file) && whole;
 }

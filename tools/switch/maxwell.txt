@@ -45,8 +45,8 @@ deko3d 0.5.0, source/maxwell/*.def: engine, first register, name, count, step, p
 3D 367 ColorReductionEnable 1 1
 3D 368 ClearStencil 1 1
 3D 369 InvalidateShaderCaches 1 1
-3D 36b SetPolygonModeFront 1 1 1b00=Point,1b01=Line,1b02=Fill
-3D 36c SetPolygonModeBack 1 1 1b00=Point,1b01=Line,1b02=Fill
+3D 36b SetPolygonModeFront 1 1
+3D 36c SetPolygonModeBack 1 1
 3D 36d PolygonSmoothEnable 1 1
 3D 36f ZcullClearDepth 1 1
 3D 370 PolygonOffsetPointEnable 1 1
@@ -151,7 +151,7 @@ deko3d 0.5.0, source/maxwell/*.def: engine, first register, name, count, step, p
 3D 547 ZcullStatCountersEnable 1 1
 3D 548 PointSpriteEnable 1 1
 3D 54a SetShaderExceptions 1 1
-3D 54c ResetCounter 1 1 1=SamplesPassed,2=ZcullStats,10=TransformFeedbackPrimitivesWritten,12=InputVertices,13=InputPrimitives,15=VertexShaderInvocations,16=TessControlShaderInvocations,17=TessEvaluationShaderInvocations,18=TessEvaluationShaderPrimitives,1a=GeometryShaderInvocations,1b=GeometryShaderPrimitives,1c=ClipperInputPrimitives,1d=ClipperOutputPrimitives,1e=FragmentShaderInvocations,1f=PrimitivesGenerated
+3D 54c ResetCounter 1 1
 3D 54d MultisampleEnable 1 1
 3D 54e DepthTargetEnable 1 1
 3D 54f MultisampleControl 1 1
@@ -203,8 +203,8 @@ deko3d 0.5.0, source/maxwell/*.def: engine, first register, name, count, step, p
 3D 620 IsVertexArrayPerInstance 16 1
 3D 644 VertexProgramPointSize 1 1
 3D 646 CullFaceEnable 1 1
-3D 647 SetFrontFace 1 1 900=CW,901=CCW
-3D 648 SetCullFace 1 1 404=Front,405=Back,408=FrontAndBack
+3D 647 SetFrontFace 1 1
+3D 648 SetCullFace 1 1
 3D 649 SetPixelCenterInteger 1 1
 3D 64b ViewportTransformEnable 1 1
 3D 64f ViewVolumeClipControl 1 1
@@ -240,6 +240,15 @@ deko3d 0.5.0, source/maxwell/*.def: engine, first register, name, count, step, p
 3D d26 MmeDepthRenderTargetIova 1 1
 3D d27 MmeStencilCullCriteria 1 1
 3D d28 MmeConservativeRasterDilateEnabled 1 1
+3D 84 ProgramField084 1 1
+3D d8 ProgramField0d8 2 1
+3D 1d5 ProgramField1d5 1 1
+3D 3c7 ProgramField3c7 1 1
+3D 3d0 ProgramField3d0 1 1
+3D 3d1 ProgramField3d1 4 1
+3D 47c ProgramField47c 1 1
+3D 489 ProgramField489 1 1
+3D 490 ProgramField490 8 1
 Compute 44 WaitForIdle 1 1
 Compute 60 LineLengthIn 1 1
 Compute 61 LineCount 1 1
