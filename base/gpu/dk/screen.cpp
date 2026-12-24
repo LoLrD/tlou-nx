@@ -1,5 +1,6 @@
 #include "dk.h"
 
+#include "memory_switch.h"
 #include "system.h"
 
 namespace {
@@ -57,7 +58,11 @@ void frame_end(const Screen *screen) {
         dkCmdBufBlitImage(list, &from, &source, &to, &target, DkBlitFlag_FilterLinear, 0);
     });
     render_submit();
-    put([](DkCmdBuf) { dkQueuePresentImage(queue_main(), swapchain, slot); });
+    u32 width = image->surface.width, height = image->surface.height;
+    put([width, height](DkCmdBuf) {
+        dkQueuePresentImage(queue_main(), swapchain, slot);
+        switch_monitor_frame(width, height);
+    });
     stream_flush();
     if (!shown++) say("the first picture is on the screen");
 }

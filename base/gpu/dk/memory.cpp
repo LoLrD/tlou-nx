@@ -466,7 +466,7 @@ bool render_start(void) {
     dkQueueMakerDefaults(&way, device);
     way.commandMemorySize = 1 << 20;
     way.flushThreshold = 1 << 17;
-    way.perWarpScratchMemorySize = 64 * DK_PER_WARP_SCRATCH_MEM_ALIGNMENT;
+    way.perWarpScratchMemorySize = PACK_SCRATCH;
     way.maxConcurrentComputeJobs = 1024;
     queue = dkQueueCreate(&way);
     if (!queue) return false;

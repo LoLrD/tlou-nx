@@ -20,6 +20,7 @@ bool switch_memory_commit(uint64_t at);
 bool switch_memory_committed(uint64_t at);
 uint32_t switch_memory_changes(void);
 const char *switch_shader_file(void);
+void switch_monitor_frame(uint32_t width, uint32_t height);
 void switch_memory_describe(char *out, size_t size);
 
 #ifdef __cplusplus

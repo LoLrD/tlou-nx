@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "gpu/shader/catalog.h"
 #include "gpu/shader/pack.h"
 #include "gpu/shader/profile.h"
 #include "gpu/shader/record.h"
@@ -198,6 +199,20 @@ bool replay(void *context, uint64_t at, void *out, uint64_t size) {
     return false;
 }
 
+uint64_t hash_of(const Input &input) {
+    uint32_t words[CATALOG_WORDS] = {};
+    for (uint32_t k = 0; k < CATALOG_WORDS && replay((void *)&input, input.head.code + 4 * k, &words[k], 4); ++k)
+        if (words[k] == CATALOG_END) break;
+    return words[0] == CATALOG_HEADED ? input.head.hash : catalog_words(words);
+}
+
+uint32_t scratch_of(const std::vector<uint8_t> &dksh) {
+    uint32_t program, scratch;
+    memcpy(&program, &dksh[16], 4);
+    memcpy(&scratch, &dksh[program + 20], 4);
+    return scratch;
+}
+
 gcn_shader *compile(Input &input, const std::vector<gcn_shader *> &pool, std::string &why) {
     static const gcn_profile profile = profile_switch();
     gcn_compile_desc about = {};
@@ -277,9 +292,10 @@ int work(const std::vector<std::filesystem::path> &files, const std::filesystem:
     Output out;
     uam::init();
     for (const auto &path : files) {
-        std::string name = path.stem().string(), program = name.substr(0, name.rfind('_'));
-        if (std::hash<std::string>{}(program) % parts != part) continue;
         Input input = input_of(path);
+        input.head.hash = hash_of(input);
+        std::string name = path.stem().string(), program = std::to_string(input.head.hash) + "_" + std::to_string(input.head.stage);
+        if (std::hash<std::string>{}(program) % parts != part) continue;
         std::vector<gcn_shader *> &pool = pools[program];
         std::string why;
         gcn_shader *shader = compile(input, pool, why);
@@ -301,7 +317,8 @@ int work(const std::vector<std::filesystem::path> &files, const std::filesystem:
             uam::Result result = why.empty() ? compile_cached(folder, info.sw_stage, made.glsl) : uam::Result{};
             double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
             if (spent > 1) fprintf(log, "slow: %s stage %u, %.1f s, %zu KB of text\n", name.c_str(), input.head.stage, spent, made.glsl.size() >> 10);
-            if (result.ok) dksh = result.dksh;
+            if (result.ok && scratch_of(result.dksh) > PACK_SCRATCH) why = "scratch: " + std::to_string(scratch_of(result.dksh)) + " bytes";
+            else if (result.ok) dksh = result.dksh;
             else if (why.empty()) why = result.log;
         } catch (const spirv_cross::CompilerError &error) {
             why = std::string("spirv-cross: ") + error.what();
