@@ -23,6 +23,14 @@ constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120;
 constexpr u32 PLAIN = 0x7654;
 enum Access { READ, WRITE };
 
+constexpr u32 RECENT = 2048;
+struct Recent {
+    u32 words[8];
+    Place place;
+    u64 page, frame, order, changes;
+} recent[RECENT];
+u64 changes;
+
 u64 touched_last(u64 at, u64 size) {
     u64 last = 0;
     for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) last = std::max(last, touched[page % PAGES]);
@@ -54,6 +62,7 @@ void views_release(Image *image) {
 }
 
 void retire(Image *image) {
+    ++changes;
     for (u32 k = 1; k < image->surface.levels; ++k) {
         auto parts = smaller.equal_range(image->address + image->levels[k].offset);
         for (auto at = parts.first; at != parts.second;) at = at->second.image == image ? smaller.erase(at) : std::next(at);
@@ -111,6 +120,7 @@ void load(Image *image) {
     image->checked = frame_number;
     image->on_gpu = false;
     image->stale = false;
+    ++changes;
     image->blank_slices = 0;
     image->filled = 0;
     ++loads;
@@ -194,6 +204,7 @@ u32 skip_of(const Image *image) {
 }
 
 void create(Image *image, bool depth) {
+    ++changes;
     const Surface &surface = image->surface;
     image->skipped = skip_of(image);
     DkImageLayoutMaker about;
@@ -338,7 +349,7 @@ bool stencil_copy(u64 to, u64 from) {
     if (!source) return false;
     for (auto &[start, image] : images)
         if (image->on_gpu && image->twin == source->order && (!twin || image->order > twin->order)) twin = image;
-    if (twin) twin->stencil = to;
+    if (twin && twin->stencil != to) twin->stencil = to, ++changes;
     return twin;
 }
 
@@ -413,7 +424,7 @@ u32 image_null(u32 view_type, bool storage) {
     return nothing[type == DkImageType_2D ? 0 : type == DkImageType_2DArray ? 1 : 2][storage];
 }
 
-Place image_of(const u32 *words, bool written) {
+static Place image_search(const u32 *words, bool written, bool *kept) {
     AmdGpu::Image about;
     memcpy(&about, words, 32);
     DataFormat data = about.GetDataFmt();
@@ -441,10 +452,29 @@ Place image_of(const u32 *words, bool written) {
     if (surface.bits == 8)
         for (auto &[start, image] : images)
             if (image->is_depth && image->stencil == address && (!owner || image->order > owner->order)) owner = image;
+    *kept = !owner;
     if (owner && (!newest || owner->order > newest->order)) return owner->used = frame_number, Place{owner, 0};
     Access access = written ? WRITE : READ;
     Place place = find(address, surface, format, false, true, access);
     if (place.image) refresh(place.image, access);
+    return place;
+}
+
+Place image_of(const u32 *words, bool written) {
+    bool kept = true;
+    if (written) return image_search(words, true, &kept);
+    u64 hash = 0;
+    for (u32 k = 0; k < 4; ++k) hash = (hash ^ ((const u64 *)words)[k]) * 0x9E3779B97F4A7C15ull, hash ^= hash >> 32;
+    Recent &last = recent[hash % RECENT];
+    const Image *image = last.place.image;
+    bool same = last.frame == frame_number && last.changes == changes && !memcmp(last.words, words, sizeof last.words) && !image->stale;
+    if (same && touched[last.page] <= last.order && touched_last(image->address, image->bytes) <= last.order) return last.place;
+    Place place = image_search(words, false, &kept);
+    if (!place.image || !kept) return place;
+    AmdGpu::Image about;
+    memcpy(&about, words, 32);
+    memcpy(last.words, words, sizeof last.words);
+    last.page = (about.Address() >> 16) % PAGES, last.place = place, last.frame = frame_number, last.order = work_order, last.changes = changes;
     return place;
 }
 
@@ -530,7 +560,7 @@ Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height) {
         image = find(depth.DepthAddress(), surface, format, true, false, WRITE).image;
     }
     image->used = frame_number;
-    if (stencil) image->stencil = depth.StencilAddress();
+    if (stencil && image->stencil != depth.StencilAddress()) image->stencil = depth.StencilAddress(), ++changes;
     return image;
 }
 
