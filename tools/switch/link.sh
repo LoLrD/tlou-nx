@@ -3,7 +3,11 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
 source "$ROOT/tools/mac/queues.sh"
+cd "$ROOT"
+source tools/shaders/library.sh
 build_queue "link $GAME"
+library_is_new || { echo "the shader translator changed, run tools/mac/build.sh switch and tools/shaders/pack.sh" >&2; exit 1; }
+python3 tools/switch/check_shaders.py
 mkdir -p "$ROOT/out/switch/inside"
 rm -f "$ROOT/out/switch/inside/edits.bin"
 cp -c "$ROOT/generated/image.bin" "$ROOT/out/shaders/shaders.bin" "$ROOT/out/switch/inside/"
