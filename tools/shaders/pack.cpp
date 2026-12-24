@@ -714,6 +714,7 @@ int work(const std::vector<std::filesystem::path> &files, const std::filesystem:
         }
         if (dksh.empty()) fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
         if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS) made = {};
+        gcn_shader_release_code(shader, 1);
         add(out, input, (uint32_t)pool.size() - 1, shader, made, dksh, fast);
     }
     fclose(log);
