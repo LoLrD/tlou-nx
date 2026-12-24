@@ -5,7 +5,7 @@
 #include "sent.h"
 
 struct Placed {
-    u64 in_pack, offset, size;
+    u64 in_pack, at, size;
 };
 
 struct Stopped {

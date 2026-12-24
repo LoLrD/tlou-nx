@@ -91,6 +91,11 @@ bool host_thread_start(void (*run)(void *), void *argument, size_t stack, const 
 
 _Noreturn void host_thread_exit(void) { pthread_exit(NULL); }
 
+uint8_t *host_stack(uint64_t *size) {
+    *size = pthread_get_stacksize_np(pthread_self());
+    return (uint8_t *)pthread_get_stackaddr_np(pthread_self()) - *size;
+}
+
 void host_flush_denormals(bool on) {
     uint64_t control;
     __asm__("mrs %0, fpcr" : "=r"(control));

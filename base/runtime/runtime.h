@@ -31,6 +31,7 @@ typedef struct GuestThread {
     u64 affinity;
     i32 error;
     char name[32];
+    struct Stack *own;
     struct GuestThread *next;
 } GuestThread;
 

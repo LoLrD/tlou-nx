@@ -27,7 +27,7 @@ typedef struct {
     u32 *read_pointer;
 } Ring;
 
-static Line lines[1 + COMPUTE_QUEUES];
+static Line *lines[1 + COMPUTE_QUEUES];
 static Ring rings[COMPUTE_QUEUES];
 static u32 ring_count, work, done, guard;
 static struct {
@@ -48,8 +48,8 @@ static u64 foreseen;
 u64 gpu_clock(void) { return host_now() / 10; }
 
 void gpu_print(void) {
-    say("GPU: %llu draws, %llu dispatches, %llu labels, %llu copies (%llu MB), %llu waits, %llu words, %llu unknown; %u/%u jobs, %llu waits foreseen", counters.draws,
-        counters.dispatches, counters.labels, counters.copies, counters.copied >> 20, counters.waits, counters.words, counters.unknown, done, work, foreseen);
+    say("GPU: %llu draws, %llu dispatches, %llu labels, %llu copies (%llu MB), %llu waits, %llu words, %llu unknown; %u/%u jobs, %llu waits foreseen, %u compute queues", counters.draws,
+        counters.dispatches, counters.labels, counters.copies, counters.copied >> 20, counters.waits, counters.words, counters.unknown, done, work, foreseen, ring_count);
 }
 
 static u64 pair(const u32 *at) { return at[0] | (u64)at[1] << 32; }
@@ -325,9 +325,9 @@ static void gpu_main(void *unused) {
     for (;;) {
         u32 seen = __atomic_load_n(&work, __ATOMIC_SEQ_CST), before = __atomic_load_n(&kept, __ATOMIC_SEQ_CST);
         progressed = false;
-        bool moved = step(&lines[GRAPHICS]);
+        bool moved = step(lines[GRAPHICS]);
         u32 count = __atomic_load_n(&ring_count, __ATOMIC_ACQUIRE);
-        for (u32 k = 0; k < count; ++k) moved |= step(&lines[1 + k]);
+        for (u32 k = 0; k < count; ++k) moved |= step(lines[1 + k]);
         if (moved || progressed) {
             idle = 0;
             continue;
@@ -338,11 +338,16 @@ static void gpu_main(void *unused) {
     }
 }
 
+static void line_add(u32 id) {
+    lines[id] = calloc(1, sizeof *lines[id]);
+    lines[id]->id = id;
+}
+
 void graphics_start(void) {
     constant_memory = calloc(1, 256 << 10);
     rendering = option(SET_RENDER) && render_start();
     say("renderer: %s", rendering ? "on" : "off, commands are only counted");
-    for (u32 k = 0; k <= COMPUTE_QUEUES; ++k) lines[k].id = k;
+    line_add(GRAPHICS);
     if (!host_thread_start(gpu_main, NULL, 1 << 20, "gpu commands", HOST_PRIORITY_GPU, HOST_ANY_CORE)) stop("cannot start the GPU thread");
 }
 
@@ -357,10 +362,10 @@ static void push(Line *line, Job job) {
 }
 
 void gpu_submit_graphics(const u32 *commands, u32 words, const u32 *constants, u32 constant_words) {
-    if (constants && constant_words) push(&lines[GRAPHICS], (Job){.commands = constants, .words = constant_words});
-    push(&lines[GRAPHICS], (Job){.commands = commands, .words = words});
+    if (constants && constant_words) push(lines[GRAPHICS], (Job){.commands = constants, .words = constant_words});
+    push(lines[GRAPHICS], (Job){.commands = commands, .words = words});
 }
-void gpu_submit_flip(i32 index, i64 argument) { push(&lines[GRAPHICS], (Job){.kind = JOB_FLIP, .index = index, .argument = argument}); }
+void gpu_submit_flip(i32 index, i64 argument) { push(lines[GRAPHICS], (Job){.kind = JOB_FLIP, .index = index, .argument = argument}); }
 
 void gpu_wait_idle(void) {
     u32 target = __atomic_load_n(&work, __ATOMIC_SEQ_CST);
@@ -375,6 +380,7 @@ u32 gpu_map_compute(u64 ring, u32 words, u32 *read_pointer) {
     lock_take(&guard);
     if (ring_count == COMPUTE_QUEUES) stop("too many compute queues");
     u32 id = ring_count;
+    line_add(id + 1);
     rings[id] = (Ring){ring, words, 0, id + 1, read_pointer};
     *read_pointer = 0;
     __atomic_store_n(&ring_count, id + 1, __ATOMIC_RELEASE);
@@ -388,10 +394,10 @@ void gpu_ring(u32 queue, u32 offset) {
     if (offset == ring->offset) return;
     const u32 *base = (const u32 *)ring->ring;
     if (offset < ring->offset && offset) {
-        push(&lines[ring->line], (Job){.commands = base + ring->offset, .words = ring->words - ring->offset});
+        push(lines[ring->line], (Job){.commands = base + ring->offset, .words = ring->words - ring->offset});
         ring->offset = 0;
     }
-    push(&lines[ring->line], (Job){.commands = base + ring->offset, .words = (offset ? offset : ring->words) - ring->offset});
+    push(lines[ring->line], (Job){.commands = base + ring->offset, .words = (offset ? offset : ring->words) - ring->offset});
     ring->offset = offset;
 }
 

@@ -25,6 +25,7 @@ void host_yield(void);
 
 bool host_thread_start(void (*run)(void *), void *argument, size_t stack, const char *name, uint32_t priority, uint64_t cores);
 _Noreturn void host_thread_exit(void);
+uint8_t *host_stack(uint64_t *size);
 void host_flush_denormals(bool on);
 void *host_thread_local(void);
 void host_set_thread_local(void *value);

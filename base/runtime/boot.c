@@ -1,4 +1,4 @@
-#include "runtime.h"
+#include "stacks.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -124,6 +124,7 @@ static void *heartbeat(u64 seconds) {
     for (;;) {
         host_sleep(seconds * 1000000000ull);
         memory_print();
+        stacks_print();
         gpu_print();
         say("flips: %llu", video_flips());
     }

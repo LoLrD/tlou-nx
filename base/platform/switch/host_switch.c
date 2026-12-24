@@ -160,6 +160,12 @@ _Noreturn void host_thread_exit(void) {
     __builtin_unreachable();
 }
 
+uint8_t *host_stack(uint64_t *size) {
+    const Thread *self = threadGetSelf();
+    *size = self->stack_sz;
+    return self->stack_mirror;
+}
+
 void host_flush_denormals(bool on) {
     uint64_t control;
     __asm__("mrs %0, fpcr" : "=r"(control));

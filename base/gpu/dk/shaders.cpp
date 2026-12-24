@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr u32 KEPT = 512, CODE_ROOM = 32 << 20, EXPORTS = 600, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
+constexpr u32 KEPT = 512, CODE_BLOCK = 4 << 20, EXPORTS = 600, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
 
 struct Program {
     std::vector<Built *> variants;
@@ -41,10 +41,23 @@ Kept kept[KEPT];
 std::unordered_map<u64, DkShader> placed;
 std::vector<Placed> places;
 DkMemBlock code_block;
-u32 code_used;
+u32 code_used = CODE_BLOCK, code_blocks, code_total;
 u64 built_count, missing, broken, chosen_fast, chosen_slow;
 
 u64 key_of(u64 hash, u32 stage) { return hash * 0x9E3779B97F4A7C15ull ^ stage; }
+
+void code_room(u32 size) {
+    if (code_used + size + CODE_END <= CODE_BLOCK) return;
+    if (size + CODE_END > CODE_BLOCK) stop("a shader of %u KB does not fit a block of code", size >> 10);
+    DkMemBlockMaker about;
+    dkMemBlockMakerDefaults(&about, device, CODE_BLOCK);
+    about.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code;
+    code_block = dkMemBlockCreate(&about);
+    if (!code_block) stop("no memory for shader code");
+    memory_add(code_block, CODE_BLOCK, MEMORY_CODE);
+    code_used = 0;
+    ++code_blocks;
+}
 
 const DkShader *code_place(u64 code_at, u32 size) {
     if (!size) return nullptr;
@@ -54,15 +67,17 @@ const DkShader *code_place(u64 code_at, u32 size) {
         const u8 *data = pack.data() + code_at;
         DkshHead head;
         memcpy(&head, data, sizeof head);
-        if (code_used + head.code_size + CODE_END > CODE_ROOM) stop("no room for shader code");
+        code_room(head.code_size);
         memcpy((u8 *)dkMemBlockGetCpuAddr(code_block) + code_used, data + head.control_size, head.code_size);
         DkShaderMaker about;
         dkShaderMakerDefaults(&about, code_block, code_used);
         about.control = data;
         about.programId = 0;
         dkShaderInitialize(shader, &about);
-        places.push_back({code_at, code_used, head.code_size});
-        code_used += (head.code_size + DK_SHADER_CODE_ALIGNMENT - 1) & ~(DK_SHADER_CODE_ALIGNMENT - 1);
+        places.push_back({code_at, dkMemBlockGetGpuAddr(code_block) + code_used, head.code_size});
+        u32 room = (head.code_size + DK_SHADER_CODE_ALIGNMENT - 1) & ~(DK_SHADER_CODE_ALIGNMENT - 1);
+        code_used += room;
+        code_total += room;
         barrier_wanted();
     }
     return dkShaderIsValid(shader) ? shader : nullptr;
@@ -133,12 +148,6 @@ void shaders_start(void) {
     if (head->mark != PACK_MARK || head->entry_size != sizeof(PackEntry)) stop("%s is from another version", path.c_str());
     const PackEntry *entries = (const PackEntry *)(head + 1);
     for (u64 k = 0; k < head->count; ++k) catalog[key_of(entries[k].hash, entries[k].stage)].push_back(&entries[k]);
-    DkMemBlockMaker about;
-    dkMemBlockMakerDefaults(&about, device, CODE_ROOM);
-    about.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code;
-    code_block = dkMemBlockCreate(&about);
-    if (!code_block) stop("no memory for shader code");
-    memory_add(code_block, CODE_ROOM, MEMORY_CODE);
     say("shaders: %llu variants of %zu programs", head->count, catalog.size());
 }
 
@@ -177,4 +186,4 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
 
 const std::vector<Placed> &shaders_placed(void) { return places; }
 
-void shaders_print(void) { say("shaders: %llu loaded, %u KB of code, %llu programs missing, %llu without code; choice %llu fast, %llu slow", built_count, code_used >> 10, missing, broken, chosen_fast, chosen_slow); }
+void shaders_print(void) { say("shaders: %llu loaded, %u KB of code in %u blocks, %llu programs missing, %llu without code; choice %llu fast, %llu slow", built_count, code_total >> 10, code_blocks, missing, broken, chosen_fast, chosen_slow); }

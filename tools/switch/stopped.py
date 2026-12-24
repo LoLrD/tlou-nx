@@ -28,7 +28,7 @@ LISTS_SHOWN, COPY_MOST, MOST_GROUPS, MOST_SHARED, MOST_THREADS, MOST_REGISTERS =
 
 Call = namedtuple("Call", "kind count width height hash other arguments fast marked alone")
 Memory = namedtuple("Memory", "gpu cpu size kind")
-Program = namedtuple("Program", "name fast wide textures images buffers offset size registers")
+Program = namedtuple("Program", "name fast wide textures images buffers at size registers")
 Buffer = namedtuple("Buffer", "at size")
 
 
@@ -115,8 +115,7 @@ class Pack:
                     if fields[8 if fast else 7]:
                         entries[place] = (fields, fast)
                         hashes.setdefault(place, set()).add(f"{fields[0]:016x}")
-        code = record.pieces["code"][0][1] if "code" in record.pieces else b""
-        for in_pack, offset, size in record.placed:
+        for in_pack, at, size in sorted(record.placed, key=lambda one: one[1]):
             fields, fast = entries.get(in_pack, (None, False))
             name = " or ".join(sorted(hashes.get(in_pack, {"a shader the pack does not have"})))
             wide, textures, images, buffers = (fields[10], *fields[18:21]) if fields else (0, TEXTURES, IMAGES, 16)
@@ -124,14 +123,14 @@ class Pack:
             if data and fields:
                 _, _, control, code_size, programs_at, _ = struct.unpack_from("<6I", data, in_pack)
                 registers = struct.unpack_from("<3I", data, in_pack + programs_at)[2]
-                if data[in_pack + control:in_pack + control + code_size] != code[offset:offset + code_size]:
+                if data[in_pack + control:in_pack + control + code_size] != record.read(at, code_size):
                     self.wrong.append(f"the code of {name} in memory is not the code of the pack")
-            self.programs.append(Program(name, fast, wide, textures, images, min(buffers, 16), offset, size, registers))
-            self.starts.append(offset)
+            self.programs.append(Program(name, fast, wide, textures, images, min(buffers, 16), at, size, registers))
+            self.starts.append(at)
 
-    def at(self, offset: int) -> Program | None:
-        k = bisect.bisect_right(self.starts, offset) - 1
-        return self.programs[k] if k >= 0 and offset < self.programs[k].offset + self.programs[k].size else None
+    def holding(self, at: int) -> Program | None:
+        k = bisect.bisect_right(self.starts, at) - 1
+        return self.programs[k] if k >= 0 and at < self.programs[k].at + self.programs[k].size else None
 
 
 class Work:
@@ -309,12 +308,12 @@ class Reader(Stream):
             work.problems.append(f"{name}: a constant buffer needs an address and a size in steps of 256 and at most 65536 bytes")
 
     def check_program(self, work: Work, name: str, offset: int, registers: int, buffers: dict[int, Buffer]) -> Program | None:
-        inside = (self.base + offset) - self.record.code_at
-        program = self.pack.at(inside)
+        place = self.base + offset
+        program = self.pack.holding(place)
         if not program:
-            work.problems.append(f"{name}: no program at {inside:#x}")
+            work.problems.append(f"{name}: no program at {place:#x}")
             return None
-        work.lines.append(f"{name}: {program.name}{' fast code' if program.fast else ''}, at {inside:#x}, {registers} registers")
+        work.lines.append(f"{name}: {program.name}{' fast code' if program.fast else ''}, at {place:#x}, {registers} registers")
         if program.registers and program.registers != registers:
             work.problems.append(f"{name}: {registers} registers given, the program needs {program.registers}")
         if registers > MOST_REGISTERS:
@@ -459,7 +458,7 @@ class Writers(Stream):
     def job(self, body: bytes) -> None:
         if len(body) < JOB_DATA + STAGE_BYTES:
             return
-        program = self.pack.at(self.base + struct.unpack_from("<I", body, 0x20)[0] - self.record.code_at)
+        program = self.pack.holding(self.base + struct.unpack_from("<I", body, 0x20)[0])
         name = program.name if program else "an unknown program"
         handles = struct.unpack_from(f"<{TEXTURES + IMAGES}I", body, JOB_DATA)
         for slot in range(program.buffers if program else 16):

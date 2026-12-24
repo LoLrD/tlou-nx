@@ -1,20 +1,20 @@
-#include "runtime.h"
+#include "stacks.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-enum { HOST_STACK = 256 << 10, MAGIC = 0xDEF1649C, INVALID = 0x80590004, NO_PERMISSION = 0x80590005, BAD_STATE = 0x80590006 };
+enum { MAGIC = 0xDEF1649C, INVALID = 0x80590004, NO_PERMISSION = 0x80590005, BAD_STATE = 0x80590006 };
 enum { RUNNING = 1, IDLE = 2, FINISHED = 3 };
 
 typedef struct Fiber {
     Thread context;
     void *sp;
-    u8 *stack;
+    Stack stack;
     GuestFn *entry;
     u64 initial, passed;
     u8 *guest_stack;
     u64 guest_size;
-    struct Fiber *spare;
+    struct Fiber *spare, *made;
 } Fiber;
 
 typedef struct {
@@ -46,7 +46,7 @@ typedef struct Host {
 void host_stack_switch(void **save, void *load);
 void host_stack_start(void);
 
-static Fiber *spares;
+static Fiber *spares, *made;
 static u32 spares_lock;
 
 static __attribute__((noinline)) Host *host_now_here(void) {
@@ -80,12 +80,40 @@ static void fiber_main(void *argument) {
 
 static void prepare(GuestFiber *guest) {
     Fiber *fiber = guest->fiber;
-    u64 *frame = (u64 *)(fiber->stack + HOST_STACK - 256);
+    u64 *frame = (u64 *)(fiber->stack.low + fiber->stack.size - 256);
     memset(frame, 0, 176);
     frame[0] = (u64)guest;
     frame[1] = (u64)fiber_main;
     frame[11] = (u64)host_stack_start;
     fiber->sp = frame;
+}
+
+static Fiber *fiber_make(void) {
+    Fiber *fiber = calloc(1, sizeof *fiber);
+    u64 size = option(SET_FIBER_STACK_KB) << 10;
+    fiber->stack = (Stack){host_reserve(size, 0x4000), size, size, 0};
+    stack_mark(&fiber->stack);
+    lock_take(&spares_lock);
+    fiber->made = made;
+    made = fiber;
+    lock_give(&spares_lock);
+    return fiber;
+}
+
+Stack fibers_deepest(void) {
+    Stack deepest = {0};
+    lock_take(&spares_lock);
+    for (const Fiber *fiber = made; fiber; fiber = fiber->made) {
+        u64 depth = stack_depth(&fiber->stack);
+        if (depth >= deepest.depth) deepest = fiber->stack, deepest.depth = depth;
+    }
+    lock_give(&spares_lock);
+    return deepest;
+}
+
+static void fiber_check(const GuestFiber *guest) {
+    const Stack *stack = &guest->fiber->stack;
+    if (!stack_whole(stack)) stop("fiber %s went past its stack of %llu KB, raise FIBER_STACK_KB", guest->name, stack->size >> 10);
 }
 
 i32 IMPORT(_sceFiberInitializeImpl)(GuestFiber *guest, const char *name, GuestFn *entry, u64 initial, u8 *stack, u64 size, u64 rsp) {
@@ -94,10 +122,7 @@ i32 IMPORT(_sceFiberInitializeImpl)(GuestFiber *guest, const char *name, GuestFn
     Fiber *fiber = spares;
     if (fiber) spares = fiber->spare;
     lock_give(&spares_lock);
-    if (!fiber) {
-        fiber = calloc(1, sizeof *fiber);
-        fiber->stack = host_reserve(HOST_STACK, 0x4000);
-    }
+    if (!fiber) fiber = fiber_make();
     fiber->context = (Thread){.mxcsr = 0x9FC0, .fiber = &fiber->context};
     fiber->entry = entry;
     fiber->initial = initial;
@@ -150,6 +175,7 @@ i32 IMPORT(sceFiberSwitch)(GuestFiber *guest, u64 passed, u64 *received) {
     GuestFiber *self = host->current;
     if (!self) return (i32)NO_PERMISSION;
     if (!claim(guest)) return (i32)BAD_STATE;
+    fiber_check(self);
     guest->fiber->passed = passed;
     adopt(guest);
     host->leaving = self;
@@ -164,6 +190,7 @@ i32 IMPORT(sceFiberReturnToThread)(u64 value, u64 *received) {
     Host *host = host_now_here();
     GuestFiber *self = host->current;
     if (!self) return (i32)NO_PERMISSION;
+    fiber_check(self);
     host->returned = value;
     host->leaving = self;
     host_stack_switch(&self->fiber->sp, host->sp);

@@ -1,9 +1,9 @@
-#include "runtime.h"
+#include "stacks.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-enum { DEFAULT_STACK = 1 << 20, SMALLEST_STACK = 64 << 10, HOST_STACK = 1 << 20, TLS_AFTER = 256, DEFAULT_PRIORITY = 700 };
+enum { DEFAULT_STACK = 1 << 20, SMALLEST_STACK = 64 << 10, TLS_AFTER = 256, DEFAULT_PRIORITY = 700 };
 enum { KIND_ERRORCHECK = 1, KIND_RECURSIVE = 2, KIND_NORMAL = 3, KIND_ADAPTIVE = 4 };
 
 typedef struct {
@@ -63,6 +63,8 @@ static void enter_thread(GuestThread *thread) {
     thread->main.host = thread;
     host_set_thread_local(thread);
     host_flush_denormals(true);
+    thread->own = calloc(1, sizeof *thread->own);
+    stack_mark_own(thread->own);
     lock_take(&threads_lock);
     thread->id = next_id++;
     thread->next = threads;
@@ -98,6 +100,10 @@ Ret guest_call(GuestFn *function, u64 a, u64 b, u64 c, u64 d) {
 
 static _Noreturn void finish(GuestThread *thread, u64 result) {
     thread->result = result;
+    lock_take(&threads_lock);
+    thread->own->depth = stack_depth(thread->own);
+    thread->own->low = NULL;
+    lock_give(&threads_lock);
     host_release(thread->stack, thread->stack_size);
     free(thread->tls);
     free(thread->fibers);
@@ -171,7 +177,7 @@ static i32 create(GuestThread **out, Attributes **attributes, GuestFn *entry, u6
     thread->priority = values.priority;
     thread->affinity = values.affinity;
     *out = thread;
-    if (!host_thread_start(thread_run, thread, HOST_STACK, thread->name, thread->priority, thread->affinity)) return GUEST_EAGAIN;
+    if (!host_thread_start(thread_run, thread, option(SET_THREAD_STACK_KB) << 10, thread->name, thread->priority, thread->affinity)) return GUEST_EAGAIN;
     say("thread %s: stack %llu KB, priority %u, cores %#llx", thread->name, thread->stack_size >> 10, thread->priority, thread->affinity);
     return 0;
 }
@@ -199,6 +205,26 @@ i32 IMPORT(scePthreadSetaffinity)(GuestThread *thread, u64 mask) { return thread
 i32 IMPORT(scePthreadGetaffinity)(GuestThread *thread, u64 *mask) { return *mask = thread->affinity, 0; }
 i32 IMPORT(scePthreadSetprio)(GuestThread *thread, i32 priority) { return thread->priority = (u32)priority, 0; }
 i32 IMPORT(scePthreadGetprio)(GuestThread *thread, i32 *priority) { return *priority = (i32)thread->priority, 0; }
+
+static u64 depth_of(const GuestThread *thread) { return thread->own->low ? stack_depth(thread->own) : thread->own->depth; }
+
+void stacks_print(void) {
+    static u64 before;
+    const GuestThread *deepest = NULL;
+    u64 depth = 0;
+    lock_take(&threads_lock);
+    for (const GuestThread *thread = threads; thread; thread = thread->next) {
+        u64 now = depth_of(thread);
+        if (deepest && now * deepest->own->size <= depth * thread->own->size) continue;
+        deepest = thread;
+        depth = now;
+    }
+    lock_give(&threads_lock);
+    Stack fibers = fibers_deepest();
+    if (!deepest || depth + fibers.depth == before) return;
+    before = depth + fibers.depth;
+    say("stacks: the fullest thread is %s with %llu of %llu KB, the deepest fiber took %llu of %llu KB", deepest->name, depth >> 10, deepest->own->size >> 10, fibers.depth >> 10, fibers.size >> 10);
+}
 
 void threads_print(void) {
     for (GuestThread *thread = threads; thread; thread = thread->next)

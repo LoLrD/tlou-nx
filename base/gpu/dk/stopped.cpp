@@ -197,15 +197,21 @@ void sent_write(const Stopped &stopped) {
     if (stopped.seen.size) piece("seen", stopped.seen.at, stopped.seen.words, stopped.seen.size);
 }
 
+u64 code_end(const Memory &block, const std::vector<Placed> &placed) {
+    u64 end = block.gpu;
+    for (const Placed &one : placed)
+        if (one.at - block.gpu < block.size) end = std::max(end, one.at + one.size);
+    return end;
+}
+
 void tables_write(const Stopped &stopped) {
     const std::vector<Placed> &placed = shaders_placed();
     piece("why", 0, stopped.why, strlen(stopped.why));
     piece("calls", sizeof(Call), stopped.calls, (stopped.range.last - stopped.range.first) * sizeof(Call));
     piece("memory", sizeof(Memory), memory.data(), memory.size() * sizeof(Memory));
     piece("placed", sizeof(Placed), placed.data(), placed.size() * sizeof(Placed));
-    u64 code = placed.empty() ? 0 : placed.back().offset + placed.back().size;
     for (const Memory &one : memory) {
-        if (one.kind == MEMORY_CODE) piece("code", one.gpu, one.cpu, code);
+        if (one.kind == MEMORY_CODE) piece("code", one.gpu, one.cpu, code_end(one, placed) - one.gpu);
         if (one.kind == MEMORY_PICTURE_LIST) piece("pictures", one.gpu, one.cpu, one.size);
         if (one.kind == MEMORY_SAMPLER_LIST) piece("samplers", one.gpu, one.cpu, one.size);
     }
