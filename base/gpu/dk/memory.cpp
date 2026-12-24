@@ -624,7 +624,9 @@ void watch_report(void) {
     }
     std::sort(lines.rbegin(), lines.rend());
     say("GPU frame: %.2f ms in %llu calls and %llu runs, %.2f ms between batches, %s", (double)dkTimestampToNs(whole) / 1e6, calls, runs, (double)dkTimestampToNs(pause) / 1e6, watching_together ? "compute that ran together under its first shader" : "every shader apart");
-    for (size_t k = 0; k < lines.size() && k < SHOWN; ++k) say("  %s", lines[k].second.c_str());
+    std::string all;
+    for (size_t k = 0; k < lines.size() && k < SHOWN; ++k) all += "  " + lines[k].second + "\n";
+    host_log(all.data(), all.size());
 }
 
 }
