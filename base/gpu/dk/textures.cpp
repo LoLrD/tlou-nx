@@ -183,6 +183,11 @@ void store(Image *image) {
     ++stores;
 }
 
+bool memory_older(const Image *image) {
+    if (!image->on_gpu || image->stale || image->order != touched_last(image->address, image->bytes) || !guest_present(image->address, image->bytes)) return false;
+    return !image->print || fingerprint(image->address, image->bytes) == image->print;
+}
+
 void clean(void) {
     if (frame_number < cleaned + 30) return;
     cleaned = frame_number;
@@ -190,7 +195,7 @@ void clean(void) {
     for (auto &[at, image] : images)
         if (image->used + KEEP_FRAMES < frame_number) old.push_back(image);
     for (Image *image : old) {
-        if (image->on_gpu && image->order == touched_last(image->address, image->bytes)) store(image);
+        if (memory_older(image)) store(image);
         retire(image);
     }
 }
@@ -604,6 +609,7 @@ Image *image_screen(const Screen *screen) {
 }
 
 void image_touch(Image *image) {
+    if (image->checked != frame_number) image->checked = frame_number, image->print = fingerprint(image->address, image->bytes);
     image->on_gpu = true;
     image->stale = false;
     image->order = ++work_order;
