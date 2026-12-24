@@ -176,7 +176,7 @@ bool rectangles(const GpuState *state, const Pass &pass, Stage *stages, const Dr
     [encoder setRenderPipelineState:capture];
     [encoder setVertexBuffer:caught.buffer offset:caught.offset atIndex:vertex->rectangles.capture_buffer];
     [encoder setVertexBuffer:numbers.buffer offset:numbers.offset atIndex:vertex->rectangles.params_buffer];
-    [encoder drawPrimitives:MTLPrimitiveTypePoint vertexStart:0 vertexCount:draw->count instanceCount:draw->instances];
+    [encoder drawPrimitives:MTLPrimitiveTypePoint vertexStart:registers.index_offset vertexCount:draw->count instanceCount:draw->instances];
     [encoder memoryBarrierWithScope:MTLBarrierScopeBuffers afterStages:MTLRenderStageVertex beforeStages:MTLRenderStageVertex];
     [encoder setRenderPipelineState:expand];
     [encoder setVertexBuffer:caught.buffer offset:caught.offset atIndex:0];
@@ -392,9 +392,9 @@ void render_draw(const GpuState *state, const Draw *draw) {
                     else [encoder drawPrimitives:shape indirectBuffer:arguments.buffer indirectBufferOffset:arguments.offset + (u64)k * stride];
                 }
             } else if (indices.buffer) {
-                [encoder drawIndexedPrimitives:shape indexCount:count indexType:width indexBuffer:indices.buffer indexBufferOffset:indices.offset instanceCount:draw->instances];
+                [encoder drawIndexedPrimitives:shape indexCount:count indexType:width indexBuffer:indices.buffer indexBufferOffset:indices.offset instanceCount:draw->instances baseVertex:(NSInteger)(int32_t)registers.index_offset baseInstance:0];
             } else {
-                [encoder drawPrimitives:shape vertexStart:0 vertexCount:count instanceCount:draw->instances];
+                [encoder drawPrimitives:shape vertexStart:registers.index_offset vertexCount:count instanceCount:draw->instances];
             }
         }
         for (const Bound &bound : bounds)

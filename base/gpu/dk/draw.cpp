@@ -201,10 +201,10 @@ void render_draw(const GpuState *state, const Draw *draw) {
             }
         }, call);
     } else {
-        u32 count = draw->count, instances = draw->instances;
+        u32 count = draw->count, instances = draw->instances, vertex = registers.index_offset;
         put([=](DkCmdBuf to) {
-            if (indexed) dkCmdBufDrawIndexed(to, shape, count, instances, 0, 0, 0);
-            else dkCmdBufDraw(to, shape, count, instances, 0, 0);
+            if (indexed) dkCmdBufDrawIndexed(to, shape, count, instances, 0, (int32_t)vertex, 0);
+            else dkCmdBufDraw(to, shape, count, instances, vertex, 0);
         }, call);
     }
     ++drawn;
