@@ -46,6 +46,7 @@ extern "C" {
     X(DEBUG, GPU_LISTS, SWITCH, "0", "Switch: copy every command sent to the GPU and compare the copy with the memory when the GPU is done or stops; turns itself on after a stop") \
     X(DEBUG, PROFILE_SECONDS, NUMBER, "0", "Switch: length of one part of the function profile, 0 is off") \
     X(DEBUG, INPUT, TEXT, "", "Script of buttons, see games/*/scenarios") \
+    X(DEBUG, ARGUMENTS, TEXT, "", "Command line of the game, words with spaces between them") \
     X(DEBUG, TRACE_FILES, SWITCH, "0", "Print every file the game opens") \
     X(DEBUG, TRACE_MEMORY, SWITCH, "0", "Print every memory request of the game") \
     X(MAC, SOUND_FILE, TEXT, "", "File for the sound of the main port") \

@@ -81,6 +81,11 @@ in the NRO: `--pack` names another file.
 The record is made after the stop. What the GPU still held in its own cache is not in it, and the game may have written over a
 buffer since.
 
+## Starting somewhere else
+
+`ARGUMENTS` is the command line the game gets. Games often keep the options of their developers: look for the function that compares
+its arguments with a long list of words. One of them usually starts the game at a place given by name.
+
 ## Pictures
 
 - `SHOT_EVERY=60` saves every 60th frame, `python tools/mac/sheet.py <run> [how many last]` puts them on one sheet.

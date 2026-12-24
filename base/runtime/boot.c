@@ -13,6 +13,8 @@
 #define IMAGE_FILE "romfs:/image.bin"
 #endif
 
+enum { ARGUMENTS = 16 };
+
 extern u8 guest_image[];
 void gpu_print(void);
 u64 video_flips(void);
@@ -114,8 +116,13 @@ static void run_game(void *unused) {
     thread_adopt("main", option(SET_MAIN_STACK_KB) << 10);
     static struct {
         i32 count, pad;
-        const char *arguments[4];
-    } parameters = {1, 0, {"eboot.bin", NULL, NULL, NULL}};
+        const char *arguments[ARGUMENTS + 1];
+    } parameters = {1, 0, {"eboot.bin"}};
+    const char *text = option_text(SET_ARGUMENTS);
+    for (char *word = text ? strtok(strdup(text), " ") : NULL; word; word = strtok(NULL, " ")) {
+        if (parameters.count == ARGUMENTS) stop("the command line of the game is longer than %d words", ARGUMENTS);
+        parameters.arguments[parameters.count++] = word;
+    }
     guest_call(guest_entry, (u64)&parameters, (u64)on_exit_of_game, 0, 0);
     stop("the entry point returned");
 }
