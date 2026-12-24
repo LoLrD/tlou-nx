@@ -186,7 +186,6 @@ void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
             if (binding.is_read || !binding.is_written) hazards.range(about.base_address, size, false);
             break;
         }
-        case GCN_BUFFER_FLATBUF: extents[slot] = {upload(stage.flat.data(), stage.flat.size() * 4).gpu, (u32)stage.flat.size() * 4}; break;
         case GCN_BUFFER_GDS: extents[slot] = {global_store.gpu, 65536}, hazards.image(global_marks, Use::Store); break;
         case GCN_BUFFER_BDA_PAGETABLE: guest_window_ready(), hazards.everything(where == DkStage_Compute), extents[slot] = {guest_window(0), ~0u}; break;
         case GCN_BUFFER_FAULT_BUFFER: extents[slot] = {guest_window(1), ~0u}; break;
@@ -199,9 +198,14 @@ void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
         u64 rest[PACK_BUFFERS - PACK_BOUND][2] = {};
         for (u32 slot = PACK_BOUND; slot < pack->buffer_count; ++slot) rest[slot - PACK_BOUND][0] = extents[slot].addr, rest[slot - PACK_BOUND][1] = extents[slot].size;
         DkGpuAddr gpu = upload(rest, sizeof rest).gpu;
-        put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, 1, gpu, sizeof(u64[PACK_BUFFERS - PACK_BOUND][2])); });
+        put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, PACK_REST, gpu, sizeof(u64[PACK_BUFFERS - PACK_BOUND][2])); });
     }
     if (bound_count) put_list(extents, bound_count, [=](DkCmdBuf to, const DkBufExtents *list, u32 count) { dkCmdBufBindStorageBuffers(to, where, 0, list, count); });
+    if (pack->flat) {
+        u32 size = (u32)stage.flat.size() * 4;
+        DkGpuAddr gpu = upload(stage.flat.data(), size).gpu;
+        put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, PACK_FLAT, gpu, (size + 255) & ~255u); });
+    }
     if (pack->push) {
         DkGpuAddr gpu = upload(&push, sizeof push).gpu;
         put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, 0, gpu, (sizeof(PushData) + 255) & ~255u); });
@@ -634,6 +638,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
             else dkCmdBufDraw(to, shape, count, instances, 0, 0);
         });
     }
+    gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
     ++drawn;
     for (const Target &color : pass.colors)
         if (color.image) image_touch(color.image);
@@ -676,6 +681,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (x) dkCmdBufDispatchCompute(to, x, y, z);
         else dkCmdBufDispatchComputeIndirect(to, indirect);
     });
+    gpu_stamp(stage.shader->pack->hash, 6, x * size[0], y * size[1]);
     ++dispatched;
     for (Image *image : bound.written) image_touch(image);
 }
@@ -683,6 +689,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
 void render_present(const Screen *screen) {
     ++frame_number;
     frame_end(screen);
+    gpu_watch();
     static u64 every = option("PRINT_EVERY", 300);
     if (frame_number % every) return;
     say("frame %llu: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[SKIP_SHADER], skipped[SKIP_TARGET], skipped[SKIP_STAGES],

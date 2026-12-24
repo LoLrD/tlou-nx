@@ -33,7 +33,7 @@ struct Made {
     std::string glsl;
     std::vector<Combined> textures;
     std::vector<uint16_t> storage, buffers;
-    uint32_t push;
+    uint32_t push, flat;
 };
 
 Bytes read(const std::filesystem::path &path) {
@@ -124,6 +124,22 @@ std::string adapt(const std::string &source) {
     return out;
 }
 
+void flat_to_constants(std::string &text) {
+    std::regex read("\\bsrt_flatbuf_1\\.data\\[(\\d+)u\\]"), block("layout\\(binding = \\d+, std430\\) readonly buffer srt_flatbuf\\s*\\{\\s*uint data\\[\\];\\s*\\}");
+    std::string out;
+    uint32_t most = 0;
+    size_t from = 0;
+    for (std::sregex_iterator at(text.begin(), text.end(), read), end; at != end; ++at) {
+        uint32_t word = (uint32_t)std::stoul((*at)[1]);
+        most = std::max(most, word);
+        out.append(text, from, (size_t)at->position() - from);
+        out += "srt_flatbuf_1.data[" + std::to_string(word / 4) + "u]." + "xyzw"[word % 4];
+        from = (size_t)(at->position() + at->length());
+    }
+    out.append(text, from);
+    text = std::regex_replace(out, block, "layout(binding = " + std::to_string(PACK_FLAT) + ", std140) uniform srt_flatbuf\n{\n    uvec4 data[" + std::to_string(most / 4 + 1) + "];\n}");
+}
+
 Made translate(const gcn_shader *shader, const gcn_shader_info &info) {
     size_t words;
     const uint32_t *code = gcn_shader_spirv(shader, &words);
@@ -163,12 +179,19 @@ Made translate(const gcn_shader *shader, const gcn_shader_info &info) {
     }
     for (const auto &buffer : resources.storage_buffers) {
         uint32_t binding = compiler.get_decoration(buffer.id, spv::DecorationBinding);
+        gcn_buffer_binding about;
+        gcn_shader_get_buffer(shader, find<gcn_buffer_binding, gcn_shader_get_buffer>(shader, info.num_buffers, binding), &about);
+        if (about.type == GCN_BUFFER_FLATBUF) {
+            made.flat = 1;
+            continue;
+        }
         auto [at, fresh] = buffers.try_emplace(binding, (uint32_t)buffers.size());
         if (fresh) made.buffers.push_back(find<gcn_buffer_binding, gcn_shader_get_buffer>(shader, info.num_buffers, binding));
         compiler.set_decoration(buffer.id, spv::DecorationBinding, at->second);
     }
     for (const auto &block : resources.push_constant_buffers) compiler.set_decoration(block.id, spv::DecorationBinding, 0), made.push = 1;
     made.glsl = adapt(compiler.compile());
+    if (made.flat) flat_to_constants(made.glsl);
     return made;
 }
 
@@ -251,6 +274,7 @@ void add(Output &out, const Input &input, uint32_t variant, const gcn_shader *sh
     entry.stage = input.head.stage;
     entry.variant = variant;
     entry.push = made.push;
+    entry.flat = made.flat;
     entry.texture_count = (uint32_t)made.textures.size();
     entry.storage_count = (uint32_t)made.storage.size();
     entry.buffer_count = (uint32_t)made.buffers.size();

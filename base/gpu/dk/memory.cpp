@@ -2,7 +2,11 @@
 
 #include <algorithm>
 #include <deque>
+#include <map>
+#include <stdio.h>
 #include <string.h>
+#include <string>
+#include <tuple>
 
 #include "memory_switch.h"
 #include "system.h"
@@ -506,6 +510,68 @@ bool render_start(void) {
     shaders_start();
     say("deko3d: game memory at %#llx, for the GPU at %#llx", space_base, space_gpu);
     return true;
+}
+
+namespace {
+
+constexpr u32 WATCHED = 8192, SHOWN = 32;
+struct Mark {
+    u64 hash;
+    u32 stage, width, height;
+};
+Block watch_block;
+std::vector<Mark> marks;
+u64 watch_last;
+bool watching;
+
+void watch_report(void) {
+    std::map<std::tuple<u64, u32, u32, u32>, std::pair<u64, u32>> spent;
+    const volatile Stamp *stamps = (const volatile Stamp *)watch_block.cpu;
+    u64 whole = 0;
+    for (size_t k = 1; k < marks.size(); ++k) {
+        u64 now = stamps[k].time, before = stamps[k - 1].time, time = now > before ? now - before : 0;
+        const Mark &mark = marks[k];
+        auto &[sum, count] = spent[{mark.hash, mark.stage, mark.stage == 6 ? 0 : mark.width, mark.stage == 6 ? 0 : mark.height}];
+        sum += time, ++count, whole += time;
+    }
+    std::vector<std::pair<u64, std::string>> lines;
+    char text[160];
+    for (const auto &[key, value] : spent) {
+        snprintf(text, sizeof text, "%7.3f ms %5u times, shader %016llx stage %u %ux%u", (double)dkTimestampToNs(value.first) / 1e6, value.second, std::get<0>(key), std::get<1>(key), std::get<2>(key), std::get<3>(key));
+        lines.push_back({value.first, text});
+    }
+    std::sort(lines.rbegin(), lines.rend());
+    say("GPU frame: %.2f ms in %zu calls", (double)dkTimestampToNs(whole) / 1e6, marks.size() - 1);
+    for (size_t k = 0; k < lines.size() && k < SHOWN; ++k) say("  %s", lines[k].second.c_str());
+}
+
+}
+
+void gpu_stamp(u64 hash, u32 stage, u32 width, u32 height) {
+    if (!watching || marks.size() == WATCHED) return;
+    batch_open();
+    DkGpuAddr at = watch_block.gpu + marks.size() * sizeof(Stamp);
+    marks.push_back({hash, stage, width, height});
+    put([=](DkCmdBuf to) { dkCmdBufReportCounter(to, DkCounter_Timestamp, at); });
+}
+
+void gpu_watch(void) {
+    static const u64 every = option("GPU_WATCH", 240);
+    if (watching) {
+        watching = false;
+        watch_last = batch_number;
+        return;
+    }
+    if (watch_last) {
+        if (batch_done() < watch_last) return;
+        watch_last = 0;
+        return watch_report();
+    }
+    if (!every || frame_number % every) return;
+    if (!watch_block.memory) watch_block = block_make(WATCHED * sizeof(Stamp), SHARED);
+    marks.clear();
+    watching = true;
+    gpu_stamp(0, 0, 0, 0);
 }
 
 void render_print(void) {
