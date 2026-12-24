@@ -18,7 +18,8 @@ typedef struct {
 } PadState;
 
 typedef struct {
-    u64 start, end;
+    char event[12];
+    u64 start, end, period;
     u32 buttons;
     i32 stick, value;
 } Step;
@@ -27,6 +28,8 @@ _Static_assert(sizeof(PadState) == 120, "pad layout");
 
 static Step steps[STEPS];
 static u32 step_count;
+static char event[12] = "boot";
+static u64 event_at;
 
 static const struct {
     const char *name;
@@ -37,14 +40,32 @@ static const struct {
 };
 static const char *const sticks[] = {"lx", "ly", "rx", "ry"};
 
+void input_event(const char *name) {
+    if (!step_count) return;
+    bool known = false;
+    for (u32 k = 0; k < step_count; ++k) known |= !strcmp(steps[k].event, name);
+    if (!known) return;
+    say("input script: %s", name);
+    event_at = host_now();
+    snprintf(event, sizeof event, "%s", name);
+}
+
 void input_start(void) {
+    event_at = host_now();
     const char *at = getenv("INPUT");
     while (at && *at) {
         char *next, name[16];
         if (step_count == STEPS) stop("the input script is longer than %d steps", STEPS);
-        Step step = {.start = (u64)(strtod(at, &next) * 1000), .stick = -1};
+        Step step = {.event = "boot", .stick = -1};
+        const char *plus = strpbrk(at, "+,");
+        if (plus && *plus == '+') {
+            snprintf(step.event, sizeof step.event, "%.*s", (int)(plus - at), at);
+            at = plus + 1;
+        }
+        step.start = (u64)(strtod(at, &next) * 1000);
         step.end = step.start + 250;
         if (*next == '-') step.end = (u64)(strtod(next + 1, &next) * 1000);
+        if (*next == '/') step.period = (u64)(strtod(next + 1, &next) * 1000);
         if (*next != ':') stop("input script: a colon is missing at %s", next);
         size_t size = strcspn(++next, "=, ");
         snprintf(name, sizeof name, "%.*s", (int)size, next);
@@ -61,11 +82,10 @@ void input_start(void) {
 }
 
 static void scripted(PadState *out) {
-    static u64 began;
-    if (!began) began = host_now();
-    u64 now = (host_now() - began) / 1000000;
+    u64 now = (host_now() - event_at) / 1000000;
     for (u32 k = 0; k < step_count; ++k) {
-        if (now < steps[k].start || now >= steps[k].end) continue;
+        if (now < steps[k].start || now >= steps[k].end || strcmp(steps[k].event, event)) continue;
+        if (steps[k].period && (now - steps[k].start) % steps[k].period >= 250) continue;
         out->buttons |= steps[k].buttons;
         if (steps[k].buttons == 0x100) out->triggers[0] = 255;
         if (steps[k].buttons == 0x200) out->triggers[1] = 255;
