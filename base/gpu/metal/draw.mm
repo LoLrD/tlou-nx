@@ -189,6 +189,13 @@ void stage_trace(Stage &stage, const char *what, u32 count) {
     }
 }
 
+void waits_print(void) {
+    static u64 time, count, frame;
+    double frames = (double)(frame_number - frame);
+    say("data waits: %.2f a frame, %.2f ms a frame", (double)(waited_count - count) / frames, (double)(waited_time - time) / 1e6 / frames);
+    time = waited_time, count = waited_count, frame = frame_number;
+}
+
 bool buffer_copy(Stage &stage) {
     gcn_buffer_desc ends[2] = {};
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
@@ -361,6 +368,8 @@ void render_present(const Screen *screen) {
         say("frame %llu saved: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, pipeline %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[0], skipped[1],
             skipped[2], skipped[3], skipped[4], skipped[5], skipped[6]);
         say("waits: %llu of %llu calls had to wait", hazards.placed, hazards.asked);
+        waits_print();
+        reads_print();
         images_print();
         render_print();
     }

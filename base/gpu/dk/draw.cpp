@@ -8,6 +8,13 @@ enum { SKIP_SHADER, SKIP_TARGET, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE, 
 
 u64 skipped[SKIPS], drawn, dispatched, dispatched_fast, unaligned;
 
+void waits_print(void) {
+    static u64 time, count, frame;
+    double frames = (double)(frame_number - frame);
+    say("data waits: %.2f a frame, %.2f ms a frame", (double)(waited_count - count) / frames, (double)(waited_time - time) / 1e6 / frames);
+    time = waited_time, count = waited_count, frame = frame_number;
+}
+
 bool buffer_copy(Stage &stage) {
     gcn_buffer_desc ends[2] = {};
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
@@ -157,5 +164,6 @@ void render_present(const Screen *screen) {
         skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE]);
     say("waits: %llu of %llu calls had to wait; %llu states kept, %llu waits for the recorder, %llu constants copied by the GPU", hazards.placed, hazards.asked, states_kept, stream_waits(), constants_copied);
     say("fast compute: %llu of %llu dispatches, %llu kept from it by an address", dispatched_fast, dispatched, unaligned);
+    waits_print();
     render_print();
 }

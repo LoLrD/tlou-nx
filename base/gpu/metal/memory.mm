@@ -6,12 +6,14 @@
 #include <string.h>
 #include <unordered_map>
 
+#include "../pm4/pending.h"
+
 id<MTLDevice> device;
-u64 watched_frame, shader_running, batch_number = 1, frame_number = 1, work_order = 1;
+u64 watched_frame, shader_running, batch_number = 1, frame_number = 1, work_order = 1, waited_time, waited_count;
 
 namespace {
 
-constexpr u64 CHUNK = 64ull << 20, ARENA = 16ull << 20, WRITTEN = 1ull << 20;
+constexpr u64 CHUNK = 64ull << 20, ARENA = 16ull << 20;
 
 struct Label {
     u64 at, value, event;
@@ -38,7 +40,7 @@ id<MTLBuffer> pages;
 std::mutex guard;
 std::condition_variable finished;
 std::atomic<u64> completed;
-u32 *written;
+Pending pending;
 
 void begin(void) {
     if (commands) return;
@@ -108,6 +110,7 @@ void render_submit(void) {
         used.swap(arenas);
         arena_used = ARENA;
         u64 number = batch_number++;
+        pending.finished(completed.load());
         [commands addCompletedHandler:^(id<MTLCommandBuffer> buffer) { completed_batch(buffer, number, list, used); }];
         [commands commit];
         commands = nil;
@@ -217,21 +220,43 @@ void guest_written(u64 at, u64 size) {
     static u64 low = option(SET_TRACE_WRITE), high = low + option(SET_TRACE_WRITE_SIZE);
     static u32 told;
     if (low && at < high && at + size > low && told++ < 200) say("frame %llu: GPU writes %#llx+%#llx, shader %llu", frame_number, at, size, shader_running);
-    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) written[page % WRITTEN] = (u32)batch_number;
+    pending.write(at, size, batch_number);
     images_written(at, size);
 }
 
-static u64 guest_write_batch(u64 at, u64 size) {
-    u32 last = 0;
-    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) last = last > written[page % WRITTEN] ? last : written[page % WRITTEN];
-    return last;
+void guest_wait(u64 at, u64 size) {
+    u64 last = pending.batch(at, size, completed.load());
+    if (!last) return;
+    u64 began = host_now();
+    if (last == batch_number) render_submit();
+    wait_batch(last);
+    waited_time += host_now() - began;
+    ++waited_count;
 }
 
-void guest_wait(u64 at, u64 size) {
-    u64 batch = guest_write_batch(at, size);
-    if (batch <= completed.load()) return;
-    if (batch == batch_number) render_submit();
-    wait_batch(batch);
+static u64 words_read, words_checked, words_wrong;
+
+static void read_check(u64 at, const void *out, u64 size) {
+    ++words_read;
+    if (!pending.is_near(at, size, completed.load())) return;
+    ++words_checked;
+    render_drain();
+    if (memcmp(out, (const void *)at, size) && words_wrong++ < 20) say("wrong read at %#llx, %llu bytes", at, size);
+}
+
+void reads_print(void) {
+    if (words_read) say("reads: %llu, checked beside unfinished writes %llu, wrong %llu", words_read, words_checked, words_wrong);
+}
+
+bool guest_read_ready(void *context, u64 at, void *out, u64 size) {
+    static const bool check = option(SET_CHECK_READS);
+    if (!pending.is_calm(at, size)) {
+        if (!guest_present(at, size)) return false;
+        guest_wait(at, size);
+    }
+    memcpy(out, (const void *)at, size);
+    if (check) read_check(at, out, size);
+    return true;
 }
 
 void render_write(u64 at, const u32 *values, u32 count, bool same) {
@@ -289,7 +314,6 @@ bool render_start(void) {
     if (!device) return false;
     queue = [device newCommandQueueWithMaxCommandBufferCount:256];
     fence = [device newFence];
-    written = (u32 *)calloc(WRITTEN, 4);
     images_start();
     say("Metal: %s, buffers up to %llu MB", device.name.UTF8String, (u64)device.maxBufferLength >> 20);
     return true;

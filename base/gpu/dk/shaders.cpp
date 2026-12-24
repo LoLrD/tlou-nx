@@ -78,11 +78,9 @@ Built *build(const PackEntry *entry, u64 code) {
     return shader;
 }
 
-void observe(void *context, u64 at, u64 size) { guest_wait(at, size); }
-
 void flatten(const Built *shader, Stage *out) {
     out->flat.resize(shader->info.flatbuf_size_dw > 16 ? shader->info.flatbuf_size_dw : 16);
-    gcn_shader_build_flatbuf_tracked(shader->shader, out->user, guest_read, nullptr, out->flat.data(), out->flat.size(), observe, nullptr);
+    gcn_shader_build_flatbuf(shader->shader, out->user, guest_read_ready, nullptr, out->flat.data(), out->flat.size());
 }
 
 }

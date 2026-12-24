@@ -136,11 +136,9 @@ id<MTLComputePipelineState> compute_pipeline(id<MTLFunction> function, const cha
 
 const AmdGpu::Regs &registers_of(const GpuState *state) { return *reinterpret_cast<const AmdGpu::Regs *>(state->registers); }
 
-static void observe(void *context, u64 at, u64 size) { guest_wait(at, size); }
-
 static void flatten(const Built *shader, Stage *out) {
     out->flat.resize(shader->info.flatbuf_size_dw > 16 ? shader->info.flatbuf_size_dw : 16);
-    gcn_shader_build_flatbuf_tracked(shader->shader, out->user, guest_read, nullptr, out->flat.data(), out->flat.size(), observe, nullptr);
+    gcn_shader_build_flatbuf(shader->shader, out->user, guest_read_ready, nullptr, out->flat.data(), out->flat.size());
 }
 
 bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {

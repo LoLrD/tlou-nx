@@ -71,7 +71,7 @@ struct Stage {
 };
 
 extern id<MTLDevice> device;
-extern u64 watched_frame, shader_running, batch_number, frame_number, work_order;
+extern u64 watched_frame, shader_running, batch_number, frame_number, work_order, waited_time, waited_count;
 
 id<MTLRenderCommandEncoder> render_encoder(MTLRenderPassDescriptor *pass);
 id<MTLRenderCommandEncoder> render_current(void);
@@ -87,6 +87,8 @@ Span guest_pages(void);
 void guest_written(u64 at, u64 size);
 void guest_wait(u64 at, u64 size);
 bool guest_read(void *context, u64 at, void *out, u64 size);
+bool guest_read_ready(void *context, u64 at, void *out, u64 size);
+void reads_print(void);
 bool guest_present(u64 at, u64 size);
 
 const AmdGpu::Regs &registers_of(const GpuState *state);

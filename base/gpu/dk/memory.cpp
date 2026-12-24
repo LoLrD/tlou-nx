@@ -8,17 +8,18 @@
 #include <string>
 #include <tuple>
 
+#include "../pm4/pending.h"
 #include "memory_switch.h"
 #include "system.h"
 
 DkDevice device;
-u64 batch_number = 1, frame_number = 1, work_order = 1;
+u64 batch_number = 1, frame_number = 1, work_order = 1, waited_time, waited_count;
 Hazards hazards;
 
 namespace {
 
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
-constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, TRACK = 1ull << 20;
+constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096;
 
 struct Label {
     u64 at, value, event;
@@ -28,10 +29,6 @@ struct Label {
 
 struct Range {
     u64 at, size;
-};
-
-struct Write {
-    u64 at, size, batch;
 };
 
 struct Block {
@@ -68,7 +65,7 @@ Batch *current;
 std::vector<Batch *> idle;
 std::vector<Block> spare;
 std::deque<Batch *> sent;
-std::deque<Write> writes;
+Pending pending;
 u32 guard, sent_count, wants_barrier = 1;
 u64 gpu_busy, gpu_last;
 u64 completed, arena_used = ARENA, space_base, space_gpu, space_seen;
@@ -77,7 +74,7 @@ std::vector<ImageBlock> image_blocks;
 Block image_descriptors, sampler_descriptors;
 std::vector<u32> descriptors_free, descriptors_new;
 u32 descriptor_next = 1, sampler_next;
-u32 *flushed, *written, flush_round;
+u32 *flushed, flush_round;
 u64 batch_began;
 constexpr u64 PACE_NS = 1000000;
 u8 *mapped;
@@ -129,7 +126,7 @@ void batch_begin(void) {
     give(&guard);
     if (!current) current = batch_make();
     current->number = batch_number;
-    while (!writes.empty() && writes.front().batch <= batch_done()) writes.pop_front();
+    pending.finished(batch_done());
     batch_began = host_now();
     ++flush_round;
     put([batch = current](DkCmdBuf) {
@@ -216,12 +213,6 @@ void chunk_ready(u64 at, bool write) {
     if (problem) stop("the GPU refused game memory at %#llx: %#x", space_base + offset, problem);
     mapped[slot] = 1;
     ++mapped_chunks;
-}
-
-u64 written_last(u64 at, u64 size) {
-    u32 last = 0;
-    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) last = std::max(last, written[page % TRACK]);
-    return last;
 }
 
 void cache_ready(u64 at, u64 size) {
@@ -384,23 +375,31 @@ void guest_window_ready(void) {
 
 void guest_written(u64 at, u64 size) {
     batch_open();
-    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) written[page % TRACK] = (u32)batch_number;
     current->written.push_back({at, size});
-    writes.push_back({at, size, batch_number});
+    pending.write(at, size, batch_number);
     images_written(at, size);
 }
 
-bool guest_pending(u64 at, u64 size) {
-    u64 done = batch_done();
-    if (written_last(at, size) <= done) return false;
-    return std::any_of(writes.rbegin(), writes.rend(), [=](const Write &write) { return write.batch > done && at < write.at + write.size && at + size > write.at; });
+bool guest_pending(u64 at, u64 size) { return pending.batch(at, size, batch_done()); }
+
+bool guest_read_ready(void *context, u64 at, void *out, u64 size) {
+    if (!pending.is_calm(at, size)) {
+        if (!guest_present(at, size)) return false;
+        guest_wait(at, size);
+    }
+    if (size == 4) memcpy(out, (const void *)at, 4);
+    else memcpy(out, (const void *)at, size);
+    return true;
 }
 
 void guest_wait(u64 at, u64 size) {
-    u64 last = written_last(at, size);
-    if (last <= batch_done()) return;
+    u64 last = pending.batch(at, size, batch_done());
+    if (!last) return;
+    u64 began = host_now();
     if (last == batch_number) render_submit();
     wait_batch(last);
+    waited_time += host_now() - began;
+    ++waited_count;
 }
 
 void render_write(u64 at, const u32 *values, u32 count, bool same) {
@@ -518,7 +517,6 @@ bool render_start(void) {
     space_base = space.base;
     if (u32 problem = system_window_reserve(device, WINDOW + REACH, &space_gpu)) stop("no GPU addresses for the game's memory: %#x", problem);
     flushed = (u32 *)calloc(WINDOW / CACHE_PAGE, 4);
-    written = (u32 *)calloc(TRACK, 4);
     mapped = (u8 *)calloc(WINDOW / SWITCH_CHUNK, 1);
     maps = (SystemMap *)calloc(space.size / SWITCH_CHUNK, sizeof *maps);
     image_descriptors = block_make(DESCRIPTORS * sizeof(DkImageDescriptor), SHARED | DkMemBlockFlags_ZeroFillInit);

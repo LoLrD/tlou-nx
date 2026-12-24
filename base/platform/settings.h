@@ -33,6 +33,7 @@ extern "C" {
     X(DUMP_SHADERS, "0", "Mac: 1 writes the Metal text of every shader") \
     X(SKIP_SHADER, "0", "Mac: hash of a shader to leave out") \
     X(CHECK_CHOICE, "0", "Mac: 1 compares the fast choice of a shader variant with the full search") \
+    X(CHECK_READS, "0", "Mac: 1 compares every constant read beside unfinished GPU writes with the memory after a full wait") \
     X(ALWAYS_WAIT, "0", "Mac: 1 waits before every dispatch") \
     X(STOP_ON_INT, "1", "0 goes on after a failed check of the game") \
     X(TRACE_FILES, "0", "1 prints every file the game opens") \
