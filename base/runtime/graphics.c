@@ -28,10 +28,11 @@ i32 IMPORT(sceGnmSubmitAndFlipCommandBuffersForWorkload)(u64 workload, u32 count
 }
 i32 IMPORT(sceGnmSubmitDone)(void) { return 0; }
 i32 IMPORT(sceGnmAreSubmitsAllowed)(void) { return 1; }
-u32 IMPORT(sceGnmMapComputeQueue)(u32 pipe, u32 queue, u64 ring, u32 words, u32 *read_pointer) { return gpu_map_compute(ring, words, read_pointer); }
+u32 IMPORT(sceGnmMapComputeQueue)(u32 pipe, u32 queue, u64 ring, u32 words, u32 *read_pointer) { return gpu_map_compute(pipe, ring, words, read_pointer); }
 u32 IMPORT(sceGnmMapComputeQueueWithPriority)(u32 pipe, u32 queue, u64 ring, u32 words, u32 *read_pointer, u32 priority) {
-    return gpu_map_compute(ring, words, read_pointer);
+    return gpu_map_compute(pipe, ring, words, read_pointer);
 }
+i32 IMPORT(sceGnmUnmapComputeQueue)(u32 queue) { return gpu_unmap_compute(queue), 0; }
 void IMPORT(sceGnmDingDong)(u32 queue, u32 offset) { gpu_ring(queue, offset); }
 void IMPORT(sceGnmDingDongForWorkload)(u32 queue, u32 offset, u64 workload) { gpu_ring(queue, offset); }
 i32 IMPORT(sceGnmLogicalCuMaskToPhysicalCuMask)(i64 engine, i32 mask) { return mask; }

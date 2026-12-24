@@ -26,7 +26,8 @@ void gpu_submit_graphics(const u32 *commands, u32 words, const u32 *constants, u
 void gpu_submit_flip(i32 index, i64 argument);
 void gpu_submit_compute(u32 queue, const u32 *commands, u32 words);
 void gpu_wait_idle(void);
-u32 gpu_map_compute(u64 ring, u32 words, u32 *read_pointer);
+u32 gpu_map_compute(u32 pipe, u64 ring, u32 words, u32 *read_pointer);
+void gpu_unmap_compute(u32 queue);
 void gpu_ring(u32 queue, u32 offset);
 u64 gpu_clock(void);
 void gpu_print(void);

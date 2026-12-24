@@ -17,7 +17,7 @@ typedef struct {
 
 typedef struct {
     Job jobs[JOBS];
-    u32 head, tail, id;
+    u32 head, tail, id, pipe;
     GpuState state;
 } Line;
 
@@ -25,11 +25,12 @@ typedef struct {
     u64 ring;
     u32 words, offset, line;
     u32 *read_pointer;
+    bool closed;
 } Ring;
 
 static Line *lines[1 + COMPUTE_QUEUES];
 static Ring rings[COMPUTE_QUEUES];
-static u32 ring_count, work, done, guard;
+static u32 ring_count, rings_open, work, done, guard;
 static struct {
     Queue *queue;
     u64 id;
@@ -48,8 +49,8 @@ static u64 foreseen;
 u64 gpu_clock(void) { return host_now() / 10; }
 
 void gpu_print(void) {
-    say("GPU: %llu draws, %llu dispatches, %llu labels, %llu copies (%llu MB), %llu waits, %llu words, %llu unknown; %u/%u jobs, %llu waits foreseen, %u compute queues", counters.draws,
-        counters.dispatches, counters.labels, counters.copies, counters.copied >> 20, counters.waits, counters.words, counters.unknown, done, work, foreseen, ring_count);
+    say("GPU: %llu draws, %llu dispatches, %llu labels, %llu copies (%llu MB), %llu waits, %llu words, %llu unknown; %u/%u jobs, %llu waits foreseen, %u of %u compute queues open", counters.draws,
+        counters.dispatches, counters.labels, counters.copies, counters.copied >> 20, counters.waits, counters.words, counters.unknown, done, work, foreseen, rings_open, ring_count);
 }
 
 static u64 pair(const u32 *at) { return at[0] | (u64)at[1] << 32; }
@@ -249,7 +250,7 @@ static bool advance(Line *line, Cursor *cursor) {
             if (body[2] >> 29 == 2) label(body[1] | (u64)(body[2] & 0xFFFF) << 32, LABEL_32, body[3], 0, false);
             break;
         case OP_RELEASE_MEM:
-            label(pair(body + 2), body[1] >> 29, pair(body + 4), line->id ? (line->id - 1) % 7 : EVENT_GRAPHICS, body[1] >> 24 & 7);
+            label(pair(body + 2), body[1] >> 29, pair(body + 4), line->id ? line->pipe : EVENT_GRAPHICS, body[1] >> 24 & 7);
             break;
         case OP_WRITE_DATA: {
             u32 *to = (u32 *)pair(body + 1);
@@ -376,20 +377,39 @@ void gpu_wait_idle(void) {
     }
 }
 
-u32 gpu_map_compute(u64 ring, u32 words, u32 *read_pointer) {
+static u32 ring_find(void) {
+    for (;;) {
+        for (u32 k = 0; k < ring_count; ++k)
+            if (rings[k].closed && __atomic_load_n(&lines[k + 1]->head, __ATOMIC_ACQUIRE) == lines[k + 1]->tail) return k;
+        if (ring_count < COMPUTE_QUEUES) return line_add(ring_count + 1), ring_count;
+        if (rings_open == COMPUTE_QUEUES) stop("too many compute queues");
+        lock_give(&guard);
+        host_sleep(100000);
+        lock_take(&guard);
+    }
+}
+
+u32 gpu_map_compute(u32 pipe, u64 ring, u32 words, u32 *read_pointer) {
     lock_take(&guard);
-    if (ring_count == COMPUTE_QUEUES) stop("too many compute queues");
-    u32 id = ring_count;
-    line_add(id + 1);
-    rings[id] = (Ring){ring, words, 0, id + 1, read_pointer};
+    u32 id = ring_find();
+    memset(&lines[id + 1]->state, 0, sizeof lines[id + 1]->state);
+    lines[id + 1]->pipe = pipe;
+    rings[id] = (Ring){ring, words, 0, id + 1, read_pointer, false};
     *read_pointer = 0;
-    __atomic_store_n(&ring_count, id + 1, __ATOMIC_RELEASE);
+    ++rings_open;
+    if (id == ring_count) __atomic_store_n(&ring_count, id + 1, __ATOMIC_RELEASE);
     lock_give(&guard);
     return id + 1;
 }
 
+void gpu_unmap_compute(u32 queue) {
+    lock_take(&guard);
+    if (queue && queue <= ring_count && !rings[queue - 1].closed) rings[queue - 1].closed = true, --rings_open;
+    lock_give(&guard);
+}
+
 void gpu_ring(u32 queue, u32 offset) {
-    if (!queue || queue > ring_count) return;
+    if (!queue || queue > ring_count || rings[queue - 1].closed) return;
     Ring *ring = &rings[queue - 1];
     if (offset == ring->offset) return;
     const u32 *base = (const u32 *)ring->ring;
