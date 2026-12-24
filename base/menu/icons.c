@@ -1,83 +1,84 @@
 #include "icons.h"
 #include "panel.h"
 
-#include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../gpu/pm4/render.h"
 #include "blocks.h"
-#include "canvas.h"
 #include "menu.h"
+#include "signs.h"
 
-enum { LARGEST = 128, PICTURES = 32, TOLD = 8, GREY = 0xFFA6A6A6u, FILL_ALPHA = 180 };
+enum { PICTURES = 48, TOLD = 8 };
 
-typedef struct {
-    const char *text;
-    float width, height, corner;
-    u32 size;
-} Look;
-
-static const Look looks[] = {
-    [ICON_CROSS] = {"A", 45, 45, 22.5f, 34},  [ICON_CIRCLE] = {"B", 45, 45, 22.5f, 34}, [ICON_SQUARE] = {"Y", 45, 45, 22.5f, 34}, [ICON_TRIANGLE] = {"X", 45, 45, 22.5f, 34}, [ICON_L1] = {"L", 43, 25, 5, 24},
-    [ICON_R1] = {"R", 43, 25, 5, 24},         [ICON_L2] = {"ZL", 43, 31, 6, 25},        [ICON_R2] = {"ZR", 43, 31, 6, 25},        [ICON_OPTIONS] = {"+", 40, 40, 20, 40},      [ICON_TOUCHPAD] = {"–", 40, 40, 20, 40},
+static const struct {
+    u16 letter;
+    float size;
+} signs[] = {
+    [ICON_CROSS] = {0xE005, 96},
+    [ICON_CIRCLE] = {0xE007, 96},
+    [ICON_SQUARE] = {0xE01B, 96},
+    [ICON_TRIANGLE] = {0xE019, 96},
+    [ICON_L1] = {0xE00B, 96},
+    [ICON_R1] = {0xE011, 96},
+    [ICON_L2] = {0xE01D, 96},
+    [ICON_R2] = {0xE01F, 96},
+    [ICON_OPTIONS] = {0xE00F, 96},
+    [ICON_TOUCHPAD] = {0xE00D, 96},
+    [ICON_L3] = {0xE05E, 98},
+    [ICON_R3] = {0xE066, 98},
+    [ICON_LEFT_STICK] = {0xE05A, 104},
+    [ICON_RIGHT_STICK] = {0xE062, 104},
+    [ICON_PAD] = {0xE039, 132},
+    [ICON_PAD_UP] = {0xE03D, 132},
+    [ICON_PAD_DOWN] = {0xE034, 132},
+    [ICON_PAD_LEFT] = {0xE038, 132},
+    [ICON_PAD_RIGHT] = {0xE03B, 132},
+    [ICON_PAD_ACROSS] = {0xE036, 132},
+    [ICON_PAD_ALONG] = {0xE03F, 132},
+    [ICON_CONSOLE] = {0xE000, 94},
 };
 
-static float inside(const Look *look, float x, float y) {
-    float dx = fabsf(x) - look->width / 2 + look->corner, dy = fabsf(y) - look->height / 2 + look->corner;
-    return look->corner - hypotf(fmaxf(dx, 0), fmaxf(dy, 0)) - fminf(fmaxf(dx, dy), 0);
+static Tone *cells_draw(const IconPicture *picture) {
+    static Tone *drawn;
+    static u32 room;
+    u32 size = (u32)picture->width * picture->height;
+    if (room < size) free(drawn), drawn = malloc(size * sizeof *drawn), room = size;
+    memset(drawn, 0, size * sizeof *drawn);
+    for (const IconCell *cell = picture->cells; cell < picture->cells + picture->cell_count; ++cell)
+        sign_draw(drawn + cell->y * picture->width + cell->x, picture->width, cell->width, cell->height, signs[cell->icon].letter, signs[cell->icon].size * picture->scale);
+    return drawn;
 }
 
-static float share(float value) { return value < 0 ? 0 : value > 1 ? 1 : value; }
-
-static void shape_draw(const Canvas *to, const Look *look, float scale) {
-    for (u32 y = 0; y < to->height; ++y)
-        for (u32 x = 0; x < to->width; ++x) {
-            float depth = inside(look, ((float)x + 0.5f - (float)to->width / 2) / scale, ((float)y + 0.5f - (float)to->height / 2) / scale) * scale;
-            float whole = share(depth + 0.5f), rim = whole - share(depth - 2 * scale + 0.5f);
-            u32 grey = (u32)(rim * (GREY & 255) + 0.5f), alpha = (u32)(rim * 255 + (whole - rim) * FILL_ALPHA + 0.5f);
-            to->pixels[y * to->width + x] = alpha << 24 | grey * 0x10101u;
-        }
-}
-
-static u32 plain(u32 pixel) {
-    u32 alpha = pixel >> 24, grey = alpha ? (pixel & 255) * 255 / alpha : 0;
-    return alpha << 24 | (grey > 255 ? 255 : grey) * 0x10101u;
-}
-
-static const u32 *cell_draw(const IconCell *cell, float scale) {
-    static u32 room[LARGEST * LARGEST];
-    const Canvas canvas = {room, cell->width, cell->height};
-    const Look *look = &looks[cell->icon];
-    u32 size = (u32)((float)look->size * scale);
-    shape_draw(&canvas, look, scale);
-    canvas_text(&canvas, (cell->width - text_width(size, look->text)) / 2, cell->height / 2 + size * 3 / 10, size, GREY, look->text);
-    for (u32 k = 0; k < (u32)cell->width * cell->height; ++k) room[k] = plain(room[k]);
-    return room;
-}
-
-static void plain_paint(const IconPicture *picture, u8 *pixels, u64 row) {
-    for (const IconCell *cell = picture->cells; cell < picture->cells + picture->cell_count; ++cell) {
-        const u32 *drawn = cell_draw(cell, picture->scale);
-        for (u32 y = 0; y < cell->height; ++y) memcpy(pixels + (cell->y + y) * row + cell->x * 4ull, drawn + y * cell->width, cell->width * 4ull);
-    }
+static void plain_paint(const IconPicture *picture, const Tone *drawn, u8 *pixels, u64 row) {
+    for (const IconCell *cell = picture->cells; cell < picture->cells + picture->cell_count; ++cell)
+        for (u32 y = cell->y; y < (u32)cell->y + cell->height; ++y)
+            for (u32 x = cell->x; x < (u32)cell->x + cell->width; ++x) {
+                Tone tone = drawn[y * picture->width + x];
+                memcpy(pixels + y * row + x * 4ull, &(u32){(u32)tone.alpha << 24 | tone.grey * 0x10101u}, 4);
+            }
 }
 
 static u32 least(u32 a, u32 b) { return a < b ? a : b; }
 
-static u8 shrunk(const IconPicture *picture, const u32 *drawn, u32 level, u32 x, u32 y) {
-    u32 side = 1u << level, shift = picture->paint == PAINT_COVER ? 24 : 0, sum = 0;
-    x = least(x, (picture->width >> level) - 1u), y = least(y, (picture->height >> level) - 1u);
-    if (picture->upside_down) y = (picture->height >> level) - 1 - y;
-    for (u32 v = 0; v < side; ++v)
-        for (u32 h = 0; h < side; ++h) sum += drawn[(y * side + v) * picture->width + x * side + h] >> shift & 255;
-    return (u8)(sum / (side * side));
+static u32 side_of(u32 side, u32 level) { return side >> level ? side >> level : 1; }
+
+static u8 shrunk(const IconPicture *picture, const Tone *drawn, u32 level, u32 x, u32 y) {
+    u32 wide = side_of(picture->width, level), tall = side_of(picture->height, level), across = picture->width / wide, along = picture->height / tall, sum = 0;
+    x = least(x, wide - 1), y = least(y, tall - 1);
+    if (picture->upside_down) y = tall - 1 - y;
+    for (u32 v = 0; v < along; ++v)
+        for (u32 h = 0; h < across; ++h) {
+            Tone tone = drawn[(y * along + v) * picture->width + x * across + h];
+            sum += picture->paint == PAINT_COVER ? tone.alpha : tone.grey;
+        }
+    sum /= across * along;
+    return (u8)(picture->paint == PAINT_COVER ? sum : least(sum * (4 + least(level, 3)) / 4, SIGN_LIGHT));
 }
 
-static void blocks_paint(const IconPicture *picture, u32 level, u8 *pixels, u64 row) {
-    static const u32 *drawn;
-    if (!level) drawn = cell_draw(picture->cells, picture->scale);
-    for (u32 y = 0; !y || y < picture->height >> level; y += BLOCK_SIDE)
-        for (u32 x = 0; !x || x < picture->width >> level; x += BLOCK_SIDE) {
+static void blocks_paint(const IconPicture *picture, const Tone *drawn, u32 level, u8 *pixels, u64 row) {
+    for (u32 y = 0; y < side_of(picture->height, level); y += BLOCK_SIDE)
+        for (u32 x = 0; x < side_of(picture->width, level); x += BLOCK_SIDE) {
             u8 values[BLOCK_SIDE * BLOCK_SIDE], *out = pixels + y / BLOCK_SIDE * row + x / BLOCK_SIDE * BLOCK_BYTES;
             for (u32 k = 0; k < sizeof values; ++k) values[k] = shrunk(picture, drawn, level, x + k % BLOCK_SIDE, y + k / BLOCK_SIDE);
             if (picture->paint == PAINT_COVER) block_cover(out, values);
@@ -119,9 +120,16 @@ static const IconPicture *picture_find(u64 address, u32 width, u32 height, u32 b
 
 void picture_loaded(u64 address, u32 level, u32 width, u32 height, u32 bits, u8 *pixels, u64 row) {
     static const IconPicture *found;
+    static const Tone *drawn;
     static u64 found_at;
-    if (!level) found = picture_find(address, width, height, bits), found_at = address;
-    if (!found || found_at != address || found->width != width || found->height != height || !buttons_by_letter()) return;
-    if (found->paint == PAINT_PLAIN) plain_paint(found, pixels, row);
-    else blocks_paint(found, level, pixels, row);
+    static u32 last;
+    if (address != found_at || level <= last) {
+        found = picture_find(address, width, height, bits);
+        if (found && buttons_by_letter()) drawn = cells_draw(found);
+        found_at = address;
+    }
+    last = level;
+    if (!found || found->width != width || found->height != height || !buttons_by_letter()) return;
+    if (found->paint == PAINT_PLAIN) plain_paint(found, drawn, pixels, row);
+    else blocks_paint(found, drawn, level, pixels, row);
 }
