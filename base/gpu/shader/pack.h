@@ -2,12 +2,12 @@
 
 #include "../pm4/numbers.h"
 
-enum { PACK_MARK = 0x32415053, PACK_DICTIONARY = 65536, PACK_MAKER = 64, PACK_LEVELS = 32, PACK_LEVEL_NAME = 32 };
+enum { PACK_MARK = 0x33415053, PACK_DICTIONARY = 65536, PACK_MAKER = 64, PACK_LEVELS = 32, PACK_LEVEL_NAME = 32 };
 enum { PACK_TEXTURES = 32, PACK_STORAGE = 8, PACK_BUFFERS = 32, PACK_BOUND = 16, PACK_REST = 1, PACK_FLAT = 2, PACK_SCRATCH = 32768, PACK_POINTER = 0xFFFF };
 
 typedef struct {
     u32 mark, entry_size, programs, dictionary;
-    u64 variants;
+    u64 variants, bytes;
     char maker[PACK_MAKER], levels[PACK_LEVELS][PACK_LEVEL_NAME];
 } PackHead;
 

@@ -719,6 +719,7 @@ struct Levels {
 
     void read(const std::filesystem::path &path) {
         std::ifstream file(path);
+        if (!file) fprintf(stderr, "no %s, run tools/shaders/pack.sh\n", path.c_str()), _exit(1);
         std::string line, word;
         std::getline(file, line);
         for (std::istringstream words(line); words >> word;) names.push_back(word);
@@ -757,7 +758,7 @@ void gather(const std::filesystem::path &from, const Levels &levels, bool record
 
 const char *format_of(const uint32_t *image) {
     static const std::map<std::pair<uint32_t, uint32_t>, const char *> names = {
-        {{1, 0}, "r8"}, {{2, 7}, "r16f"}, {{3, 0}, "rg8"}, {{4, 7}, "r32f"}, {{5, 7}, "rg16f"}, {{6, 7}, "r11f_g11f_b10f"}, {{7, 7}, "r11f_g11f_b10f"}, {{10, 0}, "rgba8"}, {{12, 7}, "rgba16f"}, {{14, 7}, "rgba32f"},
+        {{1, 0}, "r8"}, {{2, 7}, "r16f"}, {{3, 0}, "rg8"}, {{4, 7}, "r32f"}, {{5, 7}, "rg16f"}, {{6, 7}, "r11f_g11f_b10f"}, {{10, 0}, "rgba8"}, {{12, 7}, "rgba16f"}, {{14, 7}, "rgba32f"},
     };
     auto name = names.find({image[1] >> 20 & 63, image[1] >> 26 & 15});
     return name == names.end() ? nullptr : name->second;
@@ -963,7 +964,7 @@ std::vector<Piece> pieces_of(const std::filesystem::path &folder, uint32_t parts
 }
 
 void write(const std::filesystem::path &path, std::vector<Piece> &pieces, const Levels &levels) {
-    PackHead head = {PACK_MARK, sizeof(PackEntry), (uint32_t)pieces.size(), 0, 0, {}, {}};
+    PackHead head = {PACK_MARK, sizeof(PackEntry), (uint32_t)pieces.size(), 0, 0, 0, {}, {}};
     Bytes dictionary = Phrases(pieces).best(PACK_DICTIONARY);
     head.dictionary = (uint32_t)dictionary.size();
     snprintf(head.maker, sizeof head.maker, "%s-%08zx", gcn_shader_cache_id(), std::hash<std::string>{}(std::string(uam_version) + wide_version + bare_version) & 0xFFFFFFFF);
@@ -980,6 +981,7 @@ void write(const std::filesystem::path &path, std::vector<Piece> &pieces, const 
         for (const PackEntry &entry : piece.entries) good += entry.code_size > 0;
     }
     LZ4_freeStreamHC(stream);
+    head.bytes = at;
     std::ofstream file(path, std::ios::binary);
     file.write((const char *)&head, sizeof head);
     for (const Piece &piece : pieces) file.write((const char *)&piece.about, sizeof piece.about);

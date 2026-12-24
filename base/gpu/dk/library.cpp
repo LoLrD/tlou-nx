@@ -57,12 +57,12 @@ Pack opened(const char *path) {
     found.file = open(path, O_RDONLY);
     if (found.file < 0) return found;
     bool good = host_read_at(found.file, &found.head, sizeof found.head, 0) == sizeof found.head && found.head.mark == PACK_MARK && found.head.entry_size == sizeof(PackEntry);
-    if (good) return found;
+    u64 size = (u64)lseek(found.file, 0, SEEK_END);
+    if (good && size == found.head.bytes) return found;
+    if (good) say("shaders: %s is cut short, %llu of %llu KB", path, size >> 10, found.head.bytes >> 10);
+    else say("shaders: %s has another layout", path);
     close(found.file);
-    found.head = {};
-    found.file = -1;
-    say("shaders: %s has another layout", path);
-    return found;
+    return Pack();
 }
 
 void choose_pack(void) {
