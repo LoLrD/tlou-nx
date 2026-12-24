@@ -75,6 +75,7 @@ extern id<MTLDevice> device;
 extern u64 watched_frame, shader_running, batch_number, frame_number, work_order;
 
 id<MTLRenderCommandEncoder> render_encoder(MTLRenderPassDescriptor *pass);
+id<MTLRenderCommandEncoder> render_current(void);
 id<MTLComputeCommandEncoder> compute_encoder(void);
 id<MTLBlitCommandEncoder> blit_encoder(void);
 void encoder_end(void);

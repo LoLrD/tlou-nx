@@ -1,141 +1,21 @@
-#include "metal.h"
+#include "draw.h"
 
 #include <string>
 #include <string.h>
 #include <sys/stat.h>
-#include <unordered_map>
+
+Hazards hazards;
+u64 drawn;
 
 namespace {
 
 using AmdGpu::PrimitiveType;
 
-struct Target {
-    Image *image;
-    id<MTLTexture> texture;
-    MTLPixelFormat format;
-    bool clear;
-    MTLClearColor color;
-};
-
-struct Pass {
-    Target colors[8], depth;
-    bool stencil, depth_write;
-    double clear_depth;
-    u32 clear_stencil, width, height;
-};
-
-struct PipelineKey {
-    u64 vertex, fragment;
-    u32 formats[8], blends[8], depth, masks, kind;
-    bool operator==(const PipelineKey &other) const { return !memcmp(this, &other, sizeof *this); }
-};
-
-struct KeyHash {
-    size_t operator()(const PipelineKey &key) const {
-        u64 hash = 0xCBF29CE484222325ull;
-        for (size_t k = 0; k < sizeof key / 4; ++k) hash = (hash ^ ((const u32 *)&key)[k]) * 0x100000001B3ull;
-        return hash;
-    }
-};
-
-struct Bound {
-    id<MTLTexture> textures[128];
-    std::vector<Image *> written, sampled;
-};
-
-enum { KIND_PLAIN, KIND_CAPTURE, KIND_EXPAND };
-
-std::unordered_map<PipelineKey, id<MTLRenderPipelineState>, KeyHash> pipelines;
-std::unordered_map<u64, id<MTLDepthStencilState>> depth_states;
-id<MTLRenderCommandEncoder> encoder;
-id<MTLTexture> attached[9];
-u64 attached_batch, attached_since, skipped[16], drawn, dispatched, shots;
-u64 scene_since;
-id<MTLBuffer> global_store, fault_store, zeros;
-Hazards hazards;
-Marks global_marks;
-
 enum { SKIP_SHADER, SKIP_TARGET, SKIP_PIPELINE, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE };
 
-id<MTLRenderCommandEncoder> current(void);
-
-float half(u32 value) {
-    __fp16 number;
-    u16 raw = (u16)value;
-    memcpy(&number, &raw, 2);
-    return number;
-}
-
-float small(u32 value, u32 bits) {
-    u32 exponent = value >> bits & 31, fraction = value & ((1u << bits) - 1);
-    return exponent ? ldexpf(1.0f + (float)fraction / (float)(1u << bits), (int)exponent - 15) : ldexpf((float)fraction / (float)(1u << bits), -14);
-}
-
-MTLClearColor clear_color(const AmdGpu::ColorBuffer &target) {
-    u32 a = target.clear_word0, b = target.clear_word1;
-    bool real = target.GetNumberFmt() == AmdGpu::NumberFormat::Float;
-    switch (target.GetDataFmt()) {
-    case AmdGpu::DataFormat::Format8_8_8_8: return MTLClearColorMake((a & 255) / 255.0, (a >> 8 & 255) / 255.0, (a >> 16 & 255) / 255.0, (a >> 24) / 255.0);
-    case AmdGpu::DataFormat::Format2_10_10_10: return MTLClearColorMake((a & 1023) / 1023.0, (a >> 10 & 1023) / 1023.0, (a >> 20 & 1023) / 1023.0, (a >> 30) / 3.0);
-    case AmdGpu::DataFormat::Format10_11_11: return MTLClearColorMake(small(a & 0x7FF, 6), small(a >> 11 & 0x7FF, 6), small(a >> 22, 5), 1);
-    case AmdGpu::DataFormat::Format16_16_16_16:
-        return real ? MTLClearColorMake(half(a), half(a >> 16), half(b), half(b >> 16)) : MTLClearColorMake((a & 0xFFFF) / 65535.0, (a >> 16) / 65535.0, (b & 0xFFFF) / 65535.0, (b >> 16) / 65535.0);
-    case AmdGpu::DataFormat::Format16_16: return real ? MTLClearColorMake(half(a), half(a >> 16), 0, 1) : MTLClearColorMake((a & 0xFFFF) / 65535.0, (a >> 16) / 65535.0, 0, 1);
-    case AmdGpu::DataFormat::Format16: return MTLClearColorMake(real ? half(a) : (a & 0xFFFF) / 65535.0, 0, 0, 1);
-    case AmdGpu::DataFormat::Format8: return MTLClearColorMake((a & 255) / 255.0, 0, 0, 1);
-    case AmdGpu::DataFormat::Format8_8: return MTLClearColorMake((a & 255) / 255.0, (a >> 8 & 255) / 255.0, 0, 1);
-    case AmdGpu::DataFormat::Format32: {
-        float value;
-        memcpy(&value, &a, 4);
-        return MTLClearColorMake(value, 0, 0, 1);
-    }
-    default: return MTLClearColorMake(0, 0, 0, 0);
-    }
-}
-
-MTLBlendFactor factor(AmdGpu::BlendControl::BlendFactor value) {
-    using F = AmdGpu::BlendControl::BlendFactor;
-    switch (value) {
-    case F::Zero: return MTLBlendFactorZero;
-    case F::SrcColor: return MTLBlendFactorSourceColor;
-    case F::OneMinusSrcColor: return MTLBlendFactorOneMinusSourceColor;
-    case F::SrcAlpha: return MTLBlendFactorSourceAlpha;
-    case F::OneMinusSrcAlpha: return MTLBlendFactorOneMinusSourceAlpha;
-    case F::DstAlpha: return MTLBlendFactorDestinationAlpha;
-    case F::OneMinusDstAlpha: return MTLBlendFactorOneMinusDestinationAlpha;
-    case F::DstColor: return MTLBlendFactorDestinationColor;
-    case F::OneMinusDstColor: return MTLBlendFactorOneMinusDestinationColor;
-    case F::SrcAlphaSaturate: return MTLBlendFactorSourceAlphaSaturated;
-    case F::ConstantColor: return MTLBlendFactorBlendColor;
-    case F::OneMinusConstantColor: return MTLBlendFactorOneMinusBlendColor;
-    case F::Src1Color: return MTLBlendFactorSource1Color;
-    case F::InvSrc1Color: return MTLBlendFactorOneMinusSource1Color;
-    case F::Src1Alpha: return MTLBlendFactorSource1Alpha;
-    case F::InvSrc1Alpha: return MTLBlendFactorOneMinusSource1Alpha;
-    case F::ConstantAlpha: return MTLBlendFactorBlendAlpha;
-    case F::OneMinusConstantAlpha: return MTLBlendFactorOneMinusBlendAlpha;
-    default: return MTLBlendFactorOne;
-    }
-}
-
-MTLBlendOperation operation(AmdGpu::BlendControl::BlendFunc value) {
-    static const MTLBlendOperation all[8] = {MTLBlendOperationAdd, MTLBlendOperationSubtract, MTLBlendOperationMin, MTLBlendOperationMax, MTLBlendOperationReverseSubtract};
-    return all[(u32)value];
-}
-
-MTLStencilOperation stencil(AmdGpu::StencilFunc value) {
-    using S = AmdGpu::StencilFunc;
-    switch (value) {
-    case S::Zero: return MTLStencilOperationZero;
-    case S::Ones: case S::ReplaceTest: case S::ReplaceOp: return MTLStencilOperationReplace;
-    case S::AddClamp: return MTLStencilOperationIncrementClamp;
-    case S::SubClamp: return MTLStencilOperationDecrementClamp;
-    case S::Invert: return MTLStencilOperationInvert;
-    case S::AddWrap: return MTLStencilOperationIncrementWrap;
-    case S::SubWrap: return MTLStencilOperationDecrementWrap;
-    default: return MTLStencilOperationKeep;
-    }
-}
+u64 skipped[16], dispatched, scene_since;
+id<MTLBuffer> global_store, fault_store, zeros;
+Marks global_marks;
 
 void textures_prepare(Stage &stage, Bound &bound) {
     for (size_t k = 0; k < stage.shader->images.size(); ++k) {
@@ -221,88 +101,6 @@ id<MTLSamplerState> sampler_at(Stage &stage, size_t k) {
     return sampler_of(words, stage.shader->samplers[k].is_depth);
 }
 
-bool targets_find(const GpuState *state, Pass &pass) {
-    const AmdGpu::Regs &registers = registers_of(state);
-    pass = {};
-    u32 width = registers.screen_scissor.GetWidth(), height = registers.screen_scissor.GetHeight();
-    width = MIN(width, registers.generic_scissor.GetWidth());
-    height = MIN(height, registers.generic_scissor.GetHeight());
-    width = width ? width : 16384;
-    height = height ? height : 16384;
-    pass.width = pass.height = 16384;
-    bool any = false;
-    for (u32 k = 0; k < 8; ++k) {
-        const AmdGpu::ColorBuffer &target = registers.color_buffers[k];
-        if (!target || !(registers.color_target_mask.GetMask(k) & registers.color_shader_mask.GetMask(k)) || registers.color_control.mode == AmdGpu::ColorControl::OperationMode::Disable) continue;
-        Place place = image_color(target, width, height);
-        Image *image = place.image;
-        if (!image) continue;
-        Target &out = pass.colors[k];
-        out.image = image;
-        out.format = color_format(target.GetDataFmt(), target.GetNumberFmt());
-        out.texture = target_view(place, out.format, target.BaseSlice());
-        if (target.info.fast_clear && target.CmaskAddress()) {
-            meta_register(target.CmaskAddress());
-            out.clear = meta_take(target.CmaskAddress());
-            out.color = clear_color(target);
-        }
-        pass.width = MIN(pass.width, MAX(image->surface.width >> place.level, 1u));
-        pass.height = MIN(pass.height, MAX(image->surface.height >> place.level, 1u));
-        any = true;
-    }
-    if (registers.depth_buffer.DepthValid() && (registers.depth_control.depth_enable || registers.depth_control.stencil_enable || registers.depth_render_control.depth_clear_enable)) {
-        Image *image = image_depth(registers, any ? pass.width : width, any ? pass.height : height);
-        if (image) {
-            pass.depth.image = image;
-            pass.depth.format = image->format;
-            pass.depth.texture = target_view({image, 0}, image->format, registers.depth_view.slice_start);
-            pass.stencil = image->format == MTLPixelFormatDepth32Float_Stencil8;
-            pass.depth_write = registers.depth_control.depth_write_enable && !registers.depth_view.z_read_only;
-            pass.clear_depth = registers.depth_clear;
-            pass.clear_stencil = registers.stencil_clear & 255;
-            if (registers.depth_buffer.z_info.tile_surface_enable && registers.depth_htile_data_base.address) {
-                meta_register(registers.depth_htile_data_base.GetAddress());
-                pass.depth.clear = meta_take(registers.depth_htile_data_base.GetAddress());
-            }
-            pass.depth.clear |= registers.depth_render_control.depth_clear_enable && registers.depth_control.depth_enable && pass.depth_write;
-            pass.width = MIN(pass.width, image->surface.width);
-            pass.height = MIN(pass.height, image->surface.height);
-            any = true;
-        }
-    }
-    return any;
-}
-
-bool pass_continues(const Pass &pass, const Bound *bounds) {
-    if (!encoder || encoder != current() || attached_batch != batch_number) return false;
-    for (u32 k = 0; k < 8; ++k)
-        if (pass.colors[k].texture != attached[k] || pass.colors[k].clear) return false;
-    if (pass.depth.texture != attached[8] || pass.depth.clear) return false;
-    for (u32 stage = 0; stage < 2; ++stage)
-        for (Image *image : bounds[stage].sampled) {
-            for (u32 k = 0; k < 8; ++k)
-                if (pass.colors[k].image == image) return false;
-            if (pass.depth.image == image && image->order > attached_since) return false;
-        }
-    return true;
-}
-
-void pass_save(void) {
-    static const char *chosen = option_text(SET_SHOT_FOLDER);
-    static u32 number;
-    if (!chosen) return;
-    std::string folder = std::string(chosen) + "/frame";
-    mkdir(folder.c_str(), 0755);
-    for (u32 k = 0; k < 9; ++k) {
-        if (!attached[k]) continue;
-        char name[128];
-        snprintf(name, sizeof name, "/%03u-%s%u-%lux%lu-f%lu.png", number, k == 8 ? "depth" : "color", k, (unsigned long)attached[k].width, (unsigned long)attached[k].height, (unsigned long)attached[k].pixelFormat);
-        image_save(attached[k], false, (folder + name).c_str());
-    }
-    say("pass %u ends, %llu draws so far", number, drawn);
-    ++number;
-}
-
 void outputs_save(u64 hash, const Bound &bound) {
     static const char *chosen = option_text(SET_SHOT_FOLDER);
     static u32 number;
@@ -316,197 +114,6 @@ void outputs_save(u64 hash, const Bound &bound) {
         image_save(image->texture, false, (folder + name).c_str());
     }
     ++number;
-}
-
-void pass_begin(const Pass &pass) {
-    if (watched_frame == frame_number && encoder) pass_save();
-    MTLRenderPassDescriptor *about = [MTLRenderPassDescriptor new];
-    for (u32 k = 0; k < 8; ++k) {
-        attached[k] = pass.colors[k].texture;
-        if (!attached[k]) continue;
-        about.colorAttachments[k].texture = attached[k];
-        about.colorAttachments[k].loadAction = pass.colors[k].clear ? MTLLoadActionClear : MTLLoadActionLoad;
-        about.colorAttachments[k].clearColor = pass.colors[k].color;
-        about.colorAttachments[k].storeAction = MTLStoreActionStore;
-    }
-    attached[8] = pass.depth.texture;
-    if (attached[8]) {
-        about.depthAttachment.texture = attached[8];
-        about.depthAttachment.loadAction = pass.depth.clear ? MTLLoadActionClear : MTLLoadActionLoad;
-        about.depthAttachment.clearDepth = pass.clear_depth;
-        about.depthAttachment.storeAction = MTLStoreActionStore;
-        if (pass.stencil) {
-            about.stencilAttachment.texture = attached[8];
-            about.stencilAttachment.loadAction = pass.depth.clear ? MTLLoadActionClear : MTLLoadActionLoad;
-            about.stencilAttachment.clearStencil = pass.clear_stencil;
-            about.stencilAttachment.storeAction = MTLStoreActionStore;
-        }
-    }
-    if (watched_frame == frame_number) {
-        for (u32 k = 0; k < 9; ++k) {
-            const Target &target = k == 8 ? pass.depth : pass.colors[k];
-            if (target.image) say("    target %u: %#llx %ux%u of %ux%u format %lu tile %u, clear %d, order %llu", k, target.image->address, pass.width, pass.height, target.image->surface.width, target.image->surface.height, (unsigned long)target.format, target.image->surface.tile_mode, target.clear, target.image->order);
-        }
-    }
-    encoder = render_encoder(about);
-    attached_batch = batch_number;
-    attached_since = work_order;
-}
-
-MTLPrimitiveType primitive(PrimitiveType type) {
-    switch (type) {
-    case PrimitiveType::PointList: return MTLPrimitiveTypePoint;
-    case PrimitiveType::LineList: return MTLPrimitiveTypeLine;
-    case PrimitiveType::LineStrip: case PrimitiveType::LineLoop: return MTLPrimitiveTypeLineStrip;
-    case PrimitiveType::TriangleStrip: case PrimitiveType::QuadStrip: return MTLPrimitiveTypeTriangleStrip;
-    default: return MTLPrimitiveTypeTriangle;
-    }
-}
-
-MTLPrimitiveTopologyClass topology(MTLPrimitiveType type) {
-    return type == MTLPrimitiveTypePoint ? MTLPrimitiveTopologyClassPoint : type == MTLPrimitiveTypeTriangle || type == MTLPrimitiveTypeTriangleStrip ? MTLPrimitiveTopologyClassTriangle : MTLPrimitiveTopologyClassLine;
-}
-
-id<MTLRenderPipelineState> pipeline(const AmdGpu::Regs &registers, const Pass &pass, Built *vertex, Built *fragment, u32 kind, MTLPrimitiveTopologyClass shape) {
-    PipelineKey key = {};
-    key.vertex = vertex->number;
-    key.fragment = fragment ? fragment->number : 0;
-    key.kind = kind | (u32)shape << 8;
-    key.depth = (u32)pass.depth.format;
-    for (u32 k = 0; k < 8; ++k) {
-        if (!pass.colors[k].texture) continue;
-        key.formats[k] = (u32)pass.colors[k].format;
-        memcpy(&key.blends[k], &registers.blend_control[k], 4);
-        key.masks |= (registers.color_target_mask.GetMask(k) & registers.color_shader_mask.GetMask(k)) << 4 * k;
-    }
-    auto found = pipelines.find(key);
-    if (found != pipelines.end()) return found->second;
-    MTLRenderPipelineDescriptor *about = [MTLRenderPipelineDescriptor new];
-    about.vertexFunction = kind == KIND_CAPTURE ? vertex->capture : kind == KIND_EXPAND ? vertex->expand : vertex->function;
-    about.rasterizationEnabled = kind != KIND_CAPTURE;
-    about.inputPrimitiveTopology = shape;
-    if (kind != KIND_CAPTURE && fragment) about.fragmentFunction = fragment->function;
-    for (u32 k = 0; k < 8; ++k) {
-        if (!key.formats[k]) continue;
-        MTLRenderPipelineColorAttachmentDescriptor *color = about.colorAttachments[k];
-        color.pixelFormat = (MTLPixelFormat)key.formats[k];
-        const AmdGpu::ColorBuffer &target = registers.color_buffers[k];
-        AmdGpu::CompMapping order = target.Swizzle();
-        u32 given = key.masks >> 4 * k & 15, mask = 0;
-        AmdGpu::CompSwizzle from[4] = {order.r, order.g, order.b, order.a};
-        for (u32 n = 0; n < 4; ++n)
-            if ((u32)from[n] >= 4 && given >> ((u32)from[n] - 4) & 1) mask |= 8 >> n;
-        color.writeMask = given == 15 ? MTLColorWriteMaskAll : (MTLColorWriteMask)mask;
-        const AmdGpu::BlendControl &blend = registers.blend_control[k];
-        AmdGpu::NumberFormat number = target.GetNumberFmt();
-        if (!blend.enable || number == AmdGpu::NumberFormat::Uint || number == AmdGpu::NumberFormat::Sint || target.info.blend_bypass) continue;
-        color.blendingEnabled = YES;
-        color.sourceRGBBlendFactor = factor(blend.color_src_factor);
-        color.destinationRGBBlendFactor = factor(blend.color_dst_factor);
-        color.rgbBlendOperation = operation(blend.color_func);
-        color.sourceAlphaBlendFactor = factor(blend.separate_alpha_blend ? blend.alpha_src_factor : blend.color_src_factor);
-        color.destinationAlphaBlendFactor = factor(blend.separate_alpha_blend ? blend.alpha_dst_factor : blend.color_dst_factor);
-        color.alphaBlendOperation = operation(blend.separate_alpha_blend ? blend.alpha_func : blend.color_func);
-    }
-    about.depthAttachmentPixelFormat = pass.depth.format;
-    if (pass.stencil) about.stencilAttachmentPixelFormat = pass.depth.format;
-    NSError *error = nil;
-    id<MTLRenderPipelineState> made = about.vertexFunction ? [device newRenderPipelineStateWithDescriptor:about error:&error] : nil;
-    static u32 told;
-    if (!made && told++ < 12) say("Metal refused a pipeline, kind %u, shaders %llu and %llu: %.400s", kind, key.vertex, key.fragment, error.localizedDescription.UTF8String);
-    if (made) library_save(about);
-    pipelines[key] = made;
-    return made;
-}
-
-void depth_set(const AmdGpu::Regs &registers, const Pass &pass) {
-    const AmdGpu::DepthControl &control = registers.depth_control;
-    u32 raw[3];
-    memcpy(&raw[0], &control, 4);
-    memcpy(&raw[1], &registers.stencil_control, 4);
-    raw[2] = registers.stencil_ref_front.stencil_mask | registers.stencil_ref_front.stencil_write_mask << 8 | registers.stencil_ref_back.stencil_mask << 16 | (u32)registers.stencil_ref_back.stencil_write_mask << 24;
-    if (!pass.depth.texture) raw[0] = raw[1] = raw[2] = 0;
-    if (pass.depth.texture && !pass.depth_write) raw[0] &= ~4u;
-    u64 key = ((raw[0] * 0x9E3779B97F4A7C15ull) ^ raw[1]) * 0x9E3779B97F4A7C15ull ^ raw[2];
-    __strong id<MTLDepthStencilState> &have = depth_states[key];
-    if (!have) {
-        MTLDepthStencilDescriptor *about = [MTLDepthStencilDescriptor new];
-        if (raw[0] & 2) {
-            about.depthCompareFunction = (MTLCompareFunction)control.depth_func;
-            about.depthWriteEnabled = raw[0] >> 2 & 1;
-        }
-        if (raw[0] & 1 && pass.stencil) {
-            MTLStencilDescriptor *front = [MTLStencilDescriptor new];
-            front.stencilCompareFunction = (MTLCompareFunction)control.stencil_ref_func;
-            front.stencilFailureOperation = stencil(registers.stencil_control.stencil_fail_front);
-            front.depthStencilPassOperation = stencil(registers.stencil_control.stencil_zpass_front);
-            front.depthFailureOperation = stencil(registers.stencil_control.stencil_zfail_front);
-            front.readMask = registers.stencil_ref_front.stencil_mask;
-            front.writeMask = registers.stencil_ref_front.stencil_write_mask;
-            about.frontFaceStencil = front;
-            about.backFaceStencil = front;
-            if (control.backface_enable) {
-                MTLStencilDescriptor *back = [MTLStencilDescriptor new];
-                back.stencilCompareFunction = (MTLCompareFunction)control.stencil_bf_func;
-                back.stencilFailureOperation = stencil(registers.stencil_control.stencil_fail_back);
-                back.depthStencilPassOperation = stencil(registers.stencil_control.stencil_zpass_back);
-                back.depthFailureOperation = stencil(registers.stencil_control.stencil_zfail_back);
-                back.readMask = registers.stencil_ref_back.stencil_mask;
-                back.writeMask = registers.stencil_ref_back.stencil_write_mask;
-                about.backFaceStencil = back;
-            }
-        }
-        have = [device newDepthStencilStateWithDescriptor:about];
-    }
-    [encoder setDepthStencilState:have];
-    auto reference = [](const AmdGpu::StencilRefMask &mask, AmdGpu::StencilFunc function) -> u32 { return function == AmdGpu::StencilFunc::ReplaceOp ? mask.stencil_op_val : function == AmdGpu::StencilFunc::Ones ? 255 : mask.stencil_test_val; };
-    [encoder setStencilFrontReferenceValue:reference(registers.stencil_ref_front, registers.stencil_control.stencil_zpass_front)
-                        backReferenceValue:reference(control.backface_enable ? registers.stencil_ref_back : registers.stencil_ref_front, control.backface_enable ? registers.stencil_control.stencil_zpass_back : registers.stencil_control.stencil_zpass_front)];
-}
-
-void state_set(const AmdGpu::Regs &registers, const Pass &pass) {
-    const AmdGpu::ViewportBounds &port = registers.viewports[0];
-    MTLViewport view = {0, 0, 16384, 16384, 0, 1};
-    if (!registers.IsClipDisabled()) {
-        view.originX = port.xoffset - port.xscale;
-        view.width = 2 * port.xscale;
-        view.originY = port.yscale < 0 ? port.yoffset + port.yscale : port.yoffset - port.yscale;
-        view.height = 2 * fabsf(port.yscale);
-    }
-    float scale = registers.viewport_control.zscale_enable ? port.zscale : 1, offset = registers.viewport_control.zoffset_enable ? port.zoffset : 0;
-    bool symmetric = registers.clipper_control.clip_space == AmdGpu::ClipSpace::MinusWToW;
-    view.znear = MIN(MAX(symmetric ? offset - scale : offset, 0.0f), 1.0f);
-    view.zfar = MIN(MAX(offset + scale, 0.0f), 1.0f);
-    [encoder setViewport:view];
-    s32 left = MAX(registers.screen_scissor.top_left_x, 0), top = MAX(registers.screen_scissor.top_left_y, 0), right = registers.screen_scissor.bottom_right_x, bottom = registers.screen_scissor.bottom_right_y;
-    s32 shift_x = registers.window_scissor.window_offset_disable ? 0 : registers.window_offset.window_x_offset, shift_y = registers.window_scissor.window_offset_disable ? 0 : registers.window_offset.window_y_offset;
-    auto cut = [&](const AmdGpu::ViewportScissor &area, s32 x, s32 y) {
-        left = MAX(left, area.top_left_x + x);
-        top = MAX(top, area.top_left_y + y);
-        right = MIN(right, area.bottom_right_x + x);
-        bottom = MIN(bottom, area.bottom_right_y + y);
-    };
-    cut(registers.window_scissor, shift_x, shift_y);
-    cut(registers.generic_scissor, 0, 0);
-    if (registers.mode_control.vport_scissor_enable) cut(registers.viewport_scissors[0], 0, 0);
-    right = MIN(right, (s32)pass.width);
-    bottom = MIN(bottom, (s32)pass.height);
-    if (left >= right || top >= bottom) left = top = 0, right = bottom = 1;
-    [encoder setScissorRect:{(NSUInteger)left, (NSUInteger)top, (NSUInteger)(right - left), (NSUInteger)(bottom - top)}];
-    const AmdGpu::PolygonControl &polygon = registers.polygon_control;
-    bool rectangle = registers.primitive_type == PrimitiveType::RectList;
-    [encoder setCullMode:rectangle ? MTLCullModeNone : polygon.cull_back ? MTLCullModeBack : polygon.cull_front ? MTLCullModeFront : MTLCullModeNone];
-    [encoder setFrontFacingWinding:(polygon.front_face == AmdGpu::FrontFace::Clockwise) != (port.yscale > 0) ? MTLWindingClockwise : MTLWindingCounterClockwise];
-    [encoder setDepthClipMode:registers.clipper_control.ZclipEnable() ? MTLDepthClipModeClip : MTLDepthClipModeClamp];
-    [encoder setTriangleFillMode:MTLTriangleFillModeFill];
-    if (polygon.NeedsBias()) {
-        bool front = polygon.enable_polygon_offset_front;
-        [encoder setDepthBias:front ? registers.poly_offset.front_offset : registers.poly_offset.back_offset slopeScale:(front ? registers.poly_offset.front_scale : registers.poly_offset.back_scale) / 16 clamp:registers.poly_offset.depth_bias];
-    } else {
-        [encoder setDepthBias:0 slopeScale:0 clamp:0];
-    }
-    [encoder setBlendColorRed:registers.blend_constants[0] green:registers.blend_constants[1] blue:registers.blend_constants[2] alpha:registers.blend_constants[3]];
-    depth_set(registers, pass);
 }
 
 Span index_convert(PrimitiveType type, const Draw *draw, u32 *count) {
@@ -596,29 +203,13 @@ bool buffer_copy(Stage &stage) {
     return false;
 }
 
-void clears_only(const Pass &pass) {
-    bool any = pass.depth.clear;
-    for (const Target &color : pass.colors) any |= color.clear;
-    if (!any) return;
-    pass_begin(pass);
-    for (const Target &color : pass.colors)
-        if (color.clear) image_touch(color.image);
-    if (pass.depth.clear) image_touch(pass.depth.image);
-}
-
-}
-
-id<MTLRenderCommandEncoder> render_current(void);
-
-namespace {
-id<MTLRenderCommandEncoder> current(void) { return render_current(); }
-}
-
-static void start(void) {
+void start(void) {
     if (zeros) return;
     zeros = [device newBufferWithLength:65536 options:MTLResourceStorageModeShared];
     global_store = [device newBufferWithLength:65536 options:MTLResourceStorageModeShared];
     fault_store = [device newBufferWithLength:GCN_GUEST_FAULT_DWORDS * 4 options:MTLResourceStorageModeShared];
+}
+
 }
 
 void render_draw(const GpuState *state, const Draw *draw) {

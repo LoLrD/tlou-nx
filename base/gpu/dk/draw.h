@@ -1,0 +1,37 @@
+#pragma once
+
+#include "dk.h"
+
+struct Target {
+    Image *image;
+    DkImageView view;
+    DkImageFormat format;
+    bool clear, whole;
+    float color[4];
+};
+
+struct Pass {
+    Target colors[8], depth;
+    bool stencil, depth_write;
+    float clear_depth;
+    u32 clear_stencil, width, height;
+};
+
+struct Bound {
+    u32 images[128][16];
+    std::vector<Image *> written, sampled;
+};
+
+extern bool state_known;
+extern u64 states_kept, constants_copied;
+
+void textures_prepare(Stage &stage, Bound &bound);
+void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where);
+
+bool targets_find(const GpuState *state, Pass &pass);
+bool pass_continues(const Pass &pass, const Bound *bounds);
+void pass_begin(const Pass &pass);
+void clears_only(const Pass &pass);
+
+DkPrimitive primitive(AmdGpu::PrimitiveType type);
+void state_set(const AmdGpu::Regs &registers, const Pass &pass);

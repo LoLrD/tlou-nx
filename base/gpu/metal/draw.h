@@ -1,0 +1,38 @@
+#pragma once
+
+#include "metal.h"
+
+struct Target {
+    Image *image;
+    id<MTLTexture> texture;
+    MTLPixelFormat format;
+    bool clear;
+    MTLClearColor color;
+};
+
+struct Pass {
+    Target colors[8], depth;
+    bool stencil, depth_write;
+    double clear_depth;
+    u32 clear_stencil, width, height;
+};
+
+enum { KIND_PLAIN, KIND_CAPTURE, KIND_EXPAND };
+
+struct Bound {
+    id<MTLTexture> textures[128];
+    std::vector<Image *> written, sampled;
+};
+
+extern id<MTLRenderCommandEncoder> encoder;
+extern Hazards hazards;
+extern u64 drawn;
+
+bool targets_find(const GpuState *state, Pass &pass);
+bool pass_continues(const Pass &pass, const Bound *bounds);
+void pass_begin(const Pass &pass);
+void clears_only(const Pass &pass);
+
+MTLPrimitiveType primitive(AmdGpu::PrimitiveType type);
+id<MTLRenderPipelineState> pipeline(const AmdGpu::Regs &registers, const Pass &pass, Built *vertex, Built *fragment, u32 kind, MTLPrimitiveTopologyClass shape);
+void state_set(const AmdGpu::Regs &registers, const Pass &pass);

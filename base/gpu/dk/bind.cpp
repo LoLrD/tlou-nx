@@ -1,0 +1,160 @@
+#include "draw.h"
+
+#include <algorithm>
+#include <string.h>
+
+u64 constants_copied;
+
+namespace {
+
+struct PushData {
+    float xoffset, yoffset, xscale, yscale;
+    u32 offsets[12];
+    u32 sizes[GCN_MAX_BUFFERS];
+    float point_size;
+    u32 object_id, pad[2];
+};
+
+void constants_fill(Span block, u32 at, u64 from, u64 room, u32 bytes) {
+    u32 inside = (u32)std::min<u64>(room, bytes);
+    if (inside < bytes) memset(block.cpu + at + inside, 0, bytes - inside);
+    if (!inside) return;
+    if (!guest_pending(from, inside)) {
+        memcpy(block.cpu + at, (const void *)from, inside);
+        return;
+    }
+    DkGpuAddr source = guest_gpu(from, inside, false);
+    barrier_wanted();
+    barrier_place();
+    put([=](DkCmdBuf to) { dkCmdBufCopyBuffer(to, source, block.gpu + at, inside); });
+    barrier_wanted();
+    ++constants_copied;
+}
+
+Span global_store;
+Marks global_marks;
+
+template <typename Item, typename Work>
+void put_list(const Item *items, u32 count, Work work) {
+    auto send = [&]<u32 MOST>() {
+        struct List {
+            Item items[MOST];
+        } list;
+        memcpy(list.items, items, count * sizeof(Item));
+        put([=](DkCmdBuf to) { work(to, list.items, count); });
+    };
+    if (count <= 4) send.template operator()<4>();
+    else if (count <= 12) send.template operator()<12>();
+    else send.template operator()<32>();
+}
+
+void store_start(void) {
+    if (global_store.gpu) return;
+    DkMemBlockMaker about;
+    dkMemBlockMakerDefaults(&about, device, 65536);
+    about.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_ZeroFillInit;
+    DkMemBlock memory = dkMemBlockCreate(&about);
+    global_store = {dkMemBlockGetGpuAddr(memory), (u8 *)dkMemBlockGetCpuAddr(memory), 65536};
+}
+
+}
+
+void textures_prepare(Stage &stage, Bound &bound) {
+    for (size_t k = 0; k < stage.shader->images.size() && k < 128; ++k) {
+        const gcn_image_binding &binding = stage.shader->images[k];
+        u32 words[8];
+        Place place = gcn_shader_fetch_image_sharp(stage.shader->shader, (u32)k, stage.flat.data(), words) ? image_of(words, binding.is_storage) : Place{};
+        for (u32 level = 0; level < binding.num_bindings && level < 16; ++level) bound.images[k][level] = place.image ? image_view(place, words, binding, level) : image_null(binding.view_type, binding.is_storage);
+        if (place.image) (binding.is_storage ? bound.written : bound.sampled).push_back(place.image);
+    }
+}
+
+void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where) {
+    store_start();
+    Built *shader = stage.shader;
+    const PackEntry *pack = shader->pack;
+    const AmdGpu::Regs &registers = registers_of(state);
+    const AmdGpu::ViewportBounds &port = registers.viewports[0];
+    PushData push = {};
+    push.xoffset = registers.viewport_control.xoffset_enable ? port.xoffset : 0;
+    push.xscale = registers.viewport_control.xscale_enable ? port.xscale : 1;
+    push.yoffset = registers.viewport_control.yoffset_enable ? port.yoffset : 0;
+    push.yscale = registers.viewport_control.yscale_enable ? port.yscale : 1;
+    push.point_size = 1;
+    DkBufExtents extents[PACK_BUFFERS] = {};
+    Span constants = {};
+    u32 filled = pack->flat * 4;
+    if (pack->words) {
+        u8 *data;
+        constants = upload_room(pack->words * 4, &data);
+        u32 size = std::min<u32>((u32)stage.flat.size() * 4, filled);
+        memcpy(data, stage.flat.data(), size);
+        memset(data + size, 0, filled - size);
+    }
+    for (u32 slot = 0; slot < pack->buffer_count; ++slot) {
+        const gcn_buffer_binding &binding = shader->buffers[pack->buffers[slot]];
+        extents[slot] = {global_store.gpu, 256};
+        u32 first = pack->constants[slot][0] * 4u, bytes = pack->constants[slot][1] * 4u, at = filled;
+        filled += bytes;
+        switch (binding.type) {
+        case GCN_BUFFER_GUEST: {
+            u32 words[4];
+            gcn_buffer_desc about;
+            u64 start, end;
+            bool found = gcn_shader_fetch_buffer_sharp(shader->shader, pack->buffers[slot], stage.flat.data(), stage.code, words);
+            if (found) gcn_decode_buffer(words, &about);
+            found = found && about.size_bytes && guest_mapping(about.base_address, &start, &end);
+            u32 size = found ? (u32)std::min<u64>(about.size_bytes, end - about.base_address) : 0;
+            if (bytes) {
+                constants_fill(constants, at, found ? (about.base_address & ~3ull) + first : 0, size > first ? size - first : 0, bytes);
+                break;
+            }
+            if (!found) break;
+            DkGpuAddr gpu = guest_gpu(about.base_address, size, binding.is_written);
+            if (gpu == DK_GPU_ADDR_INVALID) break;
+            extents[slot] = {gpu & ~3ull, (u32)(size + (gpu & 3))};
+            if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = (u32)(size + (gpu & 3));
+            if (binding.is_written) guest_written(about.base_address, size), hazards.range(about.base_address, size, true);
+            if (binding.is_read || !binding.is_written) hazards.range(about.base_address, size, false);
+            break;
+        }
+        case GCN_BUFFER_GDS: extents[slot] = {global_store.gpu, 65536}, hazards.image(global_marks, Use::Store); break;
+        case GCN_BUFFER_BDA_PAGETABLE: guest_window_ready(), hazards.everything(where == DkStage_Compute), extents[slot] = {guest_window(0), ~0u}; break;
+        case GCN_BUFFER_FAULT_BUFFER: extents[slot] = {guest_window(1), ~0u}; break;
+        case GCN_BUFFER_CLIP_PLANES: extents[slot] = {upload(&registers.clip_user_data[0], 96).gpu, 96}; break;
+        default: break;
+        }
+    }
+    u32 bound_count = std::min<u32>(pack->buffer_count, PACK_BOUND);
+    if (pack->buffer_count > PACK_BOUND) {
+        u64 rest[PACK_BUFFERS - PACK_BOUND][2] = {};
+        for (u32 slot = PACK_BOUND; slot < pack->buffer_count; ++slot) rest[slot - PACK_BOUND][0] = extents[slot].addr, rest[slot - PACK_BOUND][1] = extents[slot].size;
+        DkGpuAddr gpu = upload(rest, sizeof rest).gpu;
+        put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, PACK_REST, gpu, sizeof(u64[PACK_BUFFERS - PACK_BOUND][2])); });
+    }
+    if (bound_count) put_list(extents, bound_count, [=](DkCmdBuf to, const DkBufExtents *list, u32 count) { dkCmdBufBindStorageBuffers(to, where, 0, list, count); });
+    if (pack->words) {
+        DkGpuAddr gpu = constants.gpu;
+        u32 size = (pack->words * 4 + 255) & ~255u;
+        put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, PACK_FLAT, gpu, size); });
+    }
+    if (pack->push) {
+        DkGpuAddr gpu = upload(&push, sizeof push).gpu;
+        put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, 0, gpu, (sizeof(PushData) + 255) & ~255u); });
+    }
+    DkResHandle handles[PACK_TEXTURES], storage[PACK_STORAGE];
+    for (u32 slot = 0; slot < pack->texture_count; ++slot) {
+        u32 image = pack->textures[slot][0], number = pack->textures[slot][1], sampler = 0;
+        if (number != UINT16_MAX) {
+            u32 words[4] = {};
+            gcn_shader_fetch_sampler_sharp(shader->shader, number, stage.flat.data(), words);
+            sampler = sampler_of(words, shader->samplers[number].is_depth);
+        }
+        handles[slot] = dkMakeTextureHandle(bound.images[image][0], sampler);
+    }
+    if (pack->texture_count) put_list(handles, pack->texture_count, [=](DkCmdBuf to, const DkResHandle *list, u32 count) { dkCmdBufBindTextures(to, where, 0, list, count); });
+    for (u32 slot = 0; slot < pack->storage_count; ++slot) storage[slot] = dkMakeImageHandle(bound.images[pack->storage[slot] & 255][pack->storage[slot] >> 8]);
+    if (pack->storage_count) put_list(storage, pack->storage_count, [=](DkCmdBuf to, const DkResHandle *list, u32 count) { dkCmdBufBindImages(to, where, 0, list, count); });
+    for (Image *image : bound.sampled) hazards.image(image->marks, Use::Sample);
+    for (Image *image : bound.written) hazards.image(image->marks, Use::Store);
+}
