@@ -16,10 +16,8 @@ if [ -n "${GENERATE:-}" ]; then
 fi
 python3 tools/configure.py "$TARGET" ${CONFIGURE_ARGS:-}
 steps="$(ninja -C "out/$TARGET" -n "$@" | grep -c '^\[' || true)"
-if [ "$TARGET" = mac ]; then
-  source tools/shaders/library.sh
-  library_is_new || steps="$((steps + SMALL + 1))"
-fi
+source tools/shaders/library.sh
+library_is_new || steps="$((steps + SMALL + 1))"
 if [ "$steps" -gt "$SMALL" ]; then
   build_queue "build $GAME $TARGET"
   jobs="${JOBS:-5}"
@@ -28,7 +26,7 @@ else
   jobs=2
 fi
 begun="$(date +%s)"
-[ "$TARGET" != mac ] || library_is_new || JOBS="$jobs" build_library
+library_is_new || JOBS="$jobs" build_library
 nice -n 10 ninja -C "out/$TARGET" -j "$jobs" "$@"
 spent=$(($(date +%s) - begun))
 echo "build $TARGET: $steps steps, $spent s, $((begun - start)) s before it"
