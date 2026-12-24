@@ -17,6 +17,7 @@ struct Result {
     bool ok = false;
     std::vector<uint8_t> dksh;  // a whole .dksh file (header, program header, code, constants); empty on failure
     std::string log;            // everything uam reported for this shader (errors, warnings); may be set when ok
+    uint32_t wide = 0;          // compileWide: the storage buffers whose addresses must be multiples of 16
 };
 
 // once, before the first compile(). resident_frontend keeps Mesa's built-in GLSL function library and
@@ -33,6 +34,8 @@ Result compile(Stage stage, const char* glsl);
 // mk9-nx (2026-10-24; port 56): one back-end pass only (pass 16 off for this compile: no CompileBest alternatives), for
 // a compile something waits on; about a quarter of a pixel shader's full compile time. Vertex shaders are the same.
 Result compileFast(Stage stage, const char* glsl);
+// tlou: compile() with neighbouring words of a storage buffer read by one load of 8 or 16 bytes and ?: as one select, see PATCHES.md
+Result compileWide(Stage stage, const char* glsl);
 
 // banjo-nx (2026-10-18): banjo-nx's codegen passes (nv50_ir_peephole.cpp): 1 PRMT byte moves, 2 the storage buffer
 // offset fold, 4 the shift distribution, 8 the fragment input interpolation cache, 16 choose per fragment shader

@@ -73,4 +73,18 @@ Result compileFast(Stage stage, const char* glsl) {
     return r;
 }
 
+extern "C" unsigned nv50_ir_get_banjo_flags2();
+extern "C" uint32_t nv50_ir_take_wide_buffers();
+
+Result compileWide(Stage stage, const char* glsl) {
+    constexpr unsigned WIDE_READS = 8, SELECTS = 16;
+    const unsigned flags = nv50_ir_get_banjo_flags2();
+    nv50_ir_take_wide_buffers();
+    nv50_ir_set_banjo_flags2(flags | WIDE_READS | SELECTS);
+    Result r = compile(stage, glsl);
+    nv50_ir_set_banjo_flags2(flags);
+    r.wide = nv50_ir_take_wide_buffers();
+    return r;
+}
+
 }  // namespace uam

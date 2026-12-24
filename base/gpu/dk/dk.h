@@ -70,8 +70,8 @@ struct Built {
     std::vector<gcn_image_binding> images;
     std::vector<gcn_sampler_binding> samplers;
     const PackEntry *pack;
-    DkShader code;
-    bool usable;
+    DkShader code, fast;
+    bool usable, has_fast;
 };
 
 struct Stage {

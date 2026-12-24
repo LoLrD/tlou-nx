@@ -6,7 +6,7 @@ namespace {
 
 enum { SKIP_SHADER, SKIP_TARGET, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE, SKIPS };
 
-u64 skipped[SKIPS], drawn, dispatched;
+u64 skipped[SKIPS], drawn, dispatched, dispatched_fast, unaligned;
 
 bool buffer_copy(Stage &stage) {
     gcn_buffer_desc ends[2] = {};
@@ -125,15 +125,19 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     }
     DkGpuAddr indirect = 0;
     if (!groups && (indirect = guest_gpu(arguments, 12, false)) == DK_GPU_ADDR_INVALID) return void(++skipped[SKIP_KIND]);
-    stage_bind(state, stage, bound, DkStage_Compute);
+    bool aligned = stage_bind(state, stage, bound, DkStage_Compute);
     if (!groups) hazards.range(arguments, 12, false);
     hazards_place(!groups);
     gpu_stamp(stage.shader->pack->hash, 6, 0, 0);
-    const DkShader *code = &stage.shader->code;
+    u32 split = stage.shader->pack->split;
+    bool fast = stage.shader->has_fast && aligned && (groups || split == 1);
+    dispatched_fast += fast;
+    unaligned += stage.shader->has_fast && !aligned;
+    const DkShader *code = fast ? &stage.shader->fast : &stage.shader->code;
     const u32 *size = stage.shader->info.workgroup_size;
     u32 counts[3] = {};
     for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
-    u32 x = counts[0], y = counts[1], z = counts[2];
+    u32 x = counts[0] * (fast ? split : 1), y = counts[1], z = counts[2];
     put([=](DkCmdBuf to) {
         dkCmdBufBindShaders(to, DkStageFlag_Compute, &code, 1);
         if (x) dkCmdBufDispatchCompute(to, x, y, z);
@@ -152,5 +156,6 @@ void render_present(const Screen *screen) {
     say("frame %llu: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[SKIP_SHADER], skipped[SKIP_TARGET], skipped[SKIP_STAGES],
         skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE]);
     say("waits: %llu of %llu calls had to wait; %llu states kept, %llu waits for the recorder, %llu constants copied by the GPU", hazards.placed, hazards.asked, states_kept, stream_waits(), constants_copied);
+    say("fast compute: %llu of %llu dispatches, %llu kept from it by an address", dispatched_fast, dispatched, unaligned);
     render_print();
 }

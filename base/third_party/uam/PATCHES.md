@@ -208,3 +208,16 @@ tlou: **Storage buffers 16 to 31** (`mesa-imported/codegen/nv50_ir_lowering_nvc0
 `source/glsl_frontend.cpp`, 32 bindings): deko3d's driver constant buffer has room for 16 of them. The
 address of buffer 16 + k is read from uniform buffer 1 instead, 16 bytes each (address, size, padding);
 the renderer fills it. Only with a constant index. Shaders with 16 buffers or fewer do not change.
+
+tlou: **Wide reads and selects** (`uam::compileWide`; `mesa-imported/codegen/nv50_ir_peephole.cpp`,
+`mesa-imported/glsl/ast_to_hir.cpp`). Off in `uam::compile`, whose bytes stay the same.
+- `AddressMasks` drops masks and shift pairs that clear bits known to be zero and joins shifts, so the words of one element
+  share one address after `GlobalOffsetFold`. `MemoryOpt::combineLd` then makes loads of 8 and 16 bytes from them where the
+  offset is a proven multiple of the size (`lowZeros`). The address of the buffer itself cannot be proven here:
+  `Result::wide` has a bit for every buffer whose address must be a multiple of 16, the renderer checks it.
+- `a ? b : c` without side effects is one select, not an `if`: SPIRV-Cross writes OpSelect that way and OpSelect
+  evaluates both sides.
+
+A skinning shader: 13 loads for a bone became 4, 69 instructions of the loop became 40. Hair: 1041 branches
+became 227. Checked with an interpreter over the printed IR (`UAM_IR_DEBUG=1`), 400 random vertices of each of the four skinning
+shaders: the same words stored.

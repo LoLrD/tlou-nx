@@ -2562,6 +2562,9 @@ extern "C" unsigned nv50_ir_get_banjo_flags() { return nv50_ir::banjoFlags; }
 static unsigned g_banjo_flags2 = 0;
 extern "C" void nv50_ir_set_banjo_flags2(unsigned flags) { g_banjo_flags2 = flags; }
 extern "C" unsigned nv50_ir_get_banjo_flags2() { return g_banjo_flags2; }
+static const unsigned WIDE_READS = 8;
+static uint32_t g_wide_buffers = 0;
+extern "C" uint32_t nv50_ir_take_wide_buffers() { const uint32_t taken = g_wide_buffers; g_wide_buffers = 0; return taken; }
 namespace nv50_ir {
 
 // =============================================================================
@@ -3427,6 +3430,151 @@ MemoryOpt::reset()
    }
 }
 
+static int lowZeros(const ValueRef &, int depth);
+
+static int
+lowZerosOfHalf(const Instruction *i, int s, int depth)
+{
+   const bool high = i->subOp & NV50_IR_SUBOP_XMAD_H1(s);
+   ImmediateValue imm;
+   if (i->src(s).getImmediate(imm)) {
+      const uint32_t half = (high ? imm.reg.data.u32 >> 16 : imm.reg.data.u32) & 0xffff;
+      return half ? __builtin_ctz(half) : 32;
+   }
+   const int zeros = lowZeros(i->src(s), depth + 1);
+   if (high)
+      return zeros == 32 ? 32 : 0;
+   return zeros >= 16 ? 32 : zeros;
+}
+
+static int
+lowZeros(const ValueRef &ref, int depth)
+{
+   ImmediateValue imm;
+   if (ref.getImmediate(imm))
+      return imm.reg.data.u32 ? __builtin_ctz(imm.reg.data.u32) : 32;
+   if (ref.getFile() != FILE_GPR || ref.mod || ref.isIndirect(0) || depth > 8)
+      return 0;
+   const Instruction *d = ref.get()->getUniqueInsn();
+   if (!d || d->getPredicate() || d->saturate || d->defCount() != 1 || d->flagsSrc >= 0 || isFloatType(d->dType) ||
+       typeSizeof(d->dType) != 4 || ref.get()->reg.size != 4)
+      return 0;
+   switch (d->op) {
+   case OP_MOV:
+      return lowZeros(d->src(0), depth + 1);
+   case OP_ADD:
+      if (d->getSrc(0) == d->getSrc(1) && !d->src(0).mod && !d->src(1).mod)
+         return MIN2(32, lowZeros(d->src(0), depth + 1) + 1);
+      return MIN2(lowZeros(d->src(0), depth + 1), lowZeros(d->src(1), depth + 1));
+   case OP_SUB:
+   case OP_OR:
+   case OP_XOR:
+      return MIN2(lowZeros(d->src(0), depth + 1), lowZeros(d->src(1), depth + 1));
+   case OP_AND:
+      return MAX2(lowZeros(d->src(0), depth + 1), lowZeros(d->src(1), depth + 1));
+   case OP_SHL:
+      if (!d->src(1).getImmediate(imm) || imm.reg.data.u32 > 31)
+         return 0;
+      return MIN2(32, lowZeros(d->src(0), depth + 1) + int(imm.reg.data.u32));
+   case OP_SHLADD:
+      if (!d->src(1).getImmediate(imm) || imm.reg.data.u32 > 31)
+         return 0;
+      return MIN2(MIN2(32, lowZeros(d->src(0), depth + 1) + int(imm.reg.data.u32)), lowZeros(d->src(2), depth + 1));
+   case OP_XMAD:
+      if (d->subOp & (NV50_IR_SUBOP_XMAD_CMODE_MASK | NV50_IR_SUBOP_XMAD_MRG))
+         return 0;
+      return MIN2(MIN2(32, lowZerosOfHalf(d, 0, depth) + lowZerosOfHalf(d, 1, depth) +
+                           (d->subOp & NV50_IR_SUBOP_XMAD_PSL ? 16 : 0)),
+                  lowZeros(d->src(2), depth + 1));
+   default:
+      return 0;
+   }
+}
+
+class AddressMasks : public Pass
+{
+private:
+   virtual bool visit(BasicBlock *);
+   void joinShifts(Instruction *shl, uint32_t outer);
+
+   BuildUtil bld;
+};
+
+void
+AddressMasks::joinShifts(Instruction *shl, uint32_t outer)
+{
+   const Instruction *inner = shl->getSrc(0)->getUniqueInsn();
+   ImmediateValue imm, added;
+   if (!inner || (inner->op != OP_SHL && inner->op != OP_SHLADD) || inner->getPredicate() || inner->flagsDef >= 0 ||
+       typeSizeof(inner->dType) != 4 || inner->src(0).mod || inner->src(0).getFile() != FILE_GPR ||
+       !inner->src(1).getImmediate(imm) || imm.reg.data.u32 + outer > 31)
+      return;
+   const uint32_t shift = imm.reg.data.u32 + outer;
+   if (inner->op == OP_SHLADD && !inner->src(2).getImmediate(added))
+      return;
+   bld.setPosition(shl, false);
+   if (inner->op == OP_SHLADD) {
+      shl->op = OP_SHLADD;
+      shl->setSrc(2, bld.mkImm(added.reg.data.u32 << outer));
+   }
+   shl->setSrc(0, inner->getSrc(0));
+   shl->setSrc(1, bld.mkImm(shift));
+}
+
+bool
+AddressMasks::visit(BasicBlock *bb)
+{
+   Instruction *next;
+   for (Instruction *i = bb->getEntry(); i; i = next) {
+      next = i->next;
+      ImmediateValue imm, back;
+      if ((i->op != OP_AND && i->op != OP_SHL) || i->getPredicate() || i->defCount() != 1 || i->flagsDef >= 0 ||
+          typeSizeof(i->dType) != 4 || i->src(0).getFile() != FILE_GPR || i->src(0).mod || i->src(1).mod ||
+          !i->src(1).getImmediate(imm))
+         continue;
+      if (i->op == OP_AND) {
+         const uint32_t low = ~imm.reg.data.u32;
+         if ((low & (low + 1)) == 0 && (1ull << lowZeros(i->src(0), 0)) > low)
+            i->def(0).replace(i->src(0), false);
+         continue;
+      }
+      const Instruction *shr = i->getSrc(0)->getUniqueInsn();
+      if (shr && shr->op == OP_SHR && !shr->getPredicate() && !shr->src(0).mod && !isSignedType(shr->dType) &&
+          shr->src(0).getFile() == FILE_GPR && shr->src(1).getImmediate(back) &&
+          back.reg.data.u32 == imm.reg.data.u32 && back.reg.data.u32 < 32 &&
+          lowZeros(shr->src(0), 0) >= int(back.reg.data.u32))
+         i->def(0).replace(shr->src(0), false);
+      else if (i->subOp == 0 && imm.reg.data.u32 < 32)
+         joinShifts(i, imm.reg.data.u32);
+   }
+   return true;
+}
+
+static bool
+wideAllowed(const Program *prog, const Value *address, int bytes)
+{
+   const Instruction *add = address->getUniqueInsn();
+   if (!add || add->op != OP_ADD || add->dType != TYPE_U64 || add->getPredicate() || add->srcExists(2) ||
+       add->src(0).mod || add->src(1).mod)
+      return false;
+   const int at = add->getSrc(0)->reg.size == 4 ? 0 : 1;
+   const Value *base = add->getSrc(at ^ 1);
+   if (add->src(at ^ 1).getFile() == FILE_GPR) {
+      const Instruction *load = base->getUniqueInsn();
+      if (!load || (load->op != OP_LOAD && load->op != OP_MOV) || load->src(0).isIndirect(0))
+         return false;
+      base = load->getSrc(0);
+   } else if (add->src(at ^ 1).isIndirect(0)) {
+      return false;
+   }
+   const int first = prog->driver->io.bufInfoBase, offset = base->reg.data.offset;
+   if (base->reg.file != FILE_MEMORY_CONST || base->reg.fileIndex != prog->driver->io.auxCBSlot || offset < first ||
+       offset >= first + 16 * 16 || ((offset - first) & 15) || (1 << MIN2(lowZeros(add->src(at), 0), 30)) < bytes)
+      return false;
+   g_wide_buffers |= 1u << ((offset - first) / 16);
+   return true;
+}
+
 bool
 MemoryOpt::combineLd(Record *rec, Instruction *ld)
 {
@@ -3444,12 +3592,14 @@ MemoryOpt::combineLd(Record *rec, Instruction *ld)
    if (((size == 0x8) && (MIN2(offLd, offRc) & 0x7)) ||
        ((size == 0xc) && (MIN2(offLd, offRc) & 0xf)))
       return false;
+   const bool wide = (g_banjo_flags2 & WIDE_READS) && ld->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL && rec->rel[0] &&
+      !rec->rel[1] && ld->cache == CACHE_CA && rec->insn->cache == CACHE_CA && wideAllowed(prog, rec->rel[0], size);
    // for compute indirect loads are not guaranteed to be aligned
-   if (prog->getType() == Program::TYPE_COMPUTE && rec->rel[0])
+   if (prog->getType() == Program::TYPE_COMPUTE && rec->rel[0] && !wide)
       return false;
    // banjo-nx (2026-10-18): nor are global ones in any stage (GlobalOffsetFold: a storage buffer's words at
    // address + 4k, the address 4-byte aligned only)
-   if ((banjoFlags & 2) && ld->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL && rec->rel[0])
+   if ((banjoFlags & 2) && ld->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL && rec->rel[0] && !wide)
       return false;
 
    assert(sizeRc + sizeLd <= 16 && offRc != offLd);
@@ -6934,8 +7084,16 @@ Program::optimizeSSA(int level)
       RUN_PASS(2, ShlAddDistribute, run);  // banjo-nx (2026-10-18)
    RUN_PASS(1, LoadPropagation, run);
    RUN_PASS(1, IndirectPropagation, run);
+   if (g_banjo_flags2 & WIDE_READS) {
+      RUN_PASS(2, AddressMasks, run);
+   }
    if (banjoFlags & 2) {
       RUN_PASS(2, GlobalOffsetFold, run);  // banjo-nx (2026-10-18)
+      RUN_PASS(2, LocalCSE, run);
+   }
+   if ((banjoFlags & 2) && (g_banjo_flags2 & WIDE_READS)) {
+      RUN_PASS(2, AddressMasks, run);
+      RUN_PASS(2, GlobalOffsetFold, run);
       RUN_PASS(2, LocalCSE, run);
    }
    RUN_PASS(2, MemoryOpt, run);

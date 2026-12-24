@@ -7,6 +7,8 @@ u64 constants_copied;
 
 namespace {
 
+constexpr u32 COPIED_MOST = 65536;
+
 struct PushData {
     float xoffset, yoffset, xscale, yscale;
     u32 offsets[12];
@@ -69,7 +71,7 @@ void textures_prepare(Stage &stage, Bound &bound) {
     }
 }
 
-void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where) {
+bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where) {
     store_start();
     Built *shader = stage.shader;
     const PackEntry *pack = shader->pack;
@@ -110,6 +112,11 @@ void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
                 break;
             }
             if (!found) break;
+            if (shader->has_fast && pack->wide >> slot & 1 && about.base_address & 12 && !(about.base_address & 3) && !binding.is_written && size <= COPIED_MOST && !guest_pending(about.base_address, size)) {
+                extents[slot] = {upload((const void *)about.base_address, size).gpu, size};
+                if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = size;
+                break;
+            }
             DkGpuAddr gpu = guest_gpu(about.base_address, size, binding.is_written);
             if (gpu == DK_GPU_ADDR_INVALID) break;
             extents[slot] = {gpu & ~3ull, (u32)(size + (gpu & 3))};
@@ -126,6 +133,8 @@ void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
         }
     }
     u32 bound_count = std::min<u32>(pack->buffer_count, PACK_BOUND);
+    bool aligned = true;
+    for (u32 slot = 0; slot < bound_count; ++slot) aligned = aligned && !(pack->wide >> slot & 1 && extents[slot].addr & 15);
     if (pack->buffer_count > PACK_BOUND) {
         u64 rest[PACK_BUFFERS - PACK_BOUND][2] = {};
         for (u32 slot = PACK_BOUND; slot < pack->buffer_count; ++slot) rest[slot - PACK_BOUND][0] = extents[slot].addr, rest[slot - PACK_BOUND][1] = extents[slot].size;
@@ -157,4 +166,5 @@ void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
     if (pack->storage_count) put_list(storage, pack->storage_count, [=](DkCmdBuf to, const DkResHandle *list, u32 count) { dkCmdBufBindImages(to, where, 0, list, count); });
     for (Image *image : bound.sampled) hazards.image(image->marks, Use::Sample);
     for (Image *image : bound.written) hazards.image(image->marks, Use::Store);
+    return aligned;
 }

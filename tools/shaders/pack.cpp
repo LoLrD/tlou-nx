@@ -54,7 +54,7 @@ uint16_t find(const gcn_shader *shader, uint32_t count, uint32_t wanted) {
     return UINT16_MAX;
 }
 
-constexpr char uam_version[] = "uam sw8 bnx 2";
+constexpr char uam_version[] = "uam sw8 bnx 2", wide_version[] = " wide 2";
 
 constexpr char SUBGROUPS[] = R"(
 #extension GL_ARB_shader_ballot : require
@@ -281,6 +281,21 @@ Made translate(const gcn_shader *shader, const gcn_shader_info &info) {
     return made;
 }
 
+uint32_t groups_split(std::string &text) {
+    constexpr uint32_t SMALL = 128;
+    static const std::regex shape("layout\\(local_size_x = (\\d+), local_size_y = 1, local_size_z = 1\\) in;"), whole("gl_WorkGroupID|gl_LocalInvocation|gl_NumWorkGroups|gl_SubGroup|barrier|Barrier|shared |ARB");
+    std::smatch found;
+    if (!std::regex_search(text, found, shape)) return 1;
+    uint32_t size = (uint32_t)std::stoul(found[1]);
+    if (size <= SMALL || size % SMALL) return 1;
+    std::string from = "(gl_WorkGroupID.x * " + std::to_string(size) + "u) + gl_LocalInvocationID.x", rest = text;
+    replace(rest, from, "");
+    if (std::regex_search(rest, whole)) return 1;
+    replace(text, from, "(gl_WorkGroupID.x * " + std::to_string(SMALL) + "u) + gl_LocalInvocationID.x");
+    replace(text, "local_size_x = " + std::to_string(size) + ",", "local_size_x = " + std::to_string(SMALL) + ",");
+    return size / SMALL;
+}
+
 uam::Stage stage_of(uint32_t stage) { return stage == GCN_SW_COMPUTE ? uam::Stage::Compute : stage == GCN_SW_FRAGMENT ? uam::Stage::Fragment : uam::Stage::Vertex; }
 
 struct Input {
@@ -354,7 +369,12 @@ struct Output {
     }
 };
 
-void add(Output &out, const Input &input, uint32_t variant, const gcn_shader *shader, const Made &made, const std::vector<uint8_t> &dksh) {
+struct Fast {
+    std::vector<uint8_t> dksh;
+    uint32_t split, wide;
+};
+
+void add(Output &out, const Input &input, uint32_t variant, const gcn_shader *shader, const Made &made, const std::vector<uint8_t> &dksh, const Fast &fast) {
     PackEntry entry = {};
     entry.hash = input.head.hash;
     entry.stage = input.head.stage;
@@ -378,12 +398,16 @@ void add(Output &out, const Input &input, uint32_t variant, const gcn_shader *sh
     gcn_free(blob);
     entry.code_at = out.add(dksh.data(), dksh.size(), 256);
     entry.code_size = (uint32_t)dksh.size();
+    entry.fast_at = out.add(fast.dksh.data(), fast.dksh.size(), 256);
+    entry.fast_size = (uint32_t)fast.dksh.size();
+    entry.split = fast.split;
+    entry.wide = fast.wide;
     out.entries.push_back(entry);
 }
 
-uam::Result compile_cached(const std::filesystem::path &folder, uint32_t stage, const std::string &glsl) {
+uam::Result compile_cached(const std::filesystem::path &folder, uint32_t stage, const std::string &glsl, bool wide) {
     uint64_t hash = 0xCBF29CE484222325ull + stage;
-    for (char letter : glsl + uam_version) hash = (hash ^ (uint8_t)letter) * 0x100000001B3ull;
+    for (char letter : glsl + uam_version + (wide ? wide_version : "")) hash = (hash ^ (uint8_t)letter) * 0x100000001B3ull;
     char name[32];
     snprintf(name, sizeof name, "%016llx.dksh", (unsigned long long)hash);
     std::filesystem::path path = folder / "cache" / name;
@@ -391,11 +415,22 @@ uam::Result compile_cached(const std::filesystem::path &folder, uint32_t stage, 
     if (std::filesystem::exists(path)) {
         result.dksh = read(path);
         result.ok = true;
+        if (wide) memcpy(&result.wide, &result.dksh[result.dksh.size() - 4], 4), result.dksh.resize(result.dksh.size() - 4);
         return result;
     }
-    result = uam::compile(stage_of(stage), glsl.c_str());
-    if (result.ok) std::ofstream(path, std::ios::binary).write((const char *)result.dksh.data(), (std::streamsize)result.dksh.size());
+    result = wide ? uam::compileWide(stage_of(stage), glsl.c_str()) : uam::compile(stage_of(stage), glsl.c_str());
+    if (!result.ok) return result;
+    std::ofstream file(path, std::ios::binary);
+    file.write((const char *)result.dksh.data(), (std::streamsize)result.dksh.size());
+    if (wide) file.write((const char *)&result.wide, 4);
     return result;
+}
+
+Fast fast_code(const std::filesystem::path &folder, uint32_t stage, std::string glsl, size_t plain) {
+    uint32_t split = groups_split(glsl);
+    uam::Result result = compile_cached(folder, stage, glsl, true);
+    if (!result.ok || scratch_of(result.dksh) > PACK_SCRATCH || (split == 1 && !result.wide && result.dksh.size() >= plain)) return {{}, 1, 0};
+    return {result.dksh, split, result.wide};
 }
 
 int work(const std::vector<std::filesystem::path> &files, const std::filesystem::path &folder, uint32_t part, uint32_t parts) {
@@ -421,24 +456,26 @@ int work(const std::vector<std::filesystem::path> &files, const std::filesystem:
         gcn_shader_get_info(shader, &info);
         Made made;
         std::vector<uint8_t> dksh;
+        Fast fast = {{}, 1, 0};
         try {
             made = translate(shader, info);
             std::ofstream(folder / "glsl" / (name + ".glsl")) << made.glsl;
             if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS)
                 why = "limits: " + std::to_string(made.textures.size()) + " textures, " + std::to_string(made.storage.size()) + " storage images, " + std::to_string(made.buffers.size()) + " buffers";
             auto begun = std::chrono::steady_clock::now();
-            uam::Result result = why.empty() ? compile_cached(folder, info.sw_stage, made.glsl) : uam::Result{};
+            uam::Result result = why.empty() ? compile_cached(folder, info.sw_stage, made.glsl, false) : uam::Result{};
             double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
             if (spent > 1) fprintf(log, "slow: %s stage %u, %.1f s, %zu KB of text\n", name.c_str(), input.head.stage, spent, made.glsl.size() >> 10);
             if (result.ok && scratch_of(result.dksh) > PACK_SCRATCH) why = "scratch: " + std::to_string(scratch_of(result.dksh)) + " bytes";
             else if (result.ok) dksh = result.dksh;
             else if (why.empty()) why = result.log;
+            if (!dksh.empty() && info.sw_stage == GCN_SW_COMPUTE) fast = fast_code(folder, info.sw_stage, made.glsl, dksh.size());
         } catch (const spirv_cross::CompilerError &error) {
             why = std::string("spirv-cross: ") + error.what();
         }
         if (dksh.empty()) fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
         if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS) made = {};
-        add(out, input, (uint32_t)pool.size() - 1, shader, made, dksh);
+        add(out, input, (uint32_t)pool.size() - 1, shader, made, dksh, fast);
     }
     fclose(log);
     std::ofstream file(base + ".bin", std::ios::binary);
@@ -462,6 +499,7 @@ void join(const std::filesystem::path &folder, uint32_t parts) {
             memcpy(&entry, &data[8 + k * sizeof entry], sizeof entry);
             entry.blob_at += total;
             entry.code_at += total;
+            entry.fast_at += total;
             good += entry.code_size > 0;
             entries.push_back(entry);
         }
@@ -470,7 +508,7 @@ void join(const std::filesystem::path &folder, uint32_t parts) {
         total += bodies.back().size();
     }
     PackHead head = {PACK_MARK, sizeof(PackEntry), entries.size(), (sizeof(PackHead) + entries.size() * sizeof(PackEntry) + 255) / 256 * 256};
-    for (PackEntry &entry : entries) entry.blob_at += head.data_at, entry.code_at += head.data_at;
+    for (PackEntry &entry : entries) entry.blob_at += head.data_at, entry.code_at += head.data_at, entry.fast_at += head.data_at;
     std::stable_sort(entries.begin(), entries.end(), [](const PackEntry &a, const PackEntry &b) { return std::tie(a.hash, a.stage, a.variant) < std::tie(b.hash, b.stage, b.variant); });
     std::ofstream file(folder / "shaders.bin", std::ios::binary);
     file.write((const char *)&head, sizeof head);

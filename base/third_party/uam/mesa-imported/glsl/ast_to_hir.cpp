@@ -61,6 +61,8 @@
 #include "ir_builder.h"
 #include "builtin_functions.h"
 
+extern "C" unsigned nv50_ir_get_banjo_flags2();
+
 using namespace ir_builder;
 
 static void
@@ -1871,6 +1873,12 @@ ast_expression::do_hir(exec_list *instructions,
           && else_instructions.is_empty()
           && cond_val != NULL) {
          result = cond_val->value.b[0] ? op[1] : op[2];
+      } else if ((nv50_ir_get_banjo_flags2() & 16) && then_instructions.is_empty() && else_instructions.is_empty() &&
+                 (type->is_scalar() || type->is_vector()) && !type->is_64bit() && op[0]->type->is_scalar()) {
+         ir_rvalue *cond = op[0];
+         if (type->vector_elements > 1)
+            cond = new(ctx) ir_swizzle(cond, 0, 0, 0, 0, type->vector_elements);
+         result = new(ctx) ir_expression(ir_triop_csel, type, cond, op[1], op[2], NULL);
       } else {
          /* The copy to conditional_tmp reads the whole array. */
          if (type->is_array()) {

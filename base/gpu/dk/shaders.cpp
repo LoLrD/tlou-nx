@@ -30,19 +30,19 @@ gcn_profile profile;
 std::vector<u8> pack;
 std::unordered_map<u64, std::vector<const PackEntry *>> catalog;
 std::unordered_map<u64, Program> programs;
-std::unordered_map<const PackEntry *, u32> placed;
+std::unordered_map<u64, u32> placed;
 DkMemBlock code_block;
 u32 code_used;
 u64 built_count, missing, broken, chosen_fast, chosen_slow;
 
 u64 key_of(u64 hash, u32 stage) { return hash * 0x9E3779B97F4A7C15ull ^ stage; }
 
-bool code_place(const PackEntry *entry, DkShader *out) {
-    if (!entry->code_size) return false;
-    const u8 *data = pack.data() + entry->code_at;
+bool code_place(u64 code_at, u32 size, DkShader *out) {
+    if (!size) return false;
+    const u8 *data = pack.data() + code_at;
     DkshHead head;
     memcpy(&head, data, sizeof head);
-    auto [at, fresh] = placed.try_emplace(entry);
+    auto [at, fresh] = placed.try_emplace(code_at);
     if (fresh) {
         if (code_used + head.code_size + CODE_END > CODE_ROOM) stop("no room for shader code");
         memcpy((u8 *)dkMemBlockGetCpuAddr(code_block) + code_used, data + head.control_size, head.code_size);
@@ -70,7 +70,8 @@ Built *build(const PackEntry *entry, u64 code) {
     for (u32 k = 0; k < shader->info.num_images; ++k) gcn_shader_get_image(shader->shader, k, &shader->images[k]);
     for (u32 k = 0; k < shader->info.num_samplers; ++k) gcn_shader_get_sampler(shader->shader, k, &shader->samplers[k]);
     shader->pack = entry;
-    shader->usable = code_place(entry, &shader->code);
+    shader->usable = code_place(entry->code_at, entry->code_size, &shader->code);
+    shader->has_fast = option(SET_FAST_COMPUTE) && code_place(entry->fast_at, entry->fast_size, &shader->fast);
     if (!shader->usable && broken++ < 20) say("shader %016llx variant %u has no code", entry->hash, entry->variant);
     gcn_shader_release_code(shader->shader, 1);
     ++built_count;

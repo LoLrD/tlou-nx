@@ -20,6 +20,7 @@ extern "C" {
     X(SKIP_LEVEL_FROM, "512", "Switch: compressed textures of this size and larger lose their top level, 0 keeps it") \
     X(HEARTBEAT_SECONDS, "5", "seconds between reports on memory and threads") \
     X(PRINT_EVERY, "300", "Switch: frames between reports on the renderer") \
+    X(FAST_COMPUTE, "1", "Switch: 0 reads the buffers of compute shaders one word at a time and keeps their groups whole") \
     X(GPU_WATCH, "240", "Switch: frames between timings of every shader, 0 never") \
     X(PROFILE_SECONDS, "0", "Switch: length of one part of the function profile, 0 is off") \
     X(INPUT, "", "script of buttons, see games/*/scenarios") \
