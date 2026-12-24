@@ -236,6 +236,7 @@ barrier or a call.
 tlou: **A barrier for the whole group only** (`mesa-imported/codegen/nv50_ir_barriers.cpp`, called from `nv50_ir_generate_code`).
 On Maxwell a wave waits forever at a barrier that a part of its threads, or another wave of the group, does not reach. A compute
 shader does not compile (error -7, the reason is in the log) when a barrier depends on a branch whose condition may differ inside
-the group, or when the threads such a branch parts can reach a barrier before they join again: `nv50_ir_from_tgsi.cpp` makes no
-join deeper than six branches. A word of shared memory counts as the same for the group when its address is and nothing writes shared
-memory between the two barriers around the read.
+the group. A word of shared memory counts as the same for the group when its address is and nothing writes shared memory between the
+two barriers around the read; a word of a storage buffer, when its address is and nothing can write that buffer between two barriers.
+`nv50_ir_from_tgsi.cpp` makes no join deeper than six branches. Where the threads such a branch parts can reach a barrier before they
+join again, the join is made here; the 0x800 bytes of branch stack every compute shader asks for hold more than a hundred of them.

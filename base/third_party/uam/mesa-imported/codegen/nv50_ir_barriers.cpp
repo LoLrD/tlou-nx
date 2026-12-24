@@ -56,20 +56,52 @@ private:
    bool mixes(const Instruction *) const;
    bool reads(const Instruction *) const;
    bool quiet(const Instruction *) const;
+   bool calm(const Instruction *) const;
    bool parted(int fork) const;
    bool divided(int block) const;
    int open(int fork) const;
+   int meeting(int fork) const;
+   bool mend(int fork);
    void owners(int block, std::vector<bool> &seen) const;
 
    std::vector<BasicBlock *> blocks;
    std::unordered_map<const BasicBlock *, int> numbers;
    Links next, prev, owner, choice, merge;
    std::unordered_set<const Value *> mixed;
-   bool writes;
+   Table before;
+   bool paints;
 };
 
 bool waits(const Instruction *i) { return i->op == OP_BAR && i->subOp == NV50_IR_SUBOP_BAR_SYNC; }
 bool stores(const Instruction *i, DataFile file) { return (i->op == OP_STORE || i->op == OP_ATOM) && i->src(0).getFile() == file; }
+
+int
+place(Value *value, int depth = 0)
+{
+   const Instruction *i = value && value->asLValue() ? value->getInsn() : NULL;
+   if (!i || depth > 8 || (i->op != OP_ADD && i->op != OP_MOV && i->op != OP_LOAD && i->op != OP_AND))
+      return -1;
+   for (int s = 0; i->srcExists(s); ++s)
+      if (i->src(s).getFile() == FILE_MEMORY_CONST && typeSizeof(i->dType) == 8)
+         return i->getSrc(s)->reg.fileIndex << 16 | i->getSrc(s)->reg.data.offset;
+   for (int s = 0; i->srcExists(s); ++s) {
+      const int found = i->getSrc(s)->reg.size == 8 ? place(i->getSrc(s), depth + 1) : -1;
+      if (found >= 0)
+         return found;
+   }
+   return -1;
+}
+
+int buffer(const Instruction *i) { return i->src(0).isIndirect(0) ? place(i->getIndirect(0, 0)) : -1; }
+
+bool
+touches(const Instruction *i, int wanted)
+{
+   if (!stores(i, FILE_MEMORY_GLOBAL))
+      return false;
+   const int own = buffer(i);
+   return own < 0 || wanted < 0 || own == wanted;
+}
 
 bool
 holds(const BasicBlock *bb)
@@ -98,9 +130,10 @@ passed(const Links &from)
    return table;
 }
 
-Barriers::Barriers(Function *func) : writes(false)
+Barriers::Barriers(Function *func) : before(0), paints(false)
 {
    number(func);
+   before = passed(prev);
    controls();
    choices();
    merges();
@@ -126,7 +159,7 @@ Barriers::number(Function *func)
          prev[to].push_back(int(k));
       }
       for (const Instruction *i = blocks[k]->getFirst(); i; i = i->next)
-         writes = writes || stores(i, FILE_MEMORY_GLOBAL) || i->op == OP_SUSTB || i->op == OP_SUSTP;
+         paints = paints || i->op == OP_SUSTB || i->op == OP_SUSTP || i->op == OP_SUREDB || i->op == OP_SUREDP;
    }
 }
 
@@ -164,7 +197,6 @@ Barriers::owners(int block, std::vector<bool> &seen) const
 void
 Barriers::choices()
 {
-   const Table before = passed(prev);
    choice.resize(blocks.size());
    for (size_t b = 0; b < blocks.size(); ++b) {
       if (prev[b].size() < 2)
@@ -188,7 +220,6 @@ Barriers::choices()
 void
 Barriers::merges()
 {
-   const Table before = passed(prev);
    merge.resize(blocks.size());
    for (size_t from = 0; from < blocks.size(); ++from)
       for (const Instruction *i = blocks[from]->getFirst(); i; i = i->next) {
@@ -232,6 +263,36 @@ Barriers::quiet(const Instruction *load) const
 }
 
 bool
+Barriers::calm(const Instruction *load) const
+{
+   const int wanted = buffer(load);
+   for (int way = 0; way < 2; ++way) {
+      const Links &links = way ? prev : next;
+      std::vector<bool> seen(blocks.size(), false);
+      std::vector<int> work;
+      const Instruction *i = way ? load->prev : load->next;
+      for (int b = numbers.at(load->bb);;) {
+         while (i && !waits(i)) {
+            if (touches(i, wanted))
+               return false;
+            i = way ? i->prev : i->next;
+         }
+         if (!i)
+            work.insert(work.end(), links[b].begin(), links[b].end());
+         while (!work.empty() && seen[work.back()])
+            work.pop_back();
+         if (work.empty())
+            break;
+         b = work.back();
+         work.pop_back();
+         seen[b] = true;
+         i = way ? blocks[b]->getExit() : blocks[b]->getFirst();
+      }
+   }
+   return true;
+}
+
+bool
 Barriers::reads(const Instruction *i) const
 {
    for (int s = 0; i->srcExists(s); ++s) {
@@ -257,16 +318,24 @@ Barriers::mixes(const Instruction *i) const
    case OP_LOAD:
       if (i->src(0).getFile() == FILE_MEMORY_SHARED)
          return !quiet(i);
-      return i->src(0).getFile() != FILE_MEMORY_CONST && (writes || i->src(0).getFile() != FILE_MEMORY_GLOBAL);
+      if (i->src(0).getFile() == FILE_MEMORY_GLOBAL)
+         return !calm(i);
+      return i->src(0).getFile() != FILE_MEMORY_CONST;
    case OP_PHI:
       return divided(numbers.at(i->bb));
+   case OP_SULDB:
+   case OP_SULDP:
+      return paints;
    case OP_VOTE:
    case OP_SHFL:
    case OP_ATOM:
-   case OP_SULDB:
-   case OP_SULDP:
    case OP_SUREDB:
    case OP_SUREDP:
+   case OP_QUADOP:
+   case OP_DFDX:
+   case OP_DFDY:
+   case OP_PIXLD:
+   case OP_CALL:
       return true;
    default:
       return false;
@@ -309,6 +378,39 @@ Barriers::open(int fork) const
    return -1;
 }
 
+int
+Barriers::meeting(int fork) const
+{
+   for (size_t b = 0; b < blocks.size(); ++b) {
+      if (int(b) == fork || prev[b].size() < 2 || !before.has(b, fork))
+         continue;
+      bool own = true;
+      for (size_t other = 0; own && other < blocks.size(); ++other)
+         own = int(other) == fork || other == b || !before.has(b, other) || before.has(fork, other);
+      if (own)
+         return int(b);
+   }
+   return -1;
+}
+
+bool
+Barriers::mend(int fork)
+{
+   const int to = meeting(fork);
+   if (to < 0 || blocks[fork]->joinAt || (blocks[to]->getEntry() && blocks[to]->getEntry()->op == OP_JOIN))
+      return false;
+   Function *func = blocks[fork]->getFunction();
+   FlowInstruction *join = new_FlowInstruction(func, OP_JOIN, NULL);
+   join->fixed = 1;
+   blocks[to]->insertHead(join);
+   blocks[fork]->joinAt = new_FlowInstruction(func, OP_JOINAT, blocks[to]);
+   blocks[fork]->insertBefore(blocks[fork]->getExit(), blocks[fork]->joinAt);
+   for (size_t inner = 0; inner < blocks.size(); ++inner)
+      if (next[inner].size() > 1 && before.has(inner, fork))
+         merge[inner].push_back(to);
+   return open(fork) < 0;
+}
+
 bool
 Barriers::whole()
 {
@@ -329,7 +431,7 @@ Barriers::whole()
       if (next[fork].size() < 2 || !parted(int(fork)))
          continue;
       const int b = open(int(fork));
-      if (b >= 0) {
+      if (b >= 0 && !mend(int(fork))) {
          ERROR("barrier() in BB:%i comes before the threads the branch in BB:%i parted meet again\n", blocks[b]->getId(), blocks[fork]->getId());
          return false;
       }
