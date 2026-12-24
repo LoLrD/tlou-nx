@@ -18,27 +18,28 @@ const void *guest_latest(u64 at, u64 size);
 
 template <typename Stage>
 class Late {
-    static constexpr u32 ALONE = 8, MOST_BUFFERS = 10, MOST_BONES = 32, BONE_SIZE = 48, BONE_SHIFT = 22, MANY = 65536;
+    static constexpr u32 ALONE = 8, MOST_BUFFERS = 10, MOST_BONES = 32, BONE_SIZE = 48, BONE_SHIFT = 22, MANY = 65536, SHELVES = 40;
     static constexpr u64 KEEP = 60, LIFE = 1;
 
     struct Piece {
         Stage stage;
         u32 groups[4];
         LateRange counts, positions, weights, out;
-        std::vector<u8> numbers, loads, moving[SKIN_MOVES];
+        std::vector<u8> moving[SKIN_MOVES];
         u64 key, frame, print, moving_at[SKIN_MOVES];
-        u32 tables, moves;
+        u32 tables, moves, shelf;
         bool waits, called, dropped;
 
         u64 end(void) const { return out.at + out.size; }
     };
 
     std::map<u64, Piece *> pieces;
-    std::vector<Piece *> spare, called;
+    std::vector<Piece *> spare[SHELVES], called;
     std::unordered_map<u64, u64> drawn;
     std::unordered_map<u64, u32> copies;
+    std::vector<u8> numbers, loads;
     u64 now = 1, low = ~0ull, high = 0;
-    u32 alone = 0;
+    u32 alone = 0, made = 0;
 
     static u64 ends(const void *bytes, u64 size) {
         u64 first, last;
@@ -51,30 +52,45 @@ class Late {
 
     static void copy(const LateRange &range, std::vector<u8> *out) { out->assign((const u8 *)range.at, (const u8 *)range.at + range.size); }
 
+    void put(Piece *piece) { spare[piece->shelf].push_back(piece); }
+
+    Piece *take(u64 size) {
+        u32 shelf = size ? 64 - (u32)__builtin_clzll(size) : 0;
+        if (spare[shelf].empty()) {
+            Piece *piece = new Piece();
+            piece->shelf = shelf;
+            ++made;
+            return piece;
+        }
+        Piece *piece = spare[shelf].back();
+        spare[shelf].pop_back();
+        return piece;
+    }
+
     static bool is_calm(const LateRange &range) { return guest_latest(range.at, range.size) == (const void *)range.at; }
 
-    static bool bones_fit(const Piece &piece) {
-        const u32 *numbers = (const u32 *)piece.numbers.data(), *loads = (const u32 *)piece.loads.data();
+    bool bones_fit(const Piece &piece) const {
+        const u32 *counted = (const u32 *)numbers.data(), *weighed = (const u32 *)loads.data();
         u64 bones = ~0ull;
         for (u32 k = 0; k < piece.tables; ++k) bones = bones < piece.moving[k].size() / BONE_SIZE ? bones : piece.moving[k].size() / BONE_SIZE;
-        for (u64 k = 0; k < piece.numbers.size() / 8; ++k) {
-            u32 count = numbers[2 * k], from = numbers[2 * k + 1];
-            if (count > MOST_BONES || from + 4ull * count > piece.loads.size()) return false;
+        for (u64 k = 0; k < numbers.size() / 8; ++k) {
+            u32 count = counted[2 * k], from = counted[2 * k + 1];
+            if (count > MOST_BONES || from + 4ull * count > loads.size()) return false;
             for (u32 n = 0; n < count; ++n)
-                if (loads[from / 4 + n] >> BONE_SHIFT >= bones) return false;
+                if (weighed[from / 4 + n] >> BONE_SHIFT >= bones) return false;
         }
         return true;
     }
 
-    static bool hold(Piece &piece) {
+    bool hold(Piece &piece) {
         for (const LateRange &range : {piece.counts, piece.positions, piece.weights, piece.out})
             if (!guest_present(range.at, range.size)) return false;
         if (!is_calm(piece.counts) || !is_calm(piece.weights)) return false;
-        copy(piece.counts, &piece.numbers);
-        copy(piece.weights, &piece.loads);
-        if (print_of(piece.numbers.data(), piece) != piece.print || !bones_fit(piece)) return false;
-        piece.stage.held[0] = {piece.counts.at, &piece.numbers};
-        piece.stage.held[1] = {piece.weights.at, &piece.loads};
+        copy(piece.counts, &numbers);
+        copy(piece.weights, &loads);
+        if (print_of(numbers.data(), piece) != piece.print || !bones_fit(piece)) return false;
+        piece.stage.held[0] = {piece.counts.at, &numbers};
+        piece.stage.held[1] = {piece.weights.at, &loads};
         for (u32 k = 0; k < SKIN_MOVES; ++k) piece.stage.held[2 + k] = {piece.moving_at[k], k < piece.moves ? &piece.moving[k] : nullptr};
         return true;
     }
@@ -87,7 +103,7 @@ class Late {
 
     typename std::map<u64, Piece *>::iterator drop(typename std::map<u64, Piece *>::iterator k) {
         if (k->second->called) k->second->dropped = true;
-        else spare.push_back(k->second);
+        else put(k->second);
         return pieces.erase(k);
     }
 
@@ -107,20 +123,22 @@ class Late {
         LateRange out = ranges[skin.out], counts = ranges[skin.counts], positions = ranges[skin.positions], weights = ranges[skin.weights];
         const u8 *latest[SKIN_MOVES];
         bool readable = true;
+        u64 moving = 0;
         for (u32 k = 0; k < skin.moves; ++k) {
             const LateRange &range = ranges[skin.moving[k]];
             latest[k] = (const u8 *)guest_latest(range.at, range.size);
             readable = readable && latest[k];
+            moving += range.size;
         }
         ++seen;
-        if (spare.empty()) spare.push_back(new Piece());
-        Piece *piece = spare.back();
-        spare.pop_back();
+        u64 key = positions.at * 0x9E3779B97F4A7C15ull ^ copies[positions.at]++;
+        auto last = drawn.try_emplace(key, now).first;
+        bool waits = last->second + KEEP < now && readable && is_calm(counts) && is_calm(positions) && is_calm(weights);
+        Piece *piece = take(waits ? moving : 0);
         piece->out = out;
-        piece->key = positions.at * 0x9E3779B97F4A7C15ull ^ copies[positions.at]++;
+        piece->key = key;
         piece->frame = now;
-        auto last = drawn.try_emplace(piece->key, now).first;
-        piece->waits = last->second + KEEP < now && readable && is_calm(counts) && is_calm(positions) && is_calm(weights);
+        piece->waits = waits;
         pieces[out.at] = piece;
         low = low < out.at ? low : out.at;
         high = high > piece->end() ? high : piece->end();
@@ -208,13 +226,24 @@ public:
             if (hold(*piece)) send(piece->stage, piece->groups);
             else ++thrown;
             piece->called = false;
-            if (piece->dropped) spare.push_back(piece);
+            if (piece->dropped) put(piece);
             piece->dropped = false;
         }
     }
 
+    u64 room(void) const {
+        u64 bytes = numbers.capacity() + loads.capacity();
+        auto count = [&](const Piece *piece) {
+            for (const std::vector<u8> &moving : piece->moving) bytes += moving.capacity();
+        };
+        for (const std::vector<Piece *> &shelf : spare)
+            for (const Piece *piece : shelf) count(piece);
+        for (const auto &[at, piece] : pieces) count(piece);
+        return bytes;
+    }
+
     void print(void) const {
-        if (seen) say("late skinning: %llu of %llu pieces left for later, %llu made one by one, %llu more in %llu goes at once, %llu before a write over them, %llu thrown away", left, seen, made_alone, made_together, together, made_before, thrown);
+        if (seen) say("late skinning: %llu of %llu pieces left for later, %llu made one by one, %llu more in %llu goes at once, %llu before a write over them, %llu thrown away; %llu KB kept in %u pieces", left, seen, made_alone, made_together, together, made_before, thrown, room() >> 10, made);
     }
 
     void frame(u64 number) {
