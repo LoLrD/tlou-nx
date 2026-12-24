@@ -8,7 +8,8 @@ eboot.bin ──► base/recomp ──► generated/*.c ─┐
                                              ├─► one program ──► NRO
 base/runtime, base/gpu, base/platform ───────┤
 games/<name>/natives ────────────────────────┘
-recorded shaders ──► tools/shaders/pack ──► shaders.bin, inside the NRO
+recorded shaders ─────┬─► tools/shaders/pack ──► shaders.bin, inside the NRO
+archives + states.xz ─┘
 ```
 
 ## Code

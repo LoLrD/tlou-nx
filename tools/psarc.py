@@ -97,6 +97,14 @@ class Archive:
     def read(self, entry: Entry) -> bytes:
         return b"".join(unpack(data, plain) for data, plain in self.blocks(entry))
 
+    def part(self, entry: Entry, at: int, size: int) -> bytes:
+        first, last = at // self.block, (at + size - 1) // self.block
+        packed = [self.sizes[entry.first + k] or self.block for k in range(last + 1)]
+        self.file.seek(entry.offset + sum(packed[:first]))
+        plain = [min(self.block, entry.size - k * self.block) for k in range(first, last + 1)]
+        whole = b"".join(unpack(self.file.read(packed[first + k]), plain[k]) for k in range(len(plain)))
+        return whole[at - first * self.block:][:size]
+
 
 def digests(name: str) -> list[bytes]:
     return [hashlib.md5(text.encode()).digest() for text in (name, "/" + name, name.upper(), "/" + name.upper())]

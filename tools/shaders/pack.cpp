@@ -505,6 +505,12 @@ struct Input {
     bool other;
 };
 
+bool replay(void *context, uint64_t at, void *out, uint64_t size) {
+    for (const auto &[head, data] : ((const Input *)context)->reads)
+        if (at >= head.at && at + size <= head.at + head.size) return memcpy(out, data + (at - head.at), size), true;
+    return false;
+}
+
 Input input_of(const std::filesystem::path &path) {
     Input input = {};
     input.data = read(path);
@@ -515,13 +521,10 @@ Input input_of(const std::filesystem::path &path) {
         input.reads.push_back({head, &input.data[at + sizeof head]});
         at += sizeof head + head.size;
     }
+    input.name = catalog_name(input.head.code, replay, &input);
+    if (!input.name.whole) fprintf(stderr, "%s: the code is cut short\n", path.c_str()), _exit(1);
+    input.head.hash = input.name.name;
     return input;
-}
-
-bool replay(void *context, uint64_t at, void *out, uint64_t size) {
-    for (const auto &[head, data] : ((const Input *)context)->reads)
-        if (at >= head.at && at + size <= head.at + head.size) return memcpy(out, data + (at - head.at), size), true;
-    return false;
 }
 
 bool replay_edited(void *context, uint64_t at, void *out, uint64_t size) {
@@ -698,56 +701,71 @@ Fast pixels_code(const std::filesystem::path &folder, uint32_t stage, Made made,
     return {best.dksh, 1, best.wide, table};
 }
 
-int work(const std::vector<std::filesystem::path> &files, const std::filesystem::path &folder, uint32_t part, uint32_t parts) {
-    std::string base = (folder / ("part" + std::to_string(part))).string();
-    FILE *log = fopen((base + ".log").c_str(), "w");
-    std::map<std::string, std::vector<gcn_shader *>> pools;
-    Output out;
-    uam::init();
+using Groups = std::map<std::pair<uint64_t, uint32_t>, std::vector<std::filesystem::path>>;
+
+void gather(const std::filesystem::path &from, Groups &groups) {
+    std::vector<std::filesystem::path> files;
+    for (const auto &entry : std::filesystem::directory_iterator(from))
+        if (entry.path().extension() == ".rec") files.push_back(entry.path());
+    std::sort(files.begin(), files.end());
     for (const auto &path : files) {
         Input input = input_of(path);
-        input.name = catalog_name(input.head.code, replay, &input);
-        if (!input.name.whole) return fprintf(stderr, "%s: the code is cut short\n", path.c_str()), 1;
-        input.head.hash = input.name.name;
-        std::string name = path.stem().string(), program = std::to_string(input.name.whole) + "_" + std::to_string(input.head.stage);
-        if (std::hash<std::string>{}(program) % parts != part) continue;
-        std::vector<gcn_shader *> &pool = pools[program];
-        bool rated = settle_rates(input);
-        if (served(input, pool)) continue;
-        std::string why;
-        gcn_shader *shader = compile(input, pool, why);
-        if (input.other) fprintf(stderr, "%s is not edited: its words are not the expected ones\n", name.c_str());
-        if (!shader) {
-            fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
-            continue;
-        }
-        pool.push_back(shader);
-        gcn_shader_info info;
-        gcn_shader_get_info(shader, &info);
-        Made made;
-        std::vector<uint8_t> dksh;
-        Fast fast = {{}, 1, 0, {}};
-        try {
-            made = translate(shader, info);
-            std::ofstream(folder / "glsl" / (name + ".glsl")) << made.glsl;
-            if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS)
-                why = "limits: " + std::to_string(made.textures.size()) + " textures, " + std::to_string(made.storage.size()) + " storage images, " + std::to_string(made.buffers.size()) + " buffers";
-            auto begun = std::chrono::steady_clock::now();
-            uam::Result result = why.empty() ? compile_cached(folder, info.sw_stage, made.glsl, Way::Plain) : uam::Result{};
-            double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
-            if (spent > 1) fprintf(log, "slow: %s stage %u, %.1f s, %zu KB of text\n", name.c_str(), input.head.stage, spent, made.glsl.size() >> 10);
-            if (result.ok && scratch_of(result.dksh) > PACK_SCRATCH) why = "scratch: " + std::to_string(scratch_of(result.dksh)) + " bytes";
-            else if (result.ok) dksh = result.dksh;
-            else if (why.empty()) why = result.log;
-            if (!dksh.empty()) fast = info.sw_stage == GCN_SW_COMPUTE ? fast_code(folder, info.sw_stage, made.glsl, dksh.size()) : info.sw_stage == GCN_SW_FRAGMENT ? pixels_code(folder, info.sw_stage, made, dksh) : fast;
-            if (!fast.table.glsl.empty()) std::ofstream(folder / "glsl" / (name + ".fast")) << fast.table.glsl;
-        } catch (const spirv_cross::CompilerError &error) {
-            why = std::string("spirv-cross: ") + error.what();
-        }
-        if (dksh.empty()) fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
-        if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS) made = {};
-        gcn_shader_release_code(shader, 1);
-        add(out, input, rated, (uint32_t)pool.size() - 1, shader, made, dksh, fast);
+        groups[{input.name.whole, input.head.stage}].push_back(path);
+    }
+}
+
+void pack_one(const std::filesystem::path &path, const std::filesystem::path &folder, std::vector<gcn_shader *> &pool, Output &out, FILE *log) {
+    Input input = input_of(path);
+    std::string name = path.stem().string();
+    bool rated = settle_rates(input);
+    if (served(input, pool)) return;
+    std::string why;
+    gcn_shader *shader = compile(input, pool, why);
+    if (input.other) fprintf(stderr, "%s is not edited: its words are not the expected ones\n", name.c_str());
+    if (!shader) {
+        fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
+        return;
+    }
+    pool.push_back(shader);
+    gcn_shader_info info;
+    gcn_shader_get_info(shader, &info);
+    Made made;
+    std::vector<uint8_t> dksh;
+    Fast fast = {{}, 1, 0, {}};
+    try {
+        made = translate(shader, info);
+        std::ofstream(folder / "glsl" / (name + ".glsl")) << made.glsl;
+        if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS)
+            why = "limits: " + std::to_string(made.textures.size()) + " textures, " + std::to_string(made.storage.size()) + " storage images, " + std::to_string(made.buffers.size()) + " buffers";
+        auto begun = std::chrono::steady_clock::now();
+        uam::Result result = why.empty() ? compile_cached(folder, info.sw_stage, made.glsl, Way::Plain) : uam::Result{};
+        double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
+        if (spent > 1) fprintf(log, "slow: %s stage %u, %.1f s, %zu KB of text\n", name.c_str(), input.head.stage, spent, made.glsl.size() >> 10);
+        if (result.ok && scratch_of(result.dksh) > PACK_SCRATCH) why = "scratch: " + std::to_string(scratch_of(result.dksh)) + " bytes";
+        else if (result.ok) dksh = result.dksh;
+        else if (why.empty()) why = result.log;
+        if (!dksh.empty()) fast = info.sw_stage == GCN_SW_COMPUTE ? fast_code(folder, info.sw_stage, made.glsl, dksh.size()) : info.sw_stage == GCN_SW_FRAGMENT ? pixels_code(folder, info.sw_stage, made, dksh) : fast;
+        if (!fast.table.glsl.empty()) std::ofstream(folder / "glsl" / (name + ".fast")) << fast.table.glsl;
+    } catch (const spirv_cross::CompilerError &error) {
+        why = std::string("spirv-cross: ") + error.what();
+    }
+    if (dksh.empty()) fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
+    if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS) made = {};
+    gcn_shader_release_code(shader, 1);
+    add(out, input, rated, (uint32_t)pool.size() - 1, shader, made, dksh, fast);
+}
+
+int work(const Groups &groups, const std::filesystem::path &folder, uint32_t part, uint32_t parts) {
+    std::string base = (folder / ("part" + std::to_string(part))).string();
+    FILE *log = fopen((base + ".log").c_str(), "w");
+    Output out;
+    uam::init();
+    uint32_t number = 0;
+    for (const auto &[program, files] : groups) {
+        if (number++ % parts != part) continue;
+        std::vector<gcn_shader *> pool;
+        for (const auto &path : files) pack_one(path, folder, pool, out, log);
+        for (gcn_shader *shader : pool) gcn_shader_destroy(shader);
     }
     fclose(log);
     std::ofstream file(base + ".bin", std::ios::binary);
@@ -793,16 +811,14 @@ void join(const std::filesystem::path &folder, uint32_t parts) {
 }
 
 int main(int count, char **arguments) {
-    std::filesystem::path from = arguments[1], folder = arguments[2];
-    uint32_t parts = count > 3 ? (uint32_t)atoi(arguments[3]) : 4;
+    std::filesystem::path folder = arguments[1];
+    uint32_t parts = (uint32_t)atoi(arguments[2]);
     std::filesystem::create_directories(folder / "glsl");
     std::filesystem::create_directories(folder / "cache");
-    std::vector<std::filesystem::path> files;
-    for (const auto &entry : std::filesystem::directory_iterator(from))
-        if (entry.path().extension() == ".rec") files.push_back(entry.path());
-    std::sort(files.begin(), files.end());
+    Groups groups;
+    for (int k = 3; k < count; ++k) gather(arguments[k], groups);
     for (uint32_t part = 0; part < parts; ++part)
-        if (!fork()) _exit(work(files, folder, part, parts));
+        if (!fork()) _exit(work(groups, folder, part, parts));
     bool failed = false;
     for (uint32_t part = 0; part < parts; ++part) {
         int status;

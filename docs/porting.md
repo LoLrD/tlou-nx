@@ -121,6 +121,20 @@ data too, and of the disc only `eboot.bin`, `sce_sys` and the other small files 
 
 Shaders the Mac never met are written by the console itself to `user/export`; `tools/switch/console.sh shaders` brings them.
 
+A shader can be packed before anybody meets it. `games/<name>/shaders/states.xz` is optional: for each shader it holds the place of
+the code in the archives, the words the game changes in it, the levels whose archives have it, and the states it is drawn with, but
+no code. From it `pack.sh` makes the same records a run would write (`tools/shaders/foresee.py`, then `foresee.cpp`, which rebuilds
+the memory the translator reads) and packs them after the recorded ones; a state another variant already serves is left out.
+`SHADER_LEVELS` in `game.env` names the levels to pack, by the names of their archives; without it all of them. So after a change in
+the translator or the packer one command makes the whole set again:
+
+```bash
+tools/shaders/pack.sh
+```
+
+`tools/shaders/states.py` has the layout of the file. For The Last of Us it is made by `games/tlou/scripts/shader_states.py`, its
+sources are in `THIRD_PARTY_NOTICES.md`.
+
 ## 6. Speed
 
 Measure on the console, not on the Mac. Start with `GPU frame` in the journal and the function profile, both described in
