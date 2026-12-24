@@ -17,5 +17,8 @@ const MenuItem game_items[] = {
     {PAGE_PICTURE, SET_FAR_DETAILS, {"Small things far away", "Мелочи вдали"},
      {"How far lamps, wires and litter are drawn. Nearer is faster.", "Как далеко видны фонари, провода и мусор. Ближе — быстрее."},
      CHOICES({"100", {"Full", "Полностью"}}, {"75", {"3/4", "3/4"}}, {"50", {"Half", "Половина"}}), false, NULL},
+    {PAGE_PICTURE, SET_MOTION_BLUR, {"Motion blur", "Размытие движения"},
+     {"Smears what moves fast. Without it the game is faster.", "Смазывает то, что быстро движется. Без него быстрее."},
+     OFF_ON, false, NULL},
 };
 const u32 game_item_count = sizeof game_items / sizeof *game_items;
