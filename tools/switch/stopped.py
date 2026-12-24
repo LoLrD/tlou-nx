@@ -18,6 +18,7 @@ SENT = struct.Struct("<QII")
 REUSED, BEFORE, KEPT = 1, 2, 4
 JOB_DATA, NEAREST, PAGE = 0x100 + 32 + 128, 16, 4096
 HEAD = struct.Struct("<5Q4I")
+VERSION = 3
 ENTRY = struct.Struct("<5Q18I")
 ITEM_SIZES = (8, 16, 16, 8, 16, 16, 56, 16, 8, 16, 16)
 WORDS, SHADER, BUFFER, HANDLE, DISPATCH, INDIRECT = 3, 6, 7, 8, 9, 10
@@ -66,7 +67,9 @@ class Record:
             at += 24 + size
         self.bytes.sort(key=lambda one: one[0])
         self.starts = [one[0] for one in self.bytes]
-        _, self.build, self.frame, self.batch, self.mark, self.first, self.passed, self.suspects_end, self.last = HEAD.unpack(self.one("GPUSTOP"))
+        version, self.build, self.frame, self.batch, self.mark, self.first, self.passed, self.suspects_end, self.last = HEAD.unpack(self.one("GPUSTOP"))
+        if version != VERSION:
+            raise ValueError(f"{path} has version {version} of the record, this script reads {VERSION}: take the script of the commit the port was built from")
         self.why = self.one("why").decode()
         self.calls = [Call(*fields) for fields in CALL.iter_unpack(self.one("calls"))]
         self.memory = [Memory(*fields) for fields in MEMORY.iter_unpack(self.one("memory"))]
