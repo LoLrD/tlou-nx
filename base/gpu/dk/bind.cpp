@@ -112,7 +112,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
                 break;
             }
             if (!found) break;
-            if (shader->has_fast && pack->wide >> slot & 1 && about.base_address & 12 && !(about.base_address & 3) && !binding.is_written && size <= COPIED_MOST && !guest_pending(about.base_address, size)) {
+            if (shader->fast && pack->wide >> slot & 1 && about.base_address & 12 && !(about.base_address & 3) && !binding.is_written && size <= COPIED_MOST && !guest_pending(about.base_address, size)) {
                 extents[slot] = {upload((const void *)about.base_address, size).gpu, size};
                 if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = size;
                 break;

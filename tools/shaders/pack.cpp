@@ -368,6 +368,7 @@ gcn_shader *compile(Input &input, const std::vector<gcn_shader *> &pool, std::st
 
 struct Output {
     std::vector<PackEntry> entries;
+    std::map<Bytes, uint64_t> codes;
     Bytes data;
 
     uint64_t add(const void *bytes, size_t size, size_t align) {
@@ -375,6 +376,12 @@ struct Output {
         uint64_t at = data.size();
         data.insert(data.end(), (const uint8_t *)bytes, (const uint8_t *)bytes + size);
         return at;
+    }
+
+    uint64_t add_code(const Bytes &code) {
+        auto [at, fresh] = codes.try_emplace(code);
+        if (fresh) at->second = add(code.data(), code.size(), 256);
+        return at->second;
     }
 };
 
@@ -405,9 +412,9 @@ void add(Output &out, const Input &input, uint32_t variant, const gcn_shader *sh
     entry.blob_at = out.add(blob, size, 16);
     entry.blob_size = (uint32_t)size;
     gcn_free(blob);
-    entry.code_at = out.add(dksh.data(), dksh.size(), 256);
+    entry.code_at = out.add_code(dksh);
     entry.code_size = (uint32_t)dksh.size();
-    entry.fast_at = out.add(fast.dksh.data(), fast.dksh.size(), 256);
+    entry.fast_at = out.add_code(fast.dksh);
     entry.fast_size = (uint32_t)fast.dksh.size();
     entry.split = fast.split;
     entry.wide = fast.wide;

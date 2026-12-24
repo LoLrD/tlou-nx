@@ -6,7 +6,18 @@ namespace {
 
 enum { SKIP_SHADER, SKIP_TARGET, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE, SKIPS };
 
-u64 skipped[SKIPS], drawn, dispatched, dispatched_fast, unaligned;
+u64 skipped[SKIPS], drawn, dispatched, dispatched_fast, unaligned, programs_kept;
+
+void programs_set(const DkShader *vertex, const DkShader *fragment) {
+    static const DkShader *last[2];
+    static u64 last_batch;
+    if (last_batch == batch_number && last[0] == vertex && last[1] == fragment) return void(++programs_kept);
+    last[0] = vertex, last[1] = fragment, last_batch = batch_number;
+    put([=](DkCmdBuf to) {
+        const DkShader *codes[2] = {vertex, fragment};
+        dkCmdBufBindShaders(to, DkStageFlag_GraphicsMask, codes, fragment ? 2 : 1);
+    });
+}
 
 void waits_print(void) {
     static u64 time, count, frame;
@@ -80,14 +91,10 @@ void render_draw(const GpuState *state, const Draw *draw) {
     hazards_place(draw->indirect);
     gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
     state_set(registers, pass);
-    const DkShader *vertex = &stages[0].shader->code, *fragment = stages[1].shader ? &stages[1].shader->code : NULL;
+    programs_set(stages[0].shader->code, stages[1].shader ? stages[1].shader->code : nullptr);
     DkPrimitive shape = primitive(registers.primitive_type);
     bool indexed = draw->indexed, wide = draw->index_type;
-    put([=](DkCmdBuf to) {
-        const DkShader *codes[2] = {vertex, fragment};
-        dkCmdBufBindShaders(to, DkStageFlag_GraphicsMask, codes, fragment ? 2 : 1);
-        if (indexed) dkCmdBufBindIdxBuffer(to, wide ? DkIdxFormat_Uint32 : DkIdxFormat_Uint16, indices);
-    });
+    if (indexed) put([=](DkCmdBuf to) { dkCmdBufBindIdxBuffer(to, wide ? DkIdxFormat_Uint32 : DkIdxFormat_Uint16, indices); });
     if (draw->indirect) {
         u32 stride = draw->stride ? draw->stride : draw->indexed ? 20 : 16;
         put([=](DkCmdBuf to) {
@@ -137,10 +144,10 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     hazards_place(!groups);
     gpu_stamp(stage.shader->pack->hash, 6, 0, 0);
     u32 split = stage.shader->pack->split;
-    bool fast = stage.shader->has_fast && aligned && (groups || split == 1);
+    bool fast = stage.shader->fast && aligned && (groups || split == 1);
     dispatched_fast += fast;
-    unaligned += stage.shader->has_fast && !aligned;
-    const DkShader *code = fast ? &stage.shader->fast : &stage.shader->code;
+    unaligned += stage.shader->fast && !aligned;
+    const DkShader *code = fast ? stage.shader->fast : stage.shader->code;
     const u32 *size = stage.shader->info.workgroup_size;
     u32 counts[3] = {};
     for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
@@ -162,7 +169,7 @@ void render_present(const Screen *screen) {
     if (frame_number % every) return;
     say("frame %llu: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[SKIP_SHADER], skipped[SKIP_TARGET], skipped[SKIP_STAGES],
         skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE]);
-    say("waits: %llu of %llu calls had to wait, %llu in full; %llu states kept, %llu waits for the recorder, %llu constants copied by the GPU", hazards.placed, hazards.asked, waits_full, states_kept, stream_waits(), constants_copied);
+    say("waits: %llu of %llu calls had to wait, %llu in full; %llu states and %llu programs kept, %llu waits for the recorder, %llu constants copied by the GPU", hazards.placed, hazards.asked, waits_full, states_kept, programs_kept, stream_waits(), constants_copied);
     say("fast compute: %llu of %llu dispatches, %llu kept from it by an address", dispatched_fast, dispatched, unaligned);
     waits_print();
     render_print();
