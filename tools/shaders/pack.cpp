@@ -755,6 +755,34 @@ void gather(const std::filesystem::path &from, const Levels &levels, bool record
     }
 }
 
+const char *format_of(const uint32_t *image) {
+    static const std::map<std::pair<uint32_t, uint32_t>, const char *> names = {
+        {{1, 0}, "r8"}, {{2, 7}, "r16f"}, {{3, 0}, "rg8"}, {{4, 7}, "r32f"}, {{5, 7}, "rg16f"}, {{6, 7}, "r11f_g11f_b10f"}, {{7, 7}, "r11f_g11f_b10f"}, {{10, 0}, "rgba8"}, {{12, 7}, "rgba16f"}, {{14, 7}, "rgba32f"},
+    };
+    auto name = names.find({image[1] >> 20 & 63, image[1] >> 26 & 15});
+    return name == names.end() ? nullptr : name->second;
+}
+
+void name_formats(Made &made, const gcn_shader *shader, const gcn_shader_info &info, Input &input) {
+    static const std::string extension = "#extension GL_EXT_shader_image_load_formatted : require\n";
+    size_t at = made.glsl.find(extension);
+    if (at == std::string::npos) return;
+    std::vector<uint32_t> flat(std::max<uint32_t>(info.flatbuf_size_dw, 16));
+    gcn_shader_build_flatbuf(shader, input.head.user, replay, &input, flat.data(), flat.size());
+    std::string glsl = made.glsl;
+    glsl.erase(at, extension.size());
+    for (size_t slot = 0; slot < made.storage.size(); ++slot) {
+        uint32_t image[8];
+        std::string place = "layout(binding = " + std::to_string(slot), from = place + ") uniform image";
+        size_t line = glsl.find(from);
+        if (line == std::string::npos) continue;
+        const char *format = gcn_shader_fetch_image_sharp(shader, made.storage[slot] & 255, flat.data(), image) ? format_of(image) : nullptr;
+        if (!format) return;
+        glsl.insert(line + place.size(), std::string(", ") + format);
+    }
+    made.glsl = glsl;
+}
+
 void pack_one(const std::filesystem::path &path, const std::filesystem::path &folder, std::vector<gcn_shader *> &pool, Output &out, FILE *log) {
     Input input = input_of(path);
     std::string name = path.stem().string();
@@ -775,6 +803,7 @@ void pack_one(const std::filesystem::path &path, const std::filesystem::path &fo
     Fast fast = {{}, 1, 0, {}};
     try {
         made = translate(shader, info);
+        name_formats(made, shader, info, input);
         std::ofstream(folder / "glsl" / (name + ".glsl")) << made.glsl;
         if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS)
             why = "limits: " + std::to_string(made.textures.size()) + " textures, " + std::to_string(made.storage.size()) + " storage images, " + std::to_string(made.buffers.size()) + " buffers";
