@@ -18,7 +18,7 @@ Hazards hazards;
 namespace {
 
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
-constexpr u64 WINDOW = 8ull << 30, CACHE_PAGE = 4096, TRACK = 1ull << 20;
+constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, TRACK = 1ull << 20;
 
 struct Label {
     u64 at, value, event;
@@ -498,7 +498,7 @@ bool render_start(void) {
     stream_start(option("RENDER_THREADS", 2) > 1);
     SwitchSpace space = switch_game_space();
     space_base = space.base;
-    if (u32 problem = system_window_reserve(device, WINDOW, &space_gpu)) stop("no GPU addresses for the game's memory: %#x", problem);
+    if (u32 problem = system_window_reserve(device, WINDOW + REACH, &space_gpu)) stop("no GPU addresses for the game's memory: %#x", problem);
     flushed = (u32 *)calloc(WINDOW / CACHE_PAGE, 4);
     written = (u32 *)calloc(TRACK, 4);
     mapped = (u8 *)calloc(WINDOW / SWITCH_CHUNK, 1);

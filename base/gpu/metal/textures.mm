@@ -479,6 +479,13 @@ bool meta_clear(u64 at, u64 size, u32 value) {
         if (start >= at && start < at + size) meta = {value, true}, found = true;
     return found;
 }
+void meta_copy(u64 to, u64 from, u64 size) {
+    for (auto &[start, meta] : metas) {
+        if (start < to || start >= to + size) continue;
+        auto source = metas.find(from + (start - to));
+        meta = source == metas.end() ? Meta{} : source->second;
+    }
+}
 bool meta_take(u64 at) {
     auto meta = metas.find(at);
     if (meta == metas.end() || !meta->second.cleared) return false;

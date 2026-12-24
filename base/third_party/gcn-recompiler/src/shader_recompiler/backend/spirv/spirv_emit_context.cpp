@@ -243,6 +243,9 @@ void EmitContext::DefineBufferProperties() {
             if (buffer.buffer_type != BufferType::Guest || buffer.binding >= NUM_BUFFERS) {
                 continue;
             }
+            if (profile.deko3d && !desc.is_written) {
+                continue;
+            }
             const Id size_type{TypePointer(spv::StorageClass::PushConstant, U32[1])};
             const Id ptr{profile.deko3d ? OpAccessChain(size_type, push_data_block, ConstU32(PushData::BufSizeIndex),
                                                         ConstU32(buffer.binding / 4), ConstU32(buffer.binding % 4))

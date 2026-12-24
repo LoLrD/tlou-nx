@@ -543,7 +543,10 @@ bool buffer_copy(Stage &stage) {
         if (binding.type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
         gcn_decode_buffer(words, &ends[binding.is_written]);
     }
-    return ends[0].size_bytes && ends[0].size_bytes == ends[1].size_bytes && images_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes);
+    if (!ends[0].size_bytes || ends[0].size_bytes != ends[1].size_bytes) return false;
+    if (images_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes)) return true;
+    meta_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes);
+    return false;
 }
 
 void clears_only(const Pass &pass) {
@@ -653,7 +656,8 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     static Stage stage;
     static Bound bound;
     if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
-    if (gpu_shader_copies(stage.shader->info.pgm_hash) && buffer_copy(stage)) return;
+    bool copies = gpu_shader_copies(stage.shader->info.pgm_hash);
+    if (copies && buffer_copy(stage)) return;
     bound.written.clear();
     bound.sampled.clear();
     textures_prepare(stage, bound);
@@ -663,7 +667,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         gcn_buffer_desc about;
         if (binding.type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
         gcn_decode_buffer(words, &about);
-        if (binding.is_written && !stage.shader->info.has_bitwise_xor) meta_clear(about.base_address, about.size_bytes, 0);
+        if (binding.is_written && !copies && !stage.shader->info.has_bitwise_xor) meta_clear(about.base_address, about.size_bytes, 0);
         if (binding.is_read && about.size_bytes >= 65536 && about.size_bytes <= 64u << 20) images_flush(about.base_address, about.size_bytes);
     }
     DkGpuAddr indirect = 0;

@@ -303,6 +303,21 @@ void pass_save(void) {
     ++number;
 }
 
+void outputs_save(u64 hash, const Bound &bound) {
+    static const char *chosen = getenv("SHOT_FOLDER");
+    static u32 number;
+    if (!chosen) return;
+    std::string folder = std::string(chosen) + "/computed";
+    mkdir(folder.c_str(), 0755);
+    for (Image *image : bound.written) {
+        if (image->surface.volume || image->surface.width < 120) continue;
+        char name[128];
+        snprintf(name, sizeof name, "/%03u-%08llx-%ux%u-%llx.png", number, hash, image->surface.width, image->surface.height, image->address);
+        image_save(image->texture, false, (folder + name).c_str());
+    }
+    ++number;
+}
+
 void pass_begin(const Pass &pass) {
     if (watched_frame == frame_number && encoder) pass_save();
     MTLRenderPassDescriptor *about = [MTLRenderPassDescriptor new];
@@ -575,7 +590,10 @@ bool buffer_copy(Stage &stage) {
         if (binding.type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
         gcn_decode_buffer(words, &ends[binding.is_written]);
     }
-    return ends[0].size_bytes && ends[0].size_bytes == ends[1].size_bytes && images_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes);
+    if (!ends[0].size_bytes || ends[0].size_bytes != ends[1].size_bytes) return false;
+    if (images_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes)) return true;
+    meta_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes);
+    return false;
 }
 
 void clears_only(const Pass &pass) {
@@ -684,7 +702,8 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         Stage stage = {};
         if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
         shader_running = stage.shader->number;
-        if (gpu_shader_copies(stage.shader->info.pgm_hash) && buffer_copy(stage)) return;
+        bool copies = gpu_shader_copies(stage.shader->info.pgm_hash);
+        if (copies && buffer_copy(stage)) return;
         Bound bound = {};
         textures_prepare(stage, bound);
         for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
@@ -693,7 +712,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
             gcn_buffer_desc about;
             if (binding.type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
             gcn_decode_buffer(words, &about);
-            if (binding.is_written && !stage.shader->info.has_bitwise_xor) meta_clear(about.base_address, about.size_bytes, 0);
+            if (binding.is_written && !copies && !stage.shader->info.has_bitwise_xor) meta_clear(about.base_address, about.size_bytes, 0);
             if (binding.is_read && about.size_bytes >= 65536 && about.size_bytes <= 64u << 20) images_flush(about.base_address, about.size_bytes);
         }
         stage_trace(stage, "dispatch", groups ? groups[0] * groups[1] * groups[2] : 0);
@@ -723,6 +742,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         ++dispatched;
         shader_running = 0;
         for (Image *image : bound.written) image_touch(image);
+        if (watched_frame == frame_number) outputs_save(stage.shader->info.pgm_hash, bound);
     }
 }
 
