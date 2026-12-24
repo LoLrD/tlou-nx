@@ -40,6 +40,7 @@ uint64_t host_memory_used(void);
 int64_t host_read_at(int file, void *out, uint64_t size, int64_t at);
 int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at);
 bool host_pad(HostPad *out);
+int32_t host_language(void);
 bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool real);
 const char *host_data_folder(void);
 const char *host_user_folder(void);

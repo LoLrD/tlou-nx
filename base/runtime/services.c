@@ -1,15 +1,48 @@
 #include "runtime.h"
 
+#include <stdio.h>
 #include <string.h>
 
-enum { USER = 1 };
+enum { USER = 1, SKU_FULL = 3, SFO_MARK = 0x46535000, SFO_SIZE = 16 << 10 };
+
+typedef struct {
+    u32 mark, version, keys, values, count;
+} SfoHead;
+
+typedef struct {
+    u16 key, format;
+    u32 size, room, value;
+} SfoEntry;
+
+static i32 disc_number(u32 which) {
+    static u8 file[SFO_SIZE];
+    char path[1024], wanted[32];
+    snprintf(path, sizeof path, "%s/sce_sys/param.sfo", host_data_folder());
+    snprintf(wanted, sizeof wanted, "USER_DEFINED_PARAM_%u", which);
+    FILE *from = fopen(path, "rb");
+    size_t size = from ? fread(file, 1, sizeof file - 1, from) : 0;
+    if (from) fclose(from);
+    const SfoHead *head = (const SfoHead *)file;
+    const SfoEntry *entries = (const SfoEntry *)(head + 1);
+    if (size < sizeof *head || head->mark != SFO_MARK) return say("%s was not read", path), 0;
+    for (u32 k = 0; k < head->count; ++k)
+        if (!strcmp((const char *)file + head->keys + entries[k].key, wanted)) return *(const i32 *)(file + head->values + entries[k].value);
+    return 0;
+}
+
+static i32 language(void) {
+    bool console = !strcmp(option_text(SET_GAME_LANGUAGE), "auto");
+    i32 number = console ? host_language() : (i32)option(SET_GAME_LANGUAGE);
+    say("system language %d from the %s", number, console ? "console" : "settings");
+    return number;
+}
 
 i32 IMPORT(sceUserServiceInitialize)(const void *parameters) { return 0; }
 i32 IMPORT(sceUserServiceGetInitialUser)(i32 *out) { return *out = USER, 0; }
 
 i32 IMPORT(sceSystemServiceParamGetInt)(i32 id, i32 *out) {
     switch (id) {
-    case 1: *out = (i32)option(SET_GAME_LANGUAGE); break;
+    case 1: *out = language(); break;
     case 2: case 3: case 1000: *out = 1; break;
     case 4: *out = 300; break;
     default: *out = 0;
@@ -28,7 +61,11 @@ i32 IMPORT(sceKernelDlsym)(i32 handle, const char *name, u64 *out) { return *out
 i32 IMPORT(sceKernelGetModuleList)(i32 *list, u64 size, u64 *count) { return *count = 0, 0; }
 
 i32 IMPORT(sceAppContentInitialize)(const void *in, u8 *out) { return memset(out, 0, 40), 0; }
-i32 IMPORT(sceAppContentAppParamGetInt)(u32 id, i32 *out) { return *out = id == 0 ? 3 : 0, 0; }
+i32 IMPORT(sceAppContentAppParamGetInt)(u32 id, i32 *out) {
+    *out = id ? disc_number(id) : SKU_FULL;
+    say("number %u of the disc: %d", id, *out);
+    return 0;
+}
 i32 IMPORT(sceAppContentGetAddcontInfoList)(u32 label, void *list, u32 size, u32 *found) { return *found = 0, 0; }
 
 i32 IMPORT(sceDiscMapIsRequestOnHDD)(const char *path, i64 at, i64 size, i32 *out) { return *out = 1, 0; }

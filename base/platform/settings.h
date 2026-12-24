@@ -9,7 +9,7 @@ extern "C" {
 #define SETTINGS(X) \
     X(GAME_DATA, "", "folder with the game's files, its usual place when empty") \
     X(GAME_USER, "", "folder for saves and caches, its usual place when empty") \
-    X(GAME_LANGUAGE, "1", "PS4 number of the system language: 1 English, 8 Russian") \
+    X(GAME_LANGUAGE, "auto", "PS4 number of the system language: 1 English, 8 Russian; auto takes the one of the console") \
     X(FRAME_LIMIT, "60", "frames a second, for games whose patches can change it") \
     X(DIRECT_MB, "4608", "direct memory the game sees") \
     X(FLEXIBLE_MB, "448", "flexible memory the game sees") \

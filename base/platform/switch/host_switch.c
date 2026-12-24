@@ -204,6 +204,26 @@ bool host_pad(HostPad *out) {
     return true;
 }
 
+int32_t host_language(void) {
+    static const int32_t numbers[] = {
+        [SetLanguage_JA] = 0, [SetLanguage_ENUS] = 1, [SetLanguage_FR] = 2, [SetLanguage_DE] = 4, [SetLanguage_IT] = 5, [SetLanguage_ES] = 3, [SetLanguage_ZHCN] = 11, [SetLanguage_KO] = 9, [SetLanguage_NL] = 6,
+        [SetLanguage_PT] = 7, [SetLanguage_RU] = 8, [SetLanguage_ZHTW] = 10, [SetLanguage_ENGB] = 18, [SetLanguage_FRCA] = 22, [SetLanguage_ES419] = 20, [SetLanguage_ZHHANS] = 11, [SetLanguage_ZHHANT] = 10,
+        [SetLanguage_PTBR] = 17,
+    };
+    u64 code = 0;
+    SetLanguage language = SetLanguage_ENUS;
+    Result result = setInitialize();
+    if (R_SUCCEEDED(result)) {
+        result = setGetSystemLanguage(&code);
+        if (R_SUCCEEDED(result)) result = setMakeLanguage(code, &language);
+        setExit();
+    }
+    if (R_SUCCEEDED(result) && (uint32_t)language < sizeof numbers / sizeof *numbers) return numbers[language];
+    char text[80];
+    host_log(text, (size_t)snprintf(text, sizeof text, "the console did not tell its language: %#x\n", result));
+    return 1;
+}
+
 const char *switch_shader_file(void) { return "romfs:/shaders.bin"; }
 const char *host_data_folder(void) { return option_text(SET_GAME_DATA) ?: FOLDER "/game"; }
 const char *host_user_folder(void) { return option_text(SET_GAME_USER) ?: FOLDER "/user"; }

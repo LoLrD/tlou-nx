@@ -150,6 +150,7 @@ bool host_pad(HostPad *out) {
     (void)out;
     return false;
 }
+int32_t host_language(void) { return 1; }
 bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool real) {
     static FILE *file;
     const char *path = option_text(SET_SOUND_FILE);
