@@ -27,11 +27,8 @@ typedef struct Started {
 extern char _start[];
 
 static Started *running;
-static uint32_t threads_lock, log_lock, read_lock, pad_lock, core_count = OWN_CORES;
+static uint32_t threads_lock, read_lock, pad_lock, core_count = OWN_CORES;
 static s32 slot = -1;
-static FsFile journal;
-static s64 journal_at;
-static bool journal_open;
 static PadState pad;
 static void (*crash_report)(uint64_t, uint64_t, const uint64_t *);
 
@@ -44,19 +41,12 @@ static void give(uint32_t *lock) {
     if (__atomic_exchange_n(lock, 0, __ATOMIC_RELEASE) == 2) svcSignalToAddress(lock, SignalType_Signal, 0, 1);
 }
 
-static void journal_begin(void) {
-    FsFileSystem *card = fsdevGetDeviceFileSystem("sdmc");
-    fsFsRenameFile(card, "/switch/" GAME_NAME "/log.txt", "/switch/" GAME_NAME "/log-before.txt");
-    fsFsCreateFile(card, "/switch/" GAME_NAME "/log.txt", 0, 0);
-    journal_open = R_SUCCEEDED(fsFsOpenFile(card, "/switch/" GAME_NAME "/log.txt", FsOpenMode_Write | FsOpenMode_Append, &journal));
-}
-
 void host_start(void) {
     slot = threadTlsAlloc(NULL);
     mkdir(FOLDER, 0777);
     mkdir(FOLDER "/user", 0777);
     remove(FOLDER "/log-before.txt");
-    journal_begin();
+    switch_journal_start();
     settings_start();
     static const char old_file[] = "settings.txt is not read any more, the settings are in " GAME_NAME ".toml\n";
     if (!access(FOLDER "/settings.txt", F_OK)) host_log(old_file, sizeof old_file - 1);
@@ -75,6 +65,7 @@ void host_start(void) {
     host_log(text, strlen(text));
     Result files = romfsInit();
     if (R_FAILED(files)) host_log(text, (size_t)snprintf(text, sizeof text, "the files inside the NRO did not open: %#x\n", files));
+    if (!option(SET_JOURNAL_DIRECT)) switch_journal_background();
     if (option(SET_PROFILE_SECONDS)) switch_profile_start((uint32_t)option(SET_PROFILE_SECONDS));
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad);
@@ -241,19 +232,12 @@ int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at) {
     return done;
 }
 
-void host_log(const char *text, size_t size) {
-    if (!journal_open) return;
-    take(&log_lock);
-    if (R_SUCCEEDED(fsFileWrite(&journal, journal_at, text, size, FsWriteOption_Flush))) journal_at += (s64)size;
-    give(&log_lock);
-}
-
 _Noreturn void host_abort(void) {
     char text[512];
     switch_memory_describe(text, sizeof text - 1);
     strcat(text, "\n");
     host_log(text, strlen(text));
-    fsFileClose(&journal);
+    switch_journal_finish();
     svcExitProcess();
     __builtin_unreachable();
 }
@@ -275,6 +259,7 @@ alignas(16) u8 __nx_exception_stack[0x8000];
 u64 __nx_exception_stack_size = sizeof __nx_exception_stack;
 
 void __libnx_exception_handler(ThreadExceptionDump *dump) {
+    switch_journal_finish();
     uint64_t registers[33];
     for (int k = 0; k < 29; ++k) registers[k] = dump->cpu_gprs[k].x;
     registers[29] = dump->fp.x;

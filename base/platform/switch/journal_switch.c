@@ -1,0 +1,79 @@
+#include "host.h"
+#include "memory_switch.h"
+
+#include <string.h>
+#include <switch.h>
+
+enum { ROOM = 256 << 10 };
+
+static char ring[ROOM];
+static uint64_t put, written;
+static uint32_t bell;
+static RMutex ring_lock, card_lock;
+static FsFile journal;
+static s64 journal_end;
+static bool journal_open, direct = true;
+
+static uint64_t least(uint64_t a, uint64_t b) { return a < b ? a : b; }
+
+static void drain(void) {
+    rmutexLock(&card_lock);
+    for (uint64_t end; written != (end = __atomic_load_n(&put, __ATOMIC_ACQUIRE));) {
+        uint64_t start = written % ROOM, size = least(end - written, ROOM - start);
+        if (R_SUCCEEDED(fsFileWrite(&journal, journal_end, ring + start, size, FsWriteOption_Flush))) journal_end += (s64)size;
+        __atomic_store_n(&written, written + size, __ATOMIC_RELEASE);
+    }
+    rmutexUnlock(&card_lock);
+}
+
+static void writer(void *unused) {
+    for (;;) {
+        uint32_t seen = __atomic_load_n(&bell, __ATOMIC_ACQUIRE);
+        drain();
+        host_wait(&bell, seen, HOST_FOREVER);
+    }
+}
+
+void switch_journal_start(void) {
+    FsFileSystem *card = fsdevGetDeviceFileSystem("sdmc");
+    fsFsRenameFile(card, "/switch/" GAME_NAME "/log.txt", "/switch/" GAME_NAME "/log-before.txt");
+    fsFsCreateFile(card, "/switch/" GAME_NAME "/log.txt", 0, 0);
+    journal_open = R_SUCCEEDED(fsFsOpenFile(card, "/switch/" GAME_NAME "/log.txt", FsOpenMode_Write | FsOpenMode_Append, &journal));
+}
+
+void switch_journal_background(void) {
+    if (journal_open && host_thread_start(writer, NULL, 0, "journal", HOST_PRIORITY_NORMAL, HOST_ANY_CORE)) __atomic_store_n(&direct, false, __ATOMIC_RELEASE);
+}
+
+void switch_journal_finish(void) {
+    __atomic_store_n(&direct, true, __ATOMIC_RELEASE);
+    if (journal_open) drain();
+}
+
+void host_log(const char *text, size_t size) {
+    if (!journal_open) return;
+    rmutexLock(&ring_lock);
+    while (size) {
+        uint64_t start = put % ROOM, part = least(least(size, ROOM - start), ROOM - (put - __atomic_load_n(&written, __ATOMIC_ACQUIRE)));
+        if (!part) {
+            drain();
+            continue;
+        }
+        memcpy(ring + start, text, part);
+        __atomic_store_n(&put, put + part, __ATOMIC_RELEASE);
+        text += part;
+        size -= part;
+    }
+    rmutexUnlock(&ring_lock);
+    if (__atomic_load_n(&direct, __ATOMIC_ACQUIRE)) return drain();
+    __atomic_add_fetch(&bell, 1, __ATOMIC_RELEASE);
+    host_wake(&bell, false);
+}
+
+void userAppExit(void) { switch_journal_finish(); }
+
+Result __real_svcBreak(u32 reason, uintptr_t address, uintptr_t size);
+Result __wrap_svcBreak(u32 reason, uintptr_t address, uintptr_t size) {
+    switch_journal_finish();
+    return __real_svcBreak(reason, address, size);
+}

@@ -45,6 +45,7 @@ extern "C" {
     X(DEBUG, GPU_WATCH, NUMBER, "240", "Switch: frames between timings of every shader, 0 never") \
     X(DEBUG, GPU_STEPS, SWITCH, "0", "Switch: every GPU call waits for the one before, so that the journal names the one that stops the GPU; turns itself on after a stop") \
     X(DEBUG, GPU_LISTS, SWITCH, "0", "Switch: copy every command sent to the GPU and compare the copy with the memory when the GPU is done or stops; turns itself on after a stop") \
+    X(DEBUG, JOURNAL_DIRECT, SWITCH, "0", "Switch: write every line of the journal to the card before going on") \
     X(DEBUG, PROFILE_SECONDS, NUMBER, "0", "Switch: length of one part of the function profile, 0 is off") \
     X(DEBUG, INPUT, TEXT, "", "Script of buttons, see games/*/scenarios") \
     X(DEBUG, ARGUMENTS, TEXT, "", "Command line of the game, words with spaces between them") \
