@@ -54,7 +54,7 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 | `game_patch`, `game_report` | changes to the loaded image; what to print when the port stops |
 | `game_memory_print` | how full the game's own memory pools are, printed after the `memory:` line |
 | `game_settings`, `game_items` | usual values of settings for this game; its own entries in the menu |
-| `game_icons` | the picture where the game keeps the signs of the buttons |
+| `game_icons`, `game_icon_count` | the pictures where the game keeps the signs of the buttons: a print of the first level, cells, kind |
 | `shader_edits` | single words of the game's shaders to change by hash, for the Mac and for `tools/shaders/pack.sh` |
 | `gpu_shader_copies`, `gpu_shader_fills` | shaders that only copy a buffer or fill it with one value |
 | `gpu_shader_skin` | shaders that bend meshes, which can wait until somebody draws the mesh (`LATE_SKINNING`) |

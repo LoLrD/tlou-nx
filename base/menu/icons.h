@@ -1,12 +1,10 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef enum { ICON_CROSS, ICON_CIRCLE, ICON_SQUARE, ICON_TRIANGLE, ICON_L1, ICON_R1, ICON_L2, ICON_R2, ICON_OPTIONS, ICON_TOUCHPAD } Icon;
+typedef enum { PAINT_PLAIN, PAINT_COLOUR, PAINT_COVER } Paint;
 
 typedef struct {
     Icon icon;
@@ -14,13 +12,13 @@ typedef struct {
 } IconCell;
 
 typedef struct {
-    uint32_t width, height, cell_count;
     uint64_t print;
     const IconCell *cells;
-} IconAtlas;
+    uint16_t cell_count, width, height;
+    Paint paint;
+    float scale;
+    bool upside_down;
+} IconPicture;
 
-extern const IconAtlas game_icons;
-
-#ifdef __cplusplus
-}
-#endif
+extern const IconPicture game_icons[];
+extern const uint32_t game_icon_count;
