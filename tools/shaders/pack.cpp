@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -7,12 +8,14 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <queue>
 #include <regex>
 #include <sstream>
 #include <string>
 #include <sys/wait.h>
 #include <tuple>
 #include <unistd.h>
+#include <unordered_map>
 #include <vector>
 
 #include "gpu/shader/catalog.h"
@@ -20,6 +23,7 @@
 #include "gpu/shader/pack.h"
 #include "gpu/shader/profile.h"
 #include "gpu/shader/record.h"
+#include "lz4hc.h"
 #include "spirv_glsl.hpp"
 #include "uam_api.h"
 
@@ -701,16 +705,53 @@ Fast pixels_code(const std::filesystem::path &folder, uint32_t stage, Made made,
     return {best.dksh, 1, best.wide, table};
 }
 
-using Groups = std::map<std::pair<uint64_t, uint32_t>, std::vector<std::filesystem::path>>;
+struct Group {
+    std::vector<std::filesystem::path> files;
+    uint32_t levels;
+    bool recorded;
+};
 
-void gather(const std::filesystem::path &from, Groups &groups) {
+using Groups = std::map<std::pair<uint64_t, uint32_t>, Group>;
+
+struct Levels {
+    std::vector<std::string> names;
+    std::unordered_map<uint64_t, uint32_t> masks;
+
+    void read(const std::filesystem::path &path) {
+        std::ifstream file(path);
+        std::string line, word;
+        std::getline(file, line);
+        for (std::istringstream words(line); words >> word;) names.push_back(word);
+        for (uint64_t shader; file >> std::hex >> shader >> masks[shader];) {}
+    }
+
+    uint32_t mask_of(const Input &input) const {
+        uint32_t size;
+        uint64_t shader;
+        if (!gcn_find_binary_info(replay, (void *)&input, input.head.code, &size, &shader)) return 0;
+        auto mask = masks.find(shader);
+        return mask == masks.end() ? 0 : mask->second;
+    }
+
+    uint32_t mask_of(const std::string &wanted) const {
+        uint32_t mask = 0;
+        std::istringstream words(wanted);
+        for (std::string word; words >> word;) mask |= 1u << (std::find(names.begin(), names.end(), word) - names.begin());
+        return mask;
+    }
+};
+
+void gather(const std::filesystem::path &from, const Levels &levels, bool recorded, Groups &groups) {
     std::vector<std::filesystem::path> files;
     for (const auto &entry : std::filesystem::directory_iterator(from))
         if (entry.path().extension() == ".rec") files.push_back(entry.path());
     std::sort(files.begin(), files.end());
     for (const auto &path : files) {
         Input input = input_of(path);
-        groups[{input.name.whole, input.head.stage}].push_back(path);
+        Group &group = groups[{input.name.whole, input.head.stage}];
+        group.files.push_back(path);
+        group.levels |= levels.mask_of(input);
+        group.recorded |= recorded;
     }
 }
 
@@ -761,10 +802,10 @@ int work(const Groups &groups, const std::filesystem::path &folder, uint32_t par
     Output out;
     uam::init();
     uint32_t number = 0;
-    for (const auto &[program, files] : groups) {
+    for (const auto &[program, group] : groups) {
         if (number++ % parts != part) continue;
         std::vector<gcn_shader *> pool;
-        for (const auto &path : files) pack_one(path, folder, pool, out, log);
+        for (const auto &path : group.files) pack_one(path, folder, pool, out, log);
         for (gcn_shader *shader : pool) gcn_shader_destroy(shader);
     }
     fclose(log);
@@ -776,10 +817,92 @@ int work(const Groups &groups, const std::filesystem::path &folder, uint32_t par
     return 0;
 }
 
-void join(const std::filesystem::path &folder, uint32_t parts) {
+struct Piece {
+    PackProgram about;
+    bool recorded;
     std::vector<PackEntry> entries;
-    std::vector<Bytes> bodies;
-    size_t good = 0, total = 0;
+    Bytes plain, packed;
+};
+
+uint64_t put(Bytes &to, const Bytes &from, uint64_t at, uint32_t size, std::map<uint64_t, uint64_t> &known) {
+    if (!size) return 0;
+    auto [place, fresh] = known.try_emplace(at, (to.size() + 15) / 16 * 16);
+    if (fresh) to.resize(place->second), to.insert(to.end(), from.begin() + (std::ptrdiff_t)at, from.begin() + (std::ptrdiff_t)(at + size));
+    return place->second;
+}
+
+void fill(Piece &piece, const std::vector<Bytes> &bodies, const std::vector<uint32_t> &parts) {
+    std::map<uint64_t, uint64_t> known;
+    piece.plain.resize(piece.entries.size() * sizeof(PackEntry));
+    for (size_t k = 0; k < piece.entries.size(); ++k) {
+        PackEntry &entry = piece.entries[k];
+        const Bytes &body = bodies[parts[k]];
+        entry.blob_at = put(piece.plain, body, entry.blob_at, entry.blob_size, known);
+        entry.code_at = put(piece.plain, body, entry.code_at, entry.code_size, known);
+        entry.fast_at = put(piece.plain, body, entry.fast_at, entry.fast_size, known);
+    }
+    memcpy(piece.plain.data(), piece.entries.data(), piece.entries.size() * sizeof(PackEntry));
+}
+
+struct Phrases {
+    static constexpr size_t SAMPLE = 8 << 20, PHRASE = 256, STEP = 128, GRAM = 8;
+    std::unordered_map<uint64_t, uint32_t> seen;
+    std::vector<const uint8_t *> all;
+
+    static uint64_t gram(const uint8_t *at) {
+        uint64_t value;
+        memcpy(&value, at, GRAM);
+        return value;
+    }
+
+    uint64_t worth(const uint8_t *phrase) const {
+        uint64_t sum = 0;
+        for (size_t at = 0; at + GRAM <= PHRASE; at += 4) sum += seen.at(gram(phrase + at)) - 1;
+        return sum;
+    }
+
+    explicit Phrases(const std::vector<Piece> &pieces) {
+        size_t total = 0;
+        for (const Piece &piece : pieces) total += piece.plain.size();
+        size_t skip = total / SAMPLE + 1;
+        for (size_t k = 0; k < pieces.size(); k += skip) {
+            const Bytes &plain = pieces[k].plain;
+            for (size_t at = 0; at + GRAM <= plain.size(); at += 4) ++seen[gram(&plain[at])];
+            for (size_t at = 0; at + PHRASE <= plain.size(); at += STEP) all.push_back(&plain[at]);
+        }
+    }
+
+    Bytes best(size_t room) {
+        std::priority_queue<std::pair<uint64_t, const uint8_t *>> queue;
+        for (const uint8_t *phrase : all) queue.push({worth(phrase), phrase});
+        std::vector<const uint8_t *> chosen;
+        while (!queue.empty() && (chosen.size() + 1) * PHRASE <= room) {
+            const uint8_t *phrase = queue.top().second;
+            queue.pop();
+            uint64_t now = worth(phrase);
+            if (!queue.empty() && now < queue.top().first) {
+                queue.push({now, phrase});
+                continue;
+            }
+            chosen.push_back(phrase);
+            for (size_t at = 0; at + GRAM <= PHRASE; at += 4) seen[gram(phrase + at)] = 1;
+        }
+        Bytes result;
+        for (auto phrase = chosen.rbegin(); phrase != chosen.rend(); ++phrase) result.insert(result.end(), *phrase, *phrase + PHRASE);
+        return result;
+    }
+};
+
+void squeeze(Piece &piece, const Bytes &dictionary, LZ4_streamHC_t *stream) {
+    piece.packed.resize((size_t)LZ4_compressBound((int)piece.plain.size()));
+    LZ4_resetStreamHC_fast(stream, LZ4HC_CLEVEL_MAX);
+    LZ4_loadDictHC(stream, (const char *)dictionary.data(), (int)dictionary.size());
+    int size = LZ4_compress_HC_continue(stream, (const char *)piece.plain.data(), (char *)piece.packed.data(), (int)piece.plain.size(), (int)piece.packed.size());
+    piece.packed.resize((size_t)size);
+}
+
+std::vector<Piece> pieces_of(const std::filesystem::path &folder, uint32_t parts, const Groups &groups, std::vector<Bytes> &bodies) {
+    std::vector<std::pair<PackEntry, uint32_t>> entries;
     for (uint32_t part = 0; part < parts; ++part) {
         Bytes data = read(folder / ("part" + std::to_string(part) + ".bin"));
         uint64_t count;
@@ -787,36 +910,76 @@ void join(const std::filesystem::path &folder, uint32_t parts) {
         for (uint64_t k = 0; k < count; ++k) {
             PackEntry entry;
             memcpy(&entry, &data[8 + k * sizeof entry], sizeof entry);
-            entry.blob_at += total;
-            entry.code_at += total;
-            entry.fast_at += total;
-            good += entry.code_size > 0;
-            entries.push_back(entry);
+            entries.push_back({entry, part});
         }
         bodies.emplace_back(data.begin() + (std::ptrdiff_t)(8 + count * sizeof(PackEntry)), data.end());
-        bodies.back().resize((bodies.back().size() + 255) / 256 * 256);
-        total += bodies.back().size();
     }
-    PackHead head = {PACK_MARK, sizeof(PackEntry), entries.size(), (sizeof(PackHead) + entries.size() * sizeof(PackEntry) + 255) / 256 * 256};
-    for (PackEntry &entry : entries) entry.blob_at += head.data_at, entry.code_at += head.data_at, entry.fast_at += head.data_at;
-    std::stable_sort(entries.begin(), entries.end(), [](const PackEntry &a, const PackEntry &b) { return std::tie(a.whole, a.stage, a.variant) < std::tie(b.whole, b.stage, b.variant); });
-    std::ofstream file(folder / "shaders.bin", std::ios::binary);
+    std::stable_sort(entries.begin(), entries.end(), [](const auto &a, const auto &b) { return std::tie(a.first.whole, a.first.stage, a.first.variant) < std::tie(b.first.whole, b.first.stage, b.first.variant); });
+    std::vector<Piece> pieces;
+    for (size_t k = 0; k < entries.size();) {
+        const PackEntry first = entries[k].first;
+        Piece &piece = pieces.emplace_back();
+        std::vector<uint32_t> from;
+        for (; k < entries.size() && entries[k].first.whole == first.whole && entries[k].first.stage == first.stage; ++k) piece.entries.push_back(entries[k].first), from.push_back(entries[k].second);
+        fill(piece, bodies, from);
+        const Group &group = groups.at({first.whole, first.stage});
+        piece.recorded = group.recorded;
+        piece.about = {first.hash, first.whole, 0, first.stage, (uint32_t)piece.entries.size(), 0, (uint32_t)piece.plain.size(), group.levels, 0};
+    }
+    std::sort(pieces.begin(), pieces.end(), [](const Piece &a, const Piece &b) {
+        auto order = [](const Piece &piece) { return std::tuple(std::popcount(piece.about.levels), piece.about.levels, piece.about.whole, piece.about.stage); };
+        return order(a) < order(b);
+    });
+    return pieces;
+}
+
+void write(const std::filesystem::path &path, std::vector<Piece> &pieces, const Levels &levels) {
+    PackHead head = {PACK_MARK, sizeof(PackEntry), (uint32_t)pieces.size(), 0, 0, {}, {}};
+    Bytes dictionary = Phrases(pieces).best(PACK_DICTIONARY);
+    head.dictionary = (uint32_t)dictionary.size();
+    snprintf(head.maker, sizeof head.maker, "%s-%08zx", gcn_shader_cache_id(), std::hash<std::string>{}(std::string(uam_version) + wide_version + bare_version) & 0xFFFFFFFF);
+    for (size_t k = 0; k < levels.names.size(); ++k) snprintf(head.levels[k], sizeof head.levels[k], "%s", levels.names[k].c_str());
+    uint64_t at = sizeof head + pieces.size() * sizeof(PackProgram) + dictionary.size();
+    size_t good = 0;
+    LZ4_streamHC_t *stream = LZ4_createStreamHC();
+    for (Piece &piece : pieces) {
+        squeeze(piece, dictionary, stream);
+        piece.about.at = at;
+        piece.about.packed = (uint32_t)piece.packed.size();
+        at += piece.packed.size();
+        head.variants += piece.entries.size();
+        for (const PackEntry &entry : piece.entries) good += entry.code_size > 0;
+    }
+    LZ4_freeStreamHC(stream);
+    std::ofstream file(path, std::ios::binary);
     file.write((const char *)&head, sizeof head);
-    file.write((const char *)entries.data(), (std::streamsize)(entries.size() * sizeof(PackEntry)));
-    file.write(std::string(head.data_at - (size_t)file.tellp(), '\0').data(), (std::streamsize)(head.data_at - (size_t)file.tellp()));
-    for (const Bytes &body : bodies) file.write((const char *)body.data(), (std::streamsize)body.size());
-    printf("%zu of %zu shaders compiled, %zu KB\n", good, entries.size(), (size_t)file.tellp() >> 10);
+    for (const Piece &piece : pieces) file.write((const char *)&piece.about, sizeof piece.about);
+    file.write((const char *)dictionary.data(), (std::streamsize)dictionary.size());
+    for (const Piece &piece : pieces) file.write((const char *)piece.packed.data(), (std::streamsize)piece.packed.size());
+    printf("%s: %zu of %llu shaders compiled, %zu programs, %llu KB\n", path.filename().c_str(), good, (unsigned long long)head.variants, pieces.size(), (unsigned long long)(at >> 10));
+}
+
+void join(const std::filesystem::path &folder, uint32_t parts, const Groups &groups, const Levels &levels, uint32_t near) {
+    std::vector<Bytes> bodies;
+    std::vector<Piece> pieces = pieces_of(folder, parts, groups, bodies);
+    write(folder / "all.bin", pieces, levels);
+    std::erase_if(pieces, [&](const Piece &piece) { return !piece.recorded && !(piece.about.levels & near); });
+    write(folder / "shaders.bin", pieces, levels);
 }
 
 }
 
-int main(int count, char **arguments) {
+int main(int, char **arguments) {
     std::filesystem::path folder = arguments[1];
     uint32_t parts = (uint32_t)atoi(arguments[2]);
     std::filesystem::create_directories(folder / "glsl");
     std::filesystem::create_directories(folder / "cache");
+    std::filesystem::path recorded = arguments[3], foreseen = arguments[4];
+    Levels levels;
     Groups groups;
-    for (int k = 3; k < count; ++k) gather(arguments[k], groups);
+    levels.read(foreseen / "levels.txt");
+    gather(recorded, levels, true, groups);
+    gather(foreseen, levels, false, groups);
     for (uint32_t part = 0; part < parts; ++part)
         if (!fork()) _exit(work(groups, folder, part, parts));
     bool failed = false;
@@ -826,6 +989,6 @@ int main(int count, char **arguments) {
         failed |= status != 0;
     }
     if (failed) return fprintf(stderr, "a worker stopped, see the logs\n"), 1;
-    join(folder, parts);
+    join(folder, parts, groups, levels, levels.mask_of(arguments[5]));
     return 0;
 }

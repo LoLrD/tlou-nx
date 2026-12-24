@@ -2,12 +2,11 @@
 
 #include <stdio.h>
 #include <string.h>
-#include <string>
 #include <unordered_map>
 
 #include "../shader/catalog.h"
 #include "../shader/profile.h"
-#include "memory_switch.h"
+#include "library.h"
 
 namespace {
 
@@ -34,8 +33,6 @@ struct DkshHead {
 };
 
 gcn_profile profile;
-std::vector<u8> pack;
-std::unordered_map<u64, std::vector<const PackEntry *>> catalog, starts;
 std::unordered_map<u64, Program> programs;
 CatalogPlaces looks;
 Kept kept[KEPT];
@@ -43,9 +40,7 @@ std::unordered_map<u64, DkShader> placed;
 std::vector<Placed> places;
 DkMemBlock code_block;
 u32 code_used = CODE_BLOCK, code_blocks, code_total;
-u64 built_count, missing, broken, chosen_fast, chosen_slow, similar_programs, similar_draws;
-
-u64 key_of(u64 hash, u32 stage) { return hash * 0x9E3779B97F4A7C15ull ^ stage; }
+u64 built_count, missing, broken, chosen_fast, chosen_slow, similar_programs, similar_draws, made_programs, made_time, made_frame, frame_time, longest_time;
 
 void code_room(u32 size) {
     if (code_used + size + CODE_END <= CODE_BLOCK) return;
@@ -60,12 +55,11 @@ void code_room(u32 size) {
     ++code_blocks;
 }
 
-const DkShader *code_place(u64 code_at, u32 size) {
+const DkShader *code_place(const u8 *data, u64 name, u32 size) {
     if (!size) return nullptr;
-    auto [at, fresh] = placed.try_emplace(code_at);
+    auto [at, fresh] = placed.try_emplace(name);
     DkShader *shader = &at->second;
     if (fresh) {
-        const u8 *data = pack.data() + code_at;
         DkshHead head;
         memcpy(&head, data, sizeof head);
         code_room(head.code_size);
@@ -75,7 +69,7 @@ const DkShader *code_place(u64 code_at, u32 size) {
         about.control = data;
         about.programId = 0;
         dkShaderInitialize(shader, &about);
-        places.push_back({code_at, dkMemBlockGetGpuAddr(code_block) + code_used, head.code_size});
+        places.push_back({name, dkMemBlockGetGpuAddr(code_block) + code_used, head.code_size});
         u32 room = (head.code_size + DK_SHADER_CODE_ALIGNMENT - 1) & ~(DK_SHADER_CODE_ALIGNMENT - 1);
         code_used += room;
         code_total += room;
@@ -84,10 +78,10 @@ const DkShader *code_place(u64 code_at, u32 size) {
     return dkShaderIsValid(shader) ? shader : nullptr;
 }
 
-Built *build(const PackEntry *entry, u64 code) {
+Built *build(const PackEntry *entry, const PackProgram *from, const u8 *data, u64 code) {
     Built *shader = new Built();
     char problem[256] = "";
-    if (gcn_shader_deserialize(pack.data() + entry->blob_at, entry->blob_size, code, &shader->shader, problem, sizeof problem) != GCN_OK) stop("shader %016llx is not readable: %s", entry->hash, problem);
+    if (gcn_shader_deserialize(data + entry->blob_at, entry->blob_size, code, &shader->shader, problem, sizeof problem) != GCN_OK) stop("shader %016llx is not readable: %s", entry->hash, problem);
     gcn_shader_get_info(shader->shader, &shader->info);
     shader->buffers.resize(shader->info.num_buffers);
     shader->images.resize(shader->info.num_images);
@@ -95,22 +89,35 @@ Built *build(const PackEntry *entry, u64 code) {
     for (u32 k = 0; k < shader->info.num_buffers; ++k) gcn_shader_get_buffer(shader->shader, k, &shader->buffers[k]);
     for (u32 k = 0; k < shader->info.num_images; ++k) gcn_shader_get_image(shader->shader, k, &shader->images[k]);
     for (u32 k = 0; k < shader->info.num_samplers; ++k) gcn_shader_get_sampler(shader->shader, k, &shader->samplers[k]);
-    shader->pack = entry;
-    shader->code = code_place(entry->code_at, entry->code_size);
-    shader->fast = option(entry->stage == GCN_HW_CS ? SET_FAST_COMPUTE : SET_FAST_PIXELS) ? code_place(entry->fast_at, entry->fast_size) : nullptr;
+    shader->pack = new PackEntry(*entry);
+    shader->code = code_place(data + entry->code_at, PACK_PLACE(from->at, entry->code_at), entry->code_size);
+    shader->fast = option(entry->stage == GCN_HW_CS ? SET_FAST_COMPUTE : SET_FAST_PIXELS) ? code_place(data + entry->fast_at, PACK_PLACE(from->at, entry->fast_at), entry->fast_size) : nullptr;
     if (!shader->code && broken++ < 20) say("shader %016llx variant %u has no code", entry->hash, entry->variant);
     gcn_shader_release_code(shader->shader, 1);
     ++built_count;
     return shader;
 }
 
-void fill(Program &program, const std::vector<const PackEntry *> &entries, u64 code) {
-    for (const PackEntry *entry : entries) {
-        program.variants.push_back(build(entry, code));
+void spent(u64 time) {
+    if (made_frame != frame_number) frame_time = 0;
+    made_frame = frame_number;
+    frame_time += time;
+    longest_time = std::max(longest_time, frame_time);
+    made_time += time;
+    ++made_programs;
+}
+
+void fill(Program &program, const PackProgram *known, u64 code) {
+    u64 began = host_now();
+    std::vector<u8> data = library_take(known);
+    const PackEntry *entries = (const PackEntry *)data.data();
+    for (u32 k = 0; k < known->variants; ++k) {
+        program.variants.push_back(build(&entries[k], known, data.data(), code));
         program.list.push_back(program.variants.back()->shader);
-        program.rated |= entry->rated;
+        program.rated |= entries[k].rated;
     }
-    program.simple = !program.list.empty() && catalog_simple(program.list.data(), program.list.size());
+    program.simple = catalog_simple(program.list.data(), program.list.size());
+    spent(host_now() - began);
 }
 
 Program *program_of(u64 code, u32 stage) {
@@ -123,8 +130,8 @@ Program *program_of(u64 code, u32 stage) {
         if (!name.whole) stop("the code of shader %016llx is not readable to its end", name.name);
         auto [place, fresh] = programs.try_emplace(looks.look(code, stage, guest_read));
         place->second.name = name;
-        auto known = catalog.find(key_of(name.whole, stage));
-        if (fresh && known != catalog.end()) fill(place->second, known->second, code);
+        const PackProgram *known = library_find(name.whole, stage);
+        if (fresh && known) fill(place->second, known, code);
         found = place;
     }
     last = {code, frame_number, stage, &found->second};
@@ -134,12 +141,8 @@ Program *program_of(u64 code, u32 stage) {
 Program &similar_of(Program &program, u64 code, u32 stage) {
     if (program.similar) return *program.similar;
     program.similar = new Program();
-    std::vector<const PackEntry *> entries;
-    auto known = starts.find(key_of(program.name.name, stage));
-    if (known != starts.end())
-        for (const PackEntry *entry : known->second)
-            if (entry->whole != program.name.whole && entries.size() < SIMILAR) entries.push_back(entry);
-    fill(*program.similar, entries, code);
+    for (const PackProgram *other : library_similar(program.name.name, stage))
+        if (other->whole != program.name.whole && program.similar->variants.size() < SIMILAR) fill(*program.similar, other, code);
     return *program.similar;
 }
 
@@ -155,22 +158,7 @@ const AmdGpu::Regs &registers_of(const GpuState *state) { return *reinterpret_ca
 
 void shaders_start(void) {
     profile = profile_switch();
-    std::string path = switch_shader_file();
-    FILE *file = fopen(path.c_str(), "rb");
-    if (!file) stop("no shaders at %s", path.c_str());
-    fseek(file, 0, SEEK_END);
-    pack.resize((size_t)ftell(file));
-    fseek(file, 0, SEEK_SET);
-    if (fread(pack.data(), 1, pack.size(), file) != pack.size()) stop("cannot read %s", path.c_str());
-    fclose(file);
-    const PackHead *head = (const PackHead *)pack.data();
-    if (head->mark != PACK_MARK || head->entry_size != sizeof(PackEntry)) stop("%s is from another version", path.c_str());
-    const PackEntry *entries = (const PackEntry *)(head + 1);
-    for (u64 k = 0; k < head->count; ++k) {
-        catalog[key_of(entries[k].whole, entries[k].stage)].push_back(&entries[k]);
-        starts[key_of(entries[k].hash, entries[k].stage)].push_back(&entries[k]);
-    }
-    say("shaders: %llu variants of %zu programs", head->count, catalog.size());
+    library_start();
 }
 
 static bool choose(Program &program, gcn_runtime_info runtime, Stage *out) {
@@ -221,4 +209,7 @@ const std::vector<Placed> &shaders_placed(void) { return places; }
 void shaders_print(void) {
     say("shaders: %llu loaded, %u KB of code in %u blocks, %llu programs missing, %llu without code; choice %llu fast, %llu slow", built_count, code_total >> 10, code_blocks, missing, broken, chosen_fast, chosen_slow);
     say("shaders: %llu programs drawn with a similar one, %llu draws", similar_programs, similar_draws);
+    say("shaders: %llu programs made inside frames in %llu ms, %.1f ms in the longest frame since the last line", made_programs, made_time / 1000000, (double)longest_time / 1e6);
+    longest_time = 0;
+    library_print();
 }

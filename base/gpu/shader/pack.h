@@ -2,12 +2,21 @@
 
 #include "../pm4/numbers.h"
 
-enum { PACK_MARK = 0x4B415053, PACK_TEXTURES = 32, PACK_STORAGE = 8, PACK_BUFFERS = 32, PACK_BOUND = 16, PACK_REST = 1, PACK_FLAT = 2, PACK_SCRATCH = 32768, PACK_POINTER = 0xFFFF };
+enum { PACK_MARK = 0x32415053, PACK_DICTIONARY = 65536, PACK_MAKER = 64, PACK_LEVELS = 32, PACK_LEVEL_NAME = 32 };
+enum { PACK_TEXTURES = 32, PACK_STORAGE = 8, PACK_BUFFERS = 32, PACK_BOUND = 16, PACK_REST = 1, PACK_FLAT = 2, PACK_SCRATCH = 32768, PACK_POINTER = 0xFFFF };
 
 typedef struct {
-    u32 mark, entry_size;
-    u64 count, data_at;
+    u32 mark, entry_size, programs, dictionary;
+    u64 variants;
+    char maker[PACK_MAKER], levels[PACK_LEVELS][PACK_LEVEL_NAME];
 } PackHead;
+
+#define PACK_PLACE(program_at, inside) ((u64)(program_at) << 24 | (inside))
+
+typedef struct {
+    u64 hash, whole, at;
+    u32 stage, variants, packed, plain, levels, zero;
+} PackProgram;
 
 typedef struct {
     u64 hash, whole, blob_at, code_at, fast_at;

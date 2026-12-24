@@ -34,10 +34,12 @@ def main() -> int:
     parser.add_argument("states", type=Path)
     parser.add_argument("game", type=Path)
     parser.add_argument("jobs", type=Path)
-    parser.add_argument("levels", nargs="*")
+    parser.add_argument("levels", type=Path)
     args = parser.parse_args()
-    listed = [program for program in load(args.states) if not args.levels or any(Path(name).stem in args.levels for name in program.levels)]
-    programs = sorted(listed, key=lambda program: (program.archive, program.entry, program.at))
+    programs = sorted(load(args.states), key=lambda program: (program.archive, program.entry, program.at))
+    names = sorted({name for program in programs for name in program.levels})
+    masks = [f"{program.hash:016x} {sum(1 << names.index(name) for name in program.levels):x}" for program in programs]
+    args.levels.write_text("\n".join([" ".join(Path(name).stem for name in names), *masks, ""]))
     with args.jobs.open("wb") as file:
         for name, group in groupby(programs, key=lambda program: program.archive):
             path = args.game / name

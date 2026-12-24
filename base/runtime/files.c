@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "../gpu/pm4/render.h"
 #include "../platform/packed.h"
 
 enum { FILES = 512, OPEN_CREATE = 0x200, OPEN_TRUNCATE = 0x400, OPEN_EXCLUSIVE = 0x800, OPEN_APPEND = 8, OPEN_FOLDER = 0x20000 };
@@ -181,17 +182,21 @@ i32 IMPORT(open)(const char *path, i32 flags, u16 mode) { return open_file(path,
 i32 IMPORT(sceKernelClose)(i32 id) { return close_file(id, false); }
 i32 IMPORT(close)(i32 id) { return close_file(id, true); }
 
+static i64 read_packed(File *file, void *out, u64 size, u64 at) {
+    render_archive_read(file->path, at);
+    return packed_read(file->packed, out, size, at);
+}
 static i64 read_file(i32 id, void *out, u64 size) {
     File *file = file_of(id);
     host_memory_ready(out, size);
     if (!file || !file->packed) return read(host_file(id), out, size);
-    i64 got = packed_read(file->packed, out, size, file->at);
+    i64 got = read_packed(file, out, size, file->at);
     if (got > 0) file->at += (u64)got;
     return got;
 }
 static i64 read_file_at(i32 id, void *out, u64 size, i64 at) {
     File *file = file_of(id);
-    return file && file->packed ? packed_read(file->packed, out, size, (u64)at) : host_read_at(host_file(id), out, size, at);
+    return file && file->packed ? read_packed(file, out, size, (u64)at) : host_read_at(host_file(id), out, size, at);
 }
 static i64 seek_file(i32 id, i64 at, i32 from) {
     File *file = file_of(id);

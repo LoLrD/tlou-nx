@@ -127,12 +127,19 @@ no code. From it `pack.sh` makes the same records a run would write (`tools/shad
 the memory the translator reads) and packs them after the recorded ones; a state another variant already serves is left out.
 `layouts.txt` next to it lists the vertex layouts of the game, the stride of streams of three floats and of four: a vertex shader seen
 with one of them is packed with the others too, because the same mesh comes bent by a compute shader as well.
-`SHADER_LEVELS` in `game.env` names the levels to pack, by the names of their archives; without it all of them. So after a change in
-the translator or the packer one command makes the whole set again:
+
+One run writes two files. `all.bin` has everything and lies on the card beside the NRO as `<APP>-shaders.bin`; `shaders.bin` goes
+into the NRO and has the recorded shaders and the levels `SHADER_LEVELS` in `game.env` names, by the names of their archives. The
+console takes the file on the card if the same translator and packer made it, else the one in the NRO, and says which in the journal.
+After a change in the translator or the packer one command makes both again, and the file on the card has to follow the NRO:
 
 ```bash
-tools/shaders/pack.sh
+tools/shaders/pack.sh && tools/switch/console.sh library
 ```
+
+The console keeps only the list of programs in memory. The programs of a level, 3 to 9 MB, are read in the background as soon as the
+game reads past the first megabyte of the archive of that level; a program is unpacked when it is drawn first. The journal counts what
+had to be read from the card inside a frame, which should stay near zero.
 
 `tools/shaders/states.py` has the layout of the file. For The Last of Us it is made by `games/tlou/scripts/shader_states.py`, its
 sources are in `THIRD_PARTY_NOTICES.md`.

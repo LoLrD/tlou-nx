@@ -9,6 +9,14 @@ HOME_FOLDER="/switch/$APP"
 ftp() { curl -sS --connect-timeout 5 --retry 3 --retry-delay 2 --retry-all-errors --user "${FTP_USER:-anonymous}:${FTP_PASS:-}" "$@"; }
 names() { ftp --max-time 20 "$CARD$1/" -l | tr -d '\r' | sed 's#.*/##'; }
 
+send() {
+  local size
+  ftp --max-time 600 -T "$1" "$CARD$HOME_FOLDER/$2"
+  size="$(ftp --max-time 20 -I "$CARD$HOME_FOLDER/$2" | tr -d '\r' | awk '/Content-Length/ {print $2}')"
+  [ "$size" = "$(stat -f %z "$1")" ] || { echo "the console holds $size bytes"; exit 1; }
+  echo "$2 is on the console, $size bytes"
+}
+
 case "${1:-}" in
   list) names "${2:-$HOME_FOLDER}" ;;
   log)
@@ -22,12 +30,8 @@ case "${1:-}" in
     [ -z "$last" ] || ftp --max-time 60 "$CARD/atmosphere/crash_reports/$last" -o "$TO/$last"
     ls -la "$TO"
     ;;
-  deploy)
-    ftp --max-time 600 -T "$ROOT/out/switch/$APP.nro" "$CARD$HOME_FOLDER/$APP.nro"
-    size="$(ftp --max-time 20 -I "$CARD$HOME_FOLDER/$APP.nro" | tr -d '\r' | awk '/Content-Length/ {print $2}')"
-    [ "$size" = "$(stat -f %z "$ROOT/out/switch/$APP.nro")" ] || { echo "the console holds $size bytes"; exit 1; }
-    echo "$APP.nro is on the console, $size bytes"
-    ;;
+  deploy) send "$ROOT/out/switch/$APP.nro" "$APP.nro" ;;
+  library) send "$ROOT/out/shaders/all.bin" "$APP-shaders.bin" ;;
   shaders)
     TO="$USER_DATA/export"
     for name in $(names "$HOME_FOLDER/user/export" 2> /dev/null | grep "\.rec$" || true); do
@@ -42,5 +46,5 @@ case "${1:-}" in
     for name in $(names "$day" | grep '\.jpg$' | sort | tail -"${2:-1}"); do ftp --max-time 60 "$CARD$day/$name" -o "$TO/$name" && echo "$TO/$name"; done
     ;;
   put) ftp --max-time 600 -T "${2:?put FILE NAME}" "$CARD$HOME_FOLDER/${3:?put FILE NAME}" ;;
-  *) echo "console.sh list [FOLDER] | log | deploy | shaders | shot [COUNT] | put FILE NAME"; exit 2 ;;
+  *) echo "console.sh list [FOLDER] | log | deploy | library | shaders | shot [COUNT] | put FILE NAME"; exit 2 ;;
 esac

@@ -210,6 +210,7 @@ int32_t host_language(void) {
 }
 
 const char *switch_shader_file(void) { return "romfs:/shaders.bin"; }
+const char *switch_library_file(void) { return FOLDER "/" GAME_NAME "-shaders.bin"; }
 const char *switch_trace_file(void) { return FOLDER "/gpu-stop.txt"; }
 const char *switch_record_file(bool before) { return before ? FOLDER "/gpu-stop-before.bin" : FOLDER "/gpu-stop.bin"; }
 const char *host_data_folder(void) { return option_text(SET_GAME_DATA) ?: FOLDER "/game"; }

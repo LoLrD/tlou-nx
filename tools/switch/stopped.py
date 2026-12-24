@@ -7,6 +7,10 @@ from collections import namedtuple
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT / "tools/shaders"))
+
+from pack_file import Library
+
 KINDS = ("compute", "draw", "pass", "copy", "picture", "screen")
 PLACES = ("game", "commands", "upload", "pictures", "code", "picture list", "sampler list", "other", "deko3d")
 SUBCHANNELS = {0: "3D", 1: "Compute", 2: "Inline", 3: "2D", 4: "Copy", 6: "Gpfifo"}
@@ -108,29 +112,29 @@ class Record:
 
 
 class Pack:
-    def __init__(self, path: Path | None, record: Record) -> None:
+    def __init__(self, paths: list[Path], record: Record) -> None:
         self.programs, self.starts, self.wrong = [], [], []
-        entries, hashes, data = {}, {}, path.read_bytes() if path and path.exists() else b""
-        if data:
-            _, size, count, _ = struct.unpack_from("<IIQQ", data)
-            for k in range(count):
-                entry = Entry(*ENTRY.unpack_from(data, 24 + k * size))
-                for place, length, fast in ((entry.code_at, entry.code_size, False), (entry.fast_at, entry.fast_size, True)):
-                    if length:
-                        entries[place] = (entry, fast)
-                        hashes.setdefault(place, set()).add(f"{entry.hash:016x}")
-        for in_pack, at, size in sorted(record.placed, key=lambda one: one[1]):
-            entry, fast = entries.get(in_pack, (None, False))
-            name = " or ".join(sorted(hashes.get(in_pack, {"a shader the pack does not have"})))
-            wide, textures, images, buffers = (entry.wide, entry.textures, entry.images, entry.buffers) if entry else (0, TEXTURES, IMAGES, 16)
-            registers = 0
-            if data and entry:
-                _, _, control, code_size, programs_at, _ = struct.unpack_from("<6I", data, in_pack)
-                registers = struct.unpack_from("<3I", data, in_pack + programs_at)[2]
-                if data[in_pack + control:in_pack + control + code_size] != record.read(at, code_size):
-                    self.wrong.append(f"the code of {name} in memory is not the code of the pack")
-            self.programs.append(Program(name, fast, wide, textures, images, min(buffers, 16), at, size, registers))
+        libraries = [Library(path) for path in paths if path.exists()]
+        for name, at, size in sorted(record.placed, key=lambda one: one[1]):
+            code = record.read(at, size)
+            known = [one for library in libraries if name >> 24 in library.programs for one in self.known(library, name >> 24, name & 0xFFFFFF, at)]
+            known.sort(key=lambda one: one[1] != code)
+            program, words = known[0] if known else (Program("a shader the pack does not have", False, 0, TEXTURES, IMAGES, 16, at, size, 0), code)
+            if words != code:
+                self.wrong.append(f"the code of {program.name} in memory is not the code of the pack")
+            self.programs.append(program)
             self.starts.append(at)
+
+    def known(self, library: Library, place: int, inside: int, at: int) -> list[tuple[Program, bytes]]:
+        data, variants = library.plain(place), library.programs[place][4]
+        entries = [Entry(*ENTRY.unpack_from(data, k * library.entry_size)) for k in range(variants)]
+        entry = next((one for one in entries if inside in (one.code_at, one.fast_at)), None)
+        if not entry:
+            return []
+        _, _, control, size, programs_at, _ = struct.unpack_from("<6I", data, inside)
+        registers = struct.unpack_from("<3I", data, inside + programs_at)[2]
+        program = Program(f"{entry.hash:016x}", inside == entry.fast_at, entry.wide, entry.textures, entry.images, min(entry.buffers, 16), at, size, registers)
+        return [(program, data[inside + control:inside + control + size])]
 
     def holding(self, at: int) -> Program | None:
         k = bisect.bisect_right(self.starts, at) - 1
@@ -581,7 +585,7 @@ def show(number: int, call: Call, works: list[Work], sign: str, full: bool, raw:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Reads gpu-stop.bin, the record the port leaves when the GPU stops")
     parser.add_argument("record", type=Path)
-    parser.add_argument("--pack", type=Path, default=ROOT / "out/shaders/shaders.bin")
+    parser.add_argument("--pack", type=Path, nargs="*", default=[ROOT / "out/shaders/all.bin", ROOT / "out/shaders/shaders.bin"])
     parser.add_argument("--call", type=int, help="only this call, with every command word before it")
     parser.add_argument("--all", action="store_true", help="every call of the batch, not only the ones that did not finish")
     args = parser.parse_args()
