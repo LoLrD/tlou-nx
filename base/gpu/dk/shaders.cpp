@@ -1,5 +1,6 @@
 #include "stopped.h"
 
+#include <algorithm>
 #include <stdio.h>
 #include <string.h>
 #include <unordered_map>
@@ -10,15 +11,18 @@
 
 namespace {
 
-constexpr u32 KEPT = 512, CODE_BLOCK = 4 << 20, SIMILAR = 16, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
+constexpr u32 KEPT = 512, CODE_BLOCK = 4 << 20, SIMILAR = 16, DROPS = 8, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
+constexpr u64 IDLE_FRAMES = 1800, IDLE_LOOK = 60;
 
 struct Program {
     std::vector<Built *> variants;
     std::vector<const gcn_shader *> list;
     std::unordered_map<u64, u32> chosen;
-    bool simple, rated;
+    bool simple, rated, filled;
     u32 drawn_similar, left_out;
+    u64 used;
     CatalogName name;
+    const PackProgram *known;
     Program *similar;
 };
 
@@ -34,13 +38,15 @@ struct DkshHead {
 
 gcn_profile profile;
 std::unordered_map<u64, Program> programs;
+std::unordered_map<u64, Program *> by_place;
+std::vector<Program *> leaving;
 CatalogPlaces looks;
 Kept kept[KEPT];
 std::unordered_map<u64, DkShader> placed;
 std::vector<Placed> places;
 DkMemBlock code_block;
 u32 code_used = CODE_BLOCK, code_blocks, code_total;
-u64 built_count, missing, broken, chosen_fast, chosen_slow, similar_programs, similar_draws, made_programs, made_time, made_frame, frame_time, longest_time;
+u64 built_count, dropped_count, missing, broken, chosen_fast, chosen_slow, similar_programs, similar_draws, made_programs, made_time, made_frame, frame_time, longest_time;
 
 void code_room(u32 size) {
     if (code_used + size + CODE_END <= CODE_BLOCK) return;
@@ -117,7 +123,34 @@ void fill(Program &program, const PackProgram *known, u64 code) {
         program.rated |= entries[k].rated;
     }
     program.simple = catalog_simple(program.list.data(), program.list.size());
+    program.filled = true;
     spent(host_now() - began);
+}
+
+void drop(Program &program) {
+    for (Built *shader : program.variants) {
+        gcn_shader_destroy(shader->shader);
+        delete shader->pack;
+        delete shader;
+    }
+    dropped_count += program.variants.size();
+    program.variants = {};
+    program.list = {};
+    program.chosen = {};
+    program.filled = false;
+    if (program.similar) drop(*program.similar);
+    delete program.similar;
+    program.similar = nullptr;
+}
+
+u64 loaded(void) { return built_count - dropped_count; }
+
+bool idle(const Program &program) { return program.filled && program.used + IDLE_FRAMES < frame_number; }
+
+Program *program_ready(Program *program, u64 code) {
+    program->used = frame_number;
+    if (!program->filled && program->known) fill(*program, program->known, code);
+    return program;
 }
 
 Program *program_of(u64 code, u32 stage) {
@@ -126,20 +159,18 @@ Program *program_of(u64 code, u32 stage) {
     if (!guest_present(code, 256)) return nullptr;
     if (last.code == code && last.stage == stage && last.look == CatalogPlaces::signed_look(CatalogPlaces::start(code, stage), last.footer, guest_read)) {
         last.frame = frame_number;
-        return last.program;
+        return program_ready(last.program, code);
     }
-    auto found = programs.find(looks.look(code, stage, guest_read));
-    if (found == programs.end()) {
+    auto found = by_place.find(looks.look(code, stage, guest_read));
+    if (found == by_place.end()) {
         CatalogName name = looks.learn(code, stage, guest_read);
         if (!name.whole) stop("the code of shader %016llx is not readable to its end", name.name);
-        auto [place, fresh] = programs.try_emplace(looks.look(code, stage, guest_read));
-        place->second.name = name;
-        const PackProgram *known = library_find(name.whole, stage);
-        if (fresh && known) fill(place->second, known, code);
-        found = place;
+        auto [kept_at, fresh] = programs.try_emplace(catalog_mix(name.whole, stage));
+        if (fresh) kept_at->second.name = name, kept_at->second.known = library_find(name.whole, stage);
+        found = by_place.insert_or_assign(looks.look(code, stage, guest_read), &kept_at->second).first;
     }
-    last = {code, frame_number, found->first, looks.footer_of(code, stage), stage, &found->second};
-    return &found->second;
+    last = {code, frame_number, found->first, looks.footer_of(code, stage), stage, found->second};
+    return program_ready(found->second, code);
 }
 
 Program &similar_of(Program &program, u64 code, u32 stage) {
@@ -212,8 +243,24 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
 
 const std::vector<Placed> &shaders_placed(void) { return places; }
 
+void shaders_frame(void) {
+    static const u64 most = option(SET_SHADERS_KEPT);
+    if (!most) return;
+    if (frame_number % IDLE_LOOK == 0) {
+        leaving.clear();
+        if (loaded() > most)
+            for (auto &[key, program] : programs)
+                if (idle(program)) leaving.push_back(&program);
+        std::sort(leaving.begin(), leaving.end(), [](const Program *a, const Program *b) { return a->used > b->used; });
+    }
+    for (u32 k = 0; k < DROPS && !leaving.empty() && loaded() > most; ++k) {
+        if (idle(*leaving.back())) drop(*leaving.back());
+        leaving.pop_back();
+    }
+}
+
 void shaders_print(void) {
-    say("shaders: %llu loaded, %u KB of code in %u blocks, %llu programs missing, %llu without code; choice %llu fast, %llu slow", built_count, code_total >> 10, code_blocks, missing, broken, chosen_fast, chosen_slow);
+    say("shaders: %llu loaded, %llu made and %llu dropped, %zu programs at %zu places, %u KB of code in %u blocks, %llu programs missing, %llu without code; choice %llu fast, %llu slow", loaded(), built_count, dropped_count, programs.size(), by_place.size(), code_total >> 10, code_blocks, missing, broken, chosen_fast, chosen_slow);
     say("shaders: %llu programs drawn with a similar one, %llu draws", similar_programs, similar_draws);
     say("shaders: %llu programs made inside frames in %llu ms, %.1f ms in the longest frame since the last line", made_programs, made_time / 1000000, (double)longest_time / 1e6);
     longest_time = 0;

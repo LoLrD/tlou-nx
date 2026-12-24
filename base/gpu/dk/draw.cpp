@@ -260,6 +260,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
 void render_present(const Screen *screen) {
     ++frame_number;
     late.frame(frame_number);
+    shaders_frame();
     frame_end(screen);
     gpu_watch();
     calls_frame();
