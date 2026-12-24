@@ -140,8 +140,8 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
                 break;
             }
             if (!found) break;
-            if (stage.held && about.base_address == stage.held_at) {
-                extents[slot] = {upload(stage.held, size).gpu, size};
+            if (const std::vector<u8> *held = held_at(stage, about.base_address)) {
+                extents[slot] = {upload(held->data(), size).gpu, size};
                 if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = size;
                 break;
             }

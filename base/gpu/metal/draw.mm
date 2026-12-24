@@ -60,8 +60,8 @@ void buffers_bind(const GpuState *state, Stage &stage, id<MTLCommandEncoder> whe
             gcn_buffer_desc about;
             if (!gcn_shader_fetch_buffer_sharp(shader->shader, (u32)k, stage.flat.data(), stage.code, words)) break;
             gcn_decode_buffer(words, &about);
-            if (stage.held && about.base_address == stage.held_at) {
-                span = upload(stage.held, about.size_bytes);
+            if (const std::vector<u8> *held = held_at(stage, about.base_address)) {
+                span = upload(held->data(), about.size_bytes);
                 if (binding.buffer_slot < GCN_MAX_BUFFERS) push.buf_sizes[binding.buffer_slot] = about.size_bytes;
                 break;
             }

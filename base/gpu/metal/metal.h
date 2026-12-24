@@ -7,6 +7,7 @@
 
 #include "../pm4/filled.h"
 #include "../pm4/hazards.h"
+#include "../pm4/held.h"
 #include "../pm4/render.h"
 #include "../pm4/tiling.h"
 #include "gcn_recompiler.h"
@@ -72,8 +73,7 @@ struct Stage {
     u64 code;
     u32 user[16];
     std::vector<u32> flat;
-    u64 held_at;
-    const u8 *held;
+    Held held[3];
 };
 
 extern id<MTLDevice> device;
