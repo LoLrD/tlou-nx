@@ -4,8 +4,8 @@ import subprocess
 from functools import cached_property
 from pathlib import Path
 
-HEAD, PROGRAM = struct.Struct("<4I2Q64s1024s"), struct.Struct("<3Q6I")
-MARK = 0x33415053
+HEAD, PROGRAM = struct.Struct("<4I2Q64s992s"), struct.Struct("<3Q6I")
+MARK = 0x34415053
 
 
 class Library:

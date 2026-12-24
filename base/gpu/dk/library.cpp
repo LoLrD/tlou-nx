@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <memory>
 #include <new>
+#include <numeric>
 #include <string.h>
 #include <unistd.h>
 #include <unordered_map>
@@ -39,14 +40,27 @@ struct Pack {
 Pack pack;
 std::vector<PackProgram> programs;
 std::vector<u8> dictionary;
-std::unordered_map<u64, const PackProgram *> catalog;
-std::unordered_map<u64, std::vector<const PackProgram *>> starts;
+std::vector<u32> by_whole, by_name;
 Shelf always, shelves[SHELVES];
 u32 guard, asked, wanted = NOTHING, reading = NOTHING;
 bool ready;
 u64 late_count, late_bytes, late_time;
 
-u64 key_of(u64 hash, u32 stage) { return hash * 0x9E3779B97F4A7C15ull ^ stage; }
+template <u64 PackProgram::*key>
+void sort(std::vector<u32> &order) {
+    order.resize(programs.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::sort(order.begin(), order.end(), [](u32 a, u32 b) { return programs[a].*key < programs[b].*key; });
+}
+
+template <u64 PackProgram::*key>
+std::vector<const PackProgram *> matching(const std::vector<u32> &order, u64 wanted, u32 stage) {
+    std::vector<const PackProgram *> found;
+    auto at = std::lower_bound(order.begin(), order.end(), wanted, [](u32 one, u64 value) { return programs[one].*key < value; });
+    for (; at != order.end() && programs[*at].*key == wanted; ++at)
+        if (programs[*at].stage == stage) found.push_back(&programs[*at]);
+    return found;
+}
 
 void read_at(u64 at, void *out, u64 size) {
     if (host_read_at(pack.file, out, size, (int64_t)at) != (int64_t)size) stop("cannot read %llu KB of shaders at %#llx", size >> 10, at);
@@ -176,10 +190,8 @@ void library_start(void) {
     dictionary.resize(pack.head.dictionary);
     read_at(sizeof pack.head, programs.data(), programs.size() * sizeof(PackProgram));
     read_at(sizeof pack.head + programs.size() * sizeof(PackProgram), dictionary.data(), dictionary.size());
-    for (const PackProgram &program : programs) {
-        catalog[key_of(program.whole, program.stage)] = &program;
-        starts[key_of(program.hash, program.stage)].push_back(&program);
-    }
+    sort<&PackProgram::whole>(by_whole);
+    sort<&PackProgram::hash>(by_name);
     shelf_fill(always, ALWAYS);
     if (!host_thread_start(reader, NULL, 256 << 10, "shader reader", HOST_PRIORITY_WORKER, HOST_ANY_CORE)) stop("cannot start the shader reader");
     say("shaders: %llu variants of %u programs, %zu of them always in memory, %llu KB", pack.head.variants, pack.head.programs, always.places.size(), always.size >> 10);
@@ -187,15 +199,11 @@ void library_start(void) {
 }
 
 const PackProgram *library_find(u64 whole, u32 stage) {
-    auto known = catalog.find(key_of(whole, stage));
-    return known == catalog.end() ? nullptr : known->second;
+    std::vector<const PackProgram *> found = matching<&PackProgram::whole>(by_whole, whole, stage);
+    return found.empty() ? nullptr : found[0];
 }
 
-const std::vector<const PackProgram *> &library_similar(u64 hash, u32 stage) {
-    static const std::vector<const PackProgram *> none;
-    auto known = starts.find(key_of(hash, stage));
-    return known == starts.end() ? none : known->second;
-}
+std::vector<const PackProgram *> library_similar(u64 hash, u32 stage) { return matching<&PackProgram::hash>(by_name, hash, stage); }
 
 std::vector<u8> library_take(const PackProgram *program) {
     std::vector<u8> packed(program->packed), plain(program->plain);

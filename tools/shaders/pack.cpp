@@ -954,7 +954,7 @@ std::vector<Piece> pieces_of(const std::filesystem::path &folder, uint32_t parts
         fill(piece, bodies, from);
         const Group &group = groups.at({first.whole, first.stage});
         piece.recorded = group.recorded;
-        piece.about = {first.hash, first.whole, 0, first.stage, (uint32_t)piece.entries.size(), 0, (uint32_t)piece.plain.size(), group.levels, 0};
+        piece.about = {first.hash, first.whole, 0, first.stage, (uint32_t)piece.entries.size(), 0, (uint32_t)piece.plain.size(), group.recorded ? group.levels & ~PACK_RARE : group.levels, 0};
     }
     std::sort(pieces.begin(), pieces.end(), [](const Piece &a, const Piece &b) {
         auto order = [](const Piece &piece) { return std::tuple(std::popcount(piece.about.levels), piece.about.levels, piece.about.whole, piece.about.stage); };

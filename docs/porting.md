@@ -142,8 +142,21 @@ The console keeps only the list of programs in memory. The programs of a level, 
 game reads past the first megabyte of the archive of that level; a program is unpacked when it is drawn first. The journal counts what
 had to be read from the card inside a frame, which should stay near zero.
 
-`tools/shaders/states.py` has the layout of the file. For The Last of Us it is made by `games/tlou/scripts/shader_states.py`, its
-sources are in `THIRD_PARTY_NOTICES.md`.
+A state can also be bare: registers only, with what the shader's inputs are bound to where that is known. Then `foresee.cpp` makes up
+tables, images, samplers and buffers that fit what the code does with them. The kind of an image, the stride of a buffer and the order
+of the channels of a written image matter to the translator; sizes and addresses do not. A shader with bare states is marked rare: its
+programs stay on the card until somebody draws them.
+
+`tools/shaders/states.py` has the layout of the file. For The Last of Us two scripts make it. `games/tlou/scripts/shader_states.py`
+takes the states of a list, its sources are in `THIRD_PARTY_NOTICES.md`. `games/tlou/scripts/every_shader.py` then adds every other
+shader from the archives alone:
+
+- `shader_files.py`, the shaders of the levels: the header before the code gives the registers, the vertex streams are those of the
+  shaders most like it, and the words the game changes at loading follow fixed rules;
+- `service_files.py`, the pixel and compute shaders of the engine: each has a file of its own that names every input, its register and
+  its stride. The formats of the targets are not there, so the common ones are all made.
+
+The vertex shaders of the engine come from recorded runs only.
 
 ## 6. Speed
 
