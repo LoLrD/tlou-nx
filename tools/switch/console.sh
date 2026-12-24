@@ -23,7 +23,7 @@ case "${1:-}" in
     TO="$ROOT/out/console/$(date '+%m%d-%H%M%S')"
     mkdir -p "$TO"
     present="$(names "$HOME_FOLDER")"
-    for name in log.txt log-before.txt profile.bin gpu-stop.bin gpu-stop-before.bin; do
+    for name in log.txt log-before.txt crash-1.txt crash-2.txt crash-3.txt profile.bin gpu-stop.bin gpu-stop-before.bin; do
       if grep -qx "$name" <<< "$present"; then ftp --max-time 100 "$CARD$HOME_FOLDER/$name" -o "$TO/$name"; fi
     done
     last="$(names /atmosphere/crash_reports | grep '\.log$' | sort | tail -1 || true)"

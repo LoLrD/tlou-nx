@@ -1,10 +1,13 @@
 #include "host.h"
 #include "memory_switch.h"
 
+#include <stdio.h>
 #include <string.h>
 #include <switch.h>
 
-enum { ROOM = 256 << 10 };
+#define FOLDER "sdmc:/switch/" GAME_NAME
+
+enum { ROOM = 256 << 10, CRASHES_KEPT = 3 };
 
 static char ring[ROOM];
 static uint64_t put, written;
@@ -34,7 +37,30 @@ static void writer(void *unused) {
     }
 }
 
+static bool ended_badly(void) {
+    FILE *file = fopen(FOLDER "/log.txt", "rb");
+    if (!file) return false;
+    if (fseek(file, -ROOM, SEEK_END)) rewind(file);
+    size_t size = fread(ring, 1, ROOM, file);
+    fclose(file);
+    return memmem(ring, size, "] CRASH: ", 9) || memmem(ring, size, "] STOP: ", 8);
+}
+
+static void crash_keep(void) {
+    char from[128], to[128];
+    if (!ended_badly()) return;
+    snprintf(to, sizeof to, FOLDER "/crash-%d.txt", CRASHES_KEPT);
+    remove(to);
+    for (int k = CRASHES_KEPT; k > 1; --k) {
+        snprintf(from, sizeof from, FOLDER "/crash-%d.txt", k - 1);
+        snprintf(to, sizeof to, FOLDER "/crash-%d.txt", k);
+        rename(from, to);
+    }
+    rename(FOLDER "/log.txt", FOLDER "/crash-1.txt");
+}
+
 void switch_journal_start(void) {
+    crash_keep();
     FsFileSystem *card = fsdevGetDeviceFileSystem("sdmc");
     fsFsRenameFile(card, "/switch/" GAME_NAME "/log.txt", "/switch/" GAME_NAME "/log-before.txt");
     fsFsCreateFile(card, "/switch/" GAME_NAME "/log.txt", 0, 0);

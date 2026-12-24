@@ -5,7 +5,7 @@
 | What | Where |
 | --- | --- |
 | Journal of a Mac run | `out/runs/<name>/stdout.txt` |
-| Journal of the console | `/switch/<APP>/log.txt`, the one before it is `log-before.txt` |
+| Journal of the console | `/switch/<APP>/log.txt`, the one before it is `log-before.txt`. A journal that ends with `CRASH` or `STOP` is put aside at the next start as `crash-1.txt`, the three newest stay |
 | Bring the journal, profile and crash report | `tools/switch/console.sh log` |
 
 The game prints its own checks: look for `ASSERTION`. The base adds `STOP`, `CRASH` and `NOT WRITTEN`.
@@ -63,7 +63,7 @@ The source of deko3d 0.5.0 with its generated headers belongs in `../ref/deko3d`
 On the Mac the call stack has names. For a console report, with the ELF that is on the console:
 
 ```bash
-python3 tools/switch/crash.py out/console/<folder>/<report>.log
+python3 tools/switch/crash.py out/console/<folder>/<report>.log out/console/<build>/<APP>.elf
 ```
 
 A function name `f_0123456` is an address of the game. To read its x86 code:
