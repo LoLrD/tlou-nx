@@ -185,17 +185,21 @@ void resize(Image *image, const Surface &wanted) {
     Surface surface = image->surface;
     surface.width = wanted.width;
     surface.height = wanted.height;
+    surface.layers = MAX(surface.layers, wanted.layers);
     id<MTLTexture> texture = create(surface, image->format, image->is_depth);
     id<MTLTexture> from = image->texture;
     for (u32 k = 0; k < surface.levels; ++k)
-        for (u32 s = 0; s < surface.layers; ++s) {
+        for (u32 s = 0; s < image->surface.layers; ++s) {
             u32 width = MIN(from.width >> k, texture.width >> k), height = MIN(from.height >> k, texture.height >> k);
             [blit_encoder() copyFromTexture:from sourceSlice:s sourceLevel:k sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(width ? width : 1, height ? height : 1, 1)
                                   toTexture:texture destinationSlice:s destinationLevel:k destinationOrigin:MTLOriginMake(0, 0, 0)];
         }
     image->texture = texture;
     image->surface = surface;
+    bytes_total -= image->bytes;
     image->bytes = surface_layout(&surface, image->levels);
+    bytes_total += image->bytes;
+    longest = MAX(longest, image->bytes);
     image->views.clear();
     image->print = fingerprint(image->address, image->bytes);
 }
@@ -216,7 +220,14 @@ Place find(u64 address, const Surface &wanted, MTLPixelFormat format, bool depth
     auto range = images.equal_range(address);
     for (auto at = range.first; at != range.second; ++at) {
         Image *image = at->second;
-        if (!fits(image, wanted, levels[0], depth)) continue;
+        Surface there = wanted;
+        if (depth) there.layers = MIN(wanted.layers, image->surface.layers);
+        if (!fits(image, there, levels[0], depth)) continue;
+        if (there.layers < wanted.layers) {
+            there = image->surface;
+            there.layers = wanted.layers;
+            resize(image, there);
+        }
         if (exact && (image->surface.width != wanted.width || image->surface.height != wanted.height) && !image->surface.volume) resize(image, wanted);
         return {image, 0};
     }
@@ -493,7 +504,7 @@ void meta_register(u64 at) { metas.try_emplace(at); }
 bool meta_clear(u64 at, u64 size, u32 value) {
     bool found = false;
     for (auto &[start, meta] : metas)
-        if (start >= at && start < at + size) meta = {value, true}, found = true;
+        if (start >= at && start < at + size) meta = {value, ~0u}, found = true;
     return found;
 }
 void meta_copy(u64 to, u64 from, u64 size) {
@@ -503,10 +514,10 @@ void meta_copy(u64 to, u64 from, u64 size) {
         meta = source == metas.end() ? Meta{} : source->second;
     }
 }
-bool meta_take(u64 at) {
+bool meta_take(u64 at, u32 slice) {
     auto meta = metas.find(at);
-    if (meta == metas.end() || !meta->second.cleared) return false;
-    meta->second.cleared = false;
+    if (meta == metas.end() || !(meta->second.clean_slices >> (slice & 31) & 1)) return false;
+    meta->second.clean_slices &= ~(1u << (slice & 31));
     return true;
 }
 

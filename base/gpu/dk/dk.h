@@ -59,8 +59,7 @@ struct Place {
 };
 
 struct Meta {
-    u32 value;
-    bool cleared;
+    u32 value, clean_slices;
 };
 
 struct Built {
@@ -134,7 +133,7 @@ DkImageView target_view(const Place &place, DkImageFormat format, u32 layer);
 void meta_register(u64 at);
 bool meta_clear(u64 at, u64 size, u32 value);
 void meta_copy(u64 to, u64 from, u64 size);
-bool meta_take(u64 at);
+bool meta_take(u64 at, u32 slice);
 void image_touch(Image *image);
 DkImageFormat color_format(AmdGpu::DataFormat data, AmdGpu::NumberFormat number);
 void images_written(u64 at, u64 size);

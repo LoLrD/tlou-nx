@@ -85,7 +85,7 @@ bool targets_find(const GpuState *state, Pass &pass) {
         out.texture = target_view(place, out.format, target.BaseSlice());
         if (target.info.fast_clear && target.CmaskAddress()) {
             meta_register(target.CmaskAddress());
-            out.clear = meta_take(target.CmaskAddress());
+            out.clear = meta_take(target.CmaskAddress(), target.BaseSlice());
             out.color = clear_color(target);
         }
         pass.width = MIN(pass.width, MAX(image->surface.width >> place.level, 1u));
@@ -104,7 +104,7 @@ bool targets_find(const GpuState *state, Pass &pass) {
             pass.clear_stencil = registers.stencil_clear & 255;
             if (registers.depth_buffer.z_info.tile_surface_enable && registers.depth_htile_data_base.address) {
                 meta_register(registers.depth_htile_data_base.GetAddress());
-                pass.depth.clear = meta_take(registers.depth_htile_data_base.GetAddress());
+                pass.depth.clear = meta_take(registers.depth_htile_data_base.GetAddress(), registers.depth_view.slice_start);
             }
             pass.depth.clear |= registers.depth_render_control.depth_clear_enable && registers.depth_control.depth_enable && pass.depth_write;
             pass.width = MIN(pass.width, image->surface.width);

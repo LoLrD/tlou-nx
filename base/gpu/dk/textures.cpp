@@ -218,6 +218,7 @@ void resize(Image *image, const Surface &wanted) {
     Image before = *image;
     image->surface.width = wanted.width;
     image->surface.height = wanted.height;
+    image->surface.layers = std::max(image->surface.layers, wanted.layers);
     create(image, image->is_depth);
     if (compressed(image->format)) {
         image->bytes = surface_layout(&image->surface, image->levels);
@@ -236,6 +237,8 @@ void resize(Image *image, const Surface &wanted) {
         }
     barrier_wanted();
     image->bytes = surface_layout(&image->surface, image->levels);
+    longest = std::max(longest, image->bytes);
+    bytes_total += image->bytes - before.bytes;
     views_release(image);
     room_give(before.room);
     image_drop(before.image);
@@ -259,7 +262,14 @@ Place find(u64 address, const Surface &wanted, DkImageFormat format, bool depth,
     auto range = images.equal_range(address);
     for (auto at = range.first; at != range.second; ++at) {
         Image *image = at->second;
-        if (!fits(image, wanted, levels[0], depth)) continue;
+        Surface there = wanted;
+        if (depth) there.layers = std::min(wanted.layers, image->surface.layers);
+        if (!fits(image, there, levels[0], depth)) continue;
+        if (there.layers < wanted.layers) {
+            there = image->surface;
+            there.layers = wanted.layers;
+            resize(image, there);
+        }
         if (exact && (image->surface.width != wanted.width || image->surface.height != wanted.height) && !image->surface.volume) resize(image, wanted);
         return {image, 0};
     }
@@ -573,7 +583,7 @@ void meta_register(u64 at) { metas.try_emplace(at); }
 bool meta_clear(u64 at, u64 size, u32 value) {
     bool found = false;
     for (auto &[start, meta] : metas)
-        if (start >= at && start < at + size) meta = {value, true}, found = true;
+        if (start >= at && start < at + size) meta = {value, ~0u}, found = true;
     return found;
 }
 void meta_copy(u64 to, u64 from, u64 size) {
@@ -583,10 +593,10 @@ void meta_copy(u64 to, u64 from, u64 size) {
         meta = source == metas.end() ? Meta{} : source->second;
     }
 }
-bool meta_take(u64 at) {
+bool meta_take(u64 at, u32 slice) {
     auto meta = metas.find(at);
-    if (meta == metas.end() || !meta->second.cleared) return false;
-    meta->second.cleared = false;
+    if (meta == metas.end() || !(meta->second.clean_slices >> (slice & 31) & 1)) return false;
+    meta->second.clean_slices &= ~(1u << (slice & 31));
     return true;
 }
 

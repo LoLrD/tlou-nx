@@ -47,8 +47,7 @@ struct Place {
 };
 
 struct Meta {
-    u32 value;
-    bool cleared;
+    u32 value, clean_slices;
 };
 
 struct Built {
@@ -112,7 +111,7 @@ id<MTLTexture> target_view(const Place &place, MTLPixelFormat format, u32 layer)
 void meta_register(u64 at);
 bool meta_clear(u64 at, u64 size, u32 value);
 void meta_copy(u64 to, u64 from, u64 size);
-bool meta_take(u64 at);
+bool meta_take(u64 at, u32 slice);
 void image_touch(Image *image);
 void image_save(id<MTLTexture> texture, bool reversed, const char *path);
 MTLPixelFormat color_format(AmdGpu::DataFormat data, AmdGpu::NumberFormat number);
