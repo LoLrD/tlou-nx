@@ -38,9 +38,14 @@ bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool rea
         const uint32_t at = k * channels;
         if (real) {
             const float *in = samples;
-            float centre = channels == 8 ? in[at + 2] * 0.7f : 0;
-            out[2 * k] = level(in[at] + centre);
-            out[2 * k + 1] = level(in[at + right] + centre);
+            float left = in[at], other = in[at + right];
+            if (channels == 8) {
+                float centre = in[at + 2] * 0.7f;
+                left += centre + (in[at + 4] + in[at + 6]) * 0.5f;
+                other += centre + (in[at + 5] + in[at + 7]) * 0.5f;
+            }
+            out[2 * k] = level(left);
+            out[2 * k + 1] = level(other);
         } else {
             const int16_t *in = samples;
             out[2 * k] = in[at];

@@ -150,10 +150,10 @@ bool host_pad(HostPad *out) {
     return false;
 }
 bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool real) {
-    (void)samples;
-    (void)count;
-    (void)channels;
-    (void)real;
+    static FILE *file;
+    const char *path = getenv("SOUND_FILE");
+    if (path && !file) file = fopen(path, "wb");
+    if (file) fwrite(samples, real ? 4 : 2, (size_t)count * channels, file);
     return false;
 }
 

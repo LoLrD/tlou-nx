@@ -34,8 +34,8 @@ encode() {
 }
 
 mkdir -p "$TO"
-for path in "$FROM"/*.bsf; do
-  name="$(basename "$path")"
+[ $# -gt 0 ] || set -- $(cd "$FROM" && ls *.bsf)
+for name in "$@"; do
   [ -e "$TO/$name" ] || (encode "$name") || true
 done
 echo "movies are done"
