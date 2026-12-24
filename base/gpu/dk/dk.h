@@ -148,7 +148,7 @@ u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &bi
 u32 image_null(u32 view_type, bool storage);
 void images_flush(u64 at, u64 size);
 bool images_copy(u64 to, u64 from, u64 size);
-u32 sampler_of(const u32 *words, bool compare);
+u32 sampler_of(const u32 *words, bool compare, bool sharp);
 Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height);
 Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height);
 Image *image_screen(const Screen *screen);

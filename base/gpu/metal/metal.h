@@ -123,7 +123,7 @@ id<MTLTexture> image_view(const Place &place, const u32 *words, const gcn_image_
 id<MTLTexture> image_null(const gcn_image_binding &binding);
 void images_flush(u64 at, u64 size);
 bool images_copy(u64 to, u64 from, u64 size);
-id<MTLSamplerState> sampler_of(const u32 *words, bool compare);
+id<MTLSamplerState> sampler_of(const u32 *words, bool compare, bool sharp);
 Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height);
 Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height);
 Image *image_screen(const Screen *screen);

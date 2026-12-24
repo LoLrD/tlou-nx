@@ -24,6 +24,7 @@ struct Pass {
             if (color.image) return false;
         return depth.image;
     }
+    bool shadow(void) const { return !stencil && only_depth(); }
 };
 
 struct Bound {
@@ -36,7 +37,7 @@ extern bool state_known;
 extern u64 states_kept, constants_copied;
 
 void textures_prepare(Stage &stage, Bound &bound);
-bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where, u32 groups);
+bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where, u32 groups, bool sharp);
 
 bool targets_find(const GpuState *state, Pass &pass);
 bool pass_continues(const Pass &pass, const Bound *bounds);

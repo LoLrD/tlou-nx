@@ -669,8 +669,8 @@ u32 meta_waiting(u64 at, u32 slices) {
     return meta == metas.end() ? 0 : meta->second.clean_slices & (slices < 32 ? (1u << slices) - 1 : ~0u);
 }
 
-id<MTLSamplerState> sampler_of(const u32 *words, bool compare) {
-    u64 key = ((words[0] * 0x9E3779B97F4A7C15ull ^ words[1]) * 0x9E3779B97F4A7C15ull ^ words[2]) * 0x9E3779B97F4A7C15ull ^ words[3] ^ (u64)compare << 63;
+id<MTLSamplerState> sampler_of(const u32 *words, bool compare, bool sharp) {
+    u64 key = ((words[0] * 0x9E3779B97F4A7C15ull ^ words[1]) * 0x9E3779B97F4A7C15ull ^ words[2]) * 0x9E3779B97F4A7C15ull ^ words[3] ^ (u64)compare << 63 ^ (u64)sharp << 62;
     __strong id<MTLSamplerState> &have = samplers[key];
     if (have) return have;
     gcn_sampler_desc about;
@@ -685,7 +685,7 @@ id<MTLSamplerState> sampler_of(const u32 *words, bool compare) {
     made.minFilter = about.xy_min_filter & 1 ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
     made.mipFilter = about.mip_filter == 2 ? MTLSamplerMipFilterLinear : about.mip_filter == 1 ? MTLSamplerMipFilterNearest : MTLSamplerMipFilterNotMipmapped;
     static const u32 most = MAX((u32)option(SET_ANISOTROPY), 1u);
-    made.maxAnisotropy = about.xy_min_filter >= 2 ? MIN(most, 1u << MIN(about.max_aniso, 4)) : 1;
+    made.maxAnisotropy = sharp && about.xy_min_filter >= 2 ? MIN(most, 1u << MIN(about.max_aniso, 4)) : 1;
     made.lodMinClamp = about.min_lod;
     made.lodMaxClamp = MAX(about.max_lod, about.min_lod);
     made.borderColor = about.border_color_type == 2 ? MTLSamplerBorderColorOpaqueWhite : about.border_color_type == 1 ? MTLSamplerBorderColorOpaqueBlack : MTLSamplerBorderColorTransparentBlack;

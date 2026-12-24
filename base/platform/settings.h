@@ -37,6 +37,7 @@ extern "C" {
     X(SYSTEM, LIGHT_WAITS, SWITCH, "1", "Switch: stop the whole GPU only for the arguments of indirect calls") \
     X(SYSTEM, SKIP_FAR, SWITCH, "1", "Leave out depth quads at the far end, which cannot change anything") \
     X(SYSTEM, SKIP_FILLS, SWITCH, "1", "Leave out fills of the compression tables of the PS4 GPU when they change nothing") \
+    X(SYSTEM, PLAIN_SHADOWS, SWITCH, "1", "Read textures without anisotropic filtering while drawing shadow maps") \
     X(SYSTEM, LATE_SKINNING, SWITCH, "1", "Leave the meshes nobody draws unbent until somebody draws them") \
     X(SYSTEM, LATE_WRITE_BACK, SWITCH, "1", "Return old pictures to the game's memory over the next frames instead of stopping the GPU") \
     X(SYSTEM, KEEP_IMAGES, SWITCH, "1", "Remember the pictures and targets found until something at their address changes, instead of looking again") \

@@ -24,6 +24,7 @@ struct Pass {
             if (color.image) return false;
         return depth.image;
     }
+    bool shadow(void) const { return !stencil && only_depth(); }
 };
 
 enum { KIND_PLAIN, KIND_CAPTURE, KIND_EXPAND };

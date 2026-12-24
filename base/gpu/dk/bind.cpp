@@ -89,7 +89,7 @@ void textures_prepare(Stage &stage, Bound &bound) {
     }
 }
 
-bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where, u32 groups) {
+bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where, u32 groups, bool sharp) {
     store_start();
     Built *shader = stage.shader;
     const PackEntry *pack = shader->pack;
@@ -208,7 +208,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
         if (number != UINT16_MAX) {
             u32 words[4] = {};
             gcn_shader_fetch_sampler_sharp(shader->shader, number, stage.flat.data(), words);
-            sampler = sampler_of(words, shader->samplers[number].is_depth);
+            sampler = sampler_of(words, shader->samplers[number].is_depth, sharp);
         }
         handles[slot] = dkMakeTextureHandle(bound.images[image][0], sampler);
     }

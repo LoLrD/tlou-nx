@@ -84,7 +84,7 @@ void dispatch_send(const GpuState *state, Stage &stage, const Bound &bound, cons
     const u32 *size = stage.shader->info.workgroup_size;
     u32 counts[3] = {};
     for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
-    bool aligned = stage_bind(state, stage, bound, DkStage_Compute, counts[0] * counts[1] * counts[2]);
+    bool aligned = stage_bind(state, stage, bound, DkStage_Compute, counts[0] * counts[1] * counts[2], true);
     images_fill(fill_of(stage, groups));
     if (!groups) hazards.arguments(arguments, 12);
     hazards_place(!groups);
@@ -164,10 +164,12 @@ void render_draw(const GpuState *state, const Draw *draw) {
     }
     for (const Bound &bound : bounds) layers_settle(bound);
     if (!pass_continues(pass, bounds)) pass_begin(pass);
+    static const bool unfiltered = option(SET_PLAIN_SHADOWS);
+    bool sharp = !unfiltered || !pass.shadow();
     const DkShader *codes[2] = {};
     auto bind = [&] {
         for (u32 k = 0; k < 2; ++k)
-            if (Built *shader = stages[k].shader) codes[k] = stage_bind(state, stages[k], bounds[k], k ? DkStage_Fragment : DkStage_Vertex, 0) && shader->fast ? shader->fast : shader->code;
+            if (Built *shader = stages[k].shader) codes[k] = stage_bind(state, stages[k], bounds[k], k ? DkStage_Fragment : DkStage_Vertex, 0, sharp) && shader->fast ? shader->fast : shader->code;
         for (const Target &color : pass.colors)
             if (color.image) hazards.image(color.image->marks, Use::Draw);
         if (pass.depth.image) hazards.image(pass.depth.image->marks, pass.depth_write || registers.depth_control.stencil_enable ? Use::Draw : Use::Sample);

@@ -111,10 +111,10 @@ void buffers_bind(const GpuState *state, Stage &stage, id<MTLCommandEncoder> whe
     }
 }
 
-id<MTLSamplerState> sampler_at(Stage &stage, size_t k) {
+id<MTLSamplerState> sampler_at(Stage &stage, size_t k, bool sharp) {
     u32 words[4] = {};
     gcn_shader_fetch_sampler_sharp(stage.shader->shader, (u32)k, stage.flat.data(), words);
-    return sampler_of(words, stage.shader->samplers[k].is_depth);
+    return sampler_of(words, stage.shader->samplers[k].is_depth, sharp);
 }
 
 void outputs_save(u64 hash, const Bound &bound) {
@@ -145,7 +145,7 @@ Span index_convert(PrimitiveType type, const Draw *draw, u32 *count) {
     return span;
 }
 
-void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, bool fragment) {
+void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, bool fragment, bool sharp) {
     id<MTLRenderCommandEncoder> to = encoder;
     buffers_bind(state, stage, to, false, 0, [&](id<MTLBuffer> buffer, u64 offset, u32 slot) {
         if (fragment) [to setFragmentBuffer:buffer offset:offset atIndex:slot];
@@ -159,8 +159,8 @@ void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, bool fr
     for (size_t k = 0; k < stage.shader->samplers.size(); ++k) {
         u32 slot = stage.shader->samplers[k].msl_sampler;
         if (slot >= 16) continue;
-        if (fragment) [to setFragmentSamplerState:sampler_at(stage, k) atIndex:slot];
-        else [to setVertexSamplerState:sampler_at(stage, k) atIndex:slot];
+        if (fragment) [to setFragmentSamplerState:sampler_at(stage, k, sharp) atIndex:slot];
+        else [to setVertexSamplerState:sampler_at(stage, k, sharp) atIndex:slot];
     }
 }
 
@@ -271,7 +271,7 @@ bool dispatch_send(const GpuState *state, Stage &stage, Bound &bound, const u32 
     for (u32 k = 0; k < stage.shader->info.msl_num_textures && k < 128; ++k)
         if (bound.textures[k]) [to setTexture:bound.textures[k] atIndex:k];
     for (size_t k = 0; k < stage.shader->samplers.size(); ++k)
-        if (stage.shader->samplers[k].msl_sampler < 16) [to setSamplerState:sampler_at(stage, k) atIndex:stage.shader->samplers[k].msl_sampler];
+        if (stage.shader->samplers[k].msl_sampler < 16) [to setSamplerState:sampler_at(stage, k, true) atIndex:stage.shader->samplers[k].msl_sampler];
     for (Image *image : bound.sampled) hazards.image(image->marks, Use::Sample);
     for (Image *image : bound.written) hazards.image(image->marks, Use::Store);
     if (!groups) hazards.range(arguments, 12, false);
@@ -378,8 +378,9 @@ void render_draw(const GpuState *state, const Draw *draw) {
         if (late.wanted()) late_launch();
         if (!pass_continues(pass, bounds)) pass_begin(pass);
         state_set(registers, pass);
+        static const bool unfiltered = option(SET_PLAIN_SHADOWS);
         for (u32 k = 0; k < 2; ++k)
-            if (stages[k].shader) stage_bind(state, stages[k], bounds[k], k);
+            if (stages[k].shader) stage_bind(state, stages[k], bounds[k], k, !unfiltered || !pass.shadow());
         if (rectangle) {
             if (!rectangles(state, pass, stages, draw)) return void(++skipped[SKIP_KIND]);
         } else {
