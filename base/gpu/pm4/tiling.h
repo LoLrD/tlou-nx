@@ -1,0 +1,23 @@
+#pragma once
+
+#include "guest.h"
+#include "host.h"
+
+enum { MAX_LEVELS = 16 };
+
+typedef struct {
+    u32 width, height, depth, pitch, levels, layers, bits, tile_mode, bank_swizzle;
+    bool block, pow2, volume;
+} Surface;
+
+typedef struct {
+    u32 columns, rows, pitch, height, slices;
+    u64 offset, slice_size;
+    bool macro;
+} Level;
+
+u32 format_bits(u32 data_format);
+bool format_block(u32 data_format);
+u64 surface_layout(const Surface *surface, Level *levels);
+void surface_read(const Surface *surface, const Level *level, const u8 *tiled, u32 slice, u8 *linear, u64 row);
+void surface_write(const Surface *surface, const Level *level, u8 *tiled, u32 slice, const u8 *linear, u64 row);

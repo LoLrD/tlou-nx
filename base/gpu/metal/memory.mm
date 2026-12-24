@@ -1,0 +1,279 @@
+#include "metal.h"
+
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <string.h>
+#include <unordered_map>
+
+id<MTLDevice> device;
+u64 batch_number = 1, frame_number = 1;
+
+namespace {
+
+constexpr u64 CHUNK = 64ull << 20, ARENA = 16ull << 20, WRITTEN = 1ull << 20;
+
+struct Label {
+    u64 at, value, event;
+    u32 kind;
+    bool signal;
+};
+
+struct Chunk {
+    id<MTLBuffer> buffer;
+    u64 start, end;
+};
+
+id<MTLCommandQueue> queue;
+id<MTLCommandBuffer> commands;
+id<MTLRenderCommandEncoder> drawing;
+id<MTLComputeCommandEncoder> computing;
+id<MTLBlitCommandEncoder> copying;
+id<MTLFence> fence;
+std::vector<Label> labels;
+std::vector<id<MTLBuffer>> arenas, spare;
+u64 arena_used = ARENA, mappings_seen, work_done;
+std::unordered_map<u64, Chunk> chunks;
+id<MTLBuffer> pages;
+std::mutex guard;
+std::condition_variable finished;
+std::atomic<u64> completed;
+u32 *written;
+
+void begin(void) {
+    if (commands) return;
+    commands = [queue commandBuffer];
+}
+
+void completed_batch(id<MTLCommandBuffer> buffer, u64 number, const std::vector<Label> &list, const std::vector<id<MTLBuffer>> &used) {
+    if (buffer.error) say("GPU batch %llu failed: %s", number, buffer.error.localizedDescription.UTF8String);
+    for (const Label &label : list) {
+        if (label.kind) gpu_label_write(label.at, label.kind, label.value);
+        if (label.signal) gpu_event(label.event);
+    }
+    std::lock_guard<std::mutex> hold(guard);
+    spare.insert(spare.end(), used.begin(), used.end());
+    completed.store(number);
+    finished.notify_all();
+}
+
+}
+
+id<MTLRenderCommandEncoder> render_encoder(MTLRenderPassDescriptor *pass) {
+    encoder_end();
+    begin();
+    drawing = [commands renderCommandEncoderWithDescriptor:pass];
+    [drawing waitForFence:fence beforeStages:MTLRenderStageVertex];
+    ++work_done;
+    return drawing;
+}
+
+id<MTLComputeCommandEncoder> compute_encoder(void) {
+    if (computing) return computing;
+    encoder_end();
+    begin();
+    computing = [commands computeCommandEncoderWithDispatchType:MTLDispatchTypeSerial];
+    [computing waitForFence:fence];
+    ++work_done;
+    return computing;
+}
+
+id<MTLBlitCommandEncoder> blit_encoder(void) {
+    if (copying) return copying;
+    encoder_end();
+    begin();
+    copying = [commands blitCommandEncoder];
+    [copying waitForFence:fence];
+    ++work_done;
+    return copying;
+}
+
+void encoder_end(void) {
+    if (drawing) [drawing updateFence:fence afterStages:MTLRenderStageFragment], [drawing endEncoding];
+    if (computing) [computing updateFence:fence], [computing endEncoding];
+    if (copying) [copying updateFence:fence], [copying endEncoding];
+    drawing = nil;
+    computing = nil;
+    copying = nil;
+}
+
+void render_submit(void) {
+    if (!commands && labels.empty()) return;
+    encoder_end();
+    begin();
+    std::vector<Label> list;
+    list.swap(labels);
+    std::vector<id<MTLBuffer>> used;
+    used.swap(arenas);
+    arena_used = ARENA;
+    u64 number = batch_number++;
+    [commands addCompletedHandler:^(id<MTLCommandBuffer> buffer) { completed_batch(buffer, number, list, used); }];
+    [commands commit];
+    commands = nil;
+}
+
+static void wait_batch(u64 number) {
+    std::unique_lock<std::mutex> hold(guard);
+    finished.wait(hold, [number] { return completed.load() >= number; });
+}
+
+void render_drain(void) {
+    render_submit();
+    if (batch_number > 1) wait_batch(batch_number - 1);
+}
+
+void render_label(u64 at, u32 kind, u64 value, u64 event, bool signal) { labels.push_back({at, value, event, kind, signal}); }
+
+Span upload_room(u64 size, u8 **data) {
+    size = (size + 255) & ~255ull;
+    if (size > ARENA) {
+        id<MTLBuffer> big = [device newBufferWithLength:size options:MTLResourceStorageModeShared];
+        *data = (u8 *)big.contents;
+        return {big, 0, size};
+    }
+    if (arena_used + size > ARENA) {
+        std::lock_guard<std::mutex> hold(guard);
+        if (spare.empty()) spare.push_back([device newBufferWithLength:ARENA options:MTLResourceStorageModeShared]);
+        arenas.push_back(spare.back());
+        spare.pop_back();
+        arena_used = 0;
+    }
+    Span span = {arenas.back(), arena_used, size};
+    *data = (u8 *)span.buffer.contents + span.offset;
+    arena_used += size;
+    return span;
+}
+
+Span upload(const void *data, u64 size) {
+    u8 *to;
+    Span span = upload_room(size, &to);
+    memcpy(to, data, size);
+    return span;
+}
+
+Span guest_span(u64 at) {
+    if (u64 version = guest_mappings_version(); version != mappings_seen) {
+        chunks.clear();
+        pages = nil;
+        mappings_seen = version;
+    }
+    Chunk &chunk = chunks[at / CHUNK];
+    if (!chunk.buffer) {
+        u64 start, end, low = at / CHUNK * CHUNK;
+        if (!guest_mapping(at, &start, &end)) {
+            chunks.erase(at / CHUNK);
+            return {};
+        }
+        chunk.start = start > low ? start : low;
+        chunk.end = end < low + 2 * CHUNK ? end : low + 2 * CHUNK;
+        chunk.buffer = [device newBufferWithBytesNoCopy:(void *)chunk.start length:chunk.end - chunk.start options:MTLResourceStorageModeShared | MTLResourceHazardTrackingModeUntracked deallocator:nil];
+        if (!chunk.buffer) stop("Metal refused game memory %#llx-%#llx", chunk.start, chunk.end);
+    }
+    if (at < chunk.start || at >= chunk.end) return {};
+    return {chunk.buffer, at - chunk.start, chunk.end - at};
+}
+
+bool guest_present(u64 at, u64 size) {
+    u64 start, end;
+    return at >= 0x10000 && guest_mapping(at, &start, &end) && at + size <= end;
+}
+
+bool guest_read(void *context, u64 at, void *out, u64 size) {
+    if (!guest_present(at, size)) return false;
+    memcpy(out, (const void *)at, size);
+    return true;
+}
+
+Span guest_pages(void) {
+    if (!pages) {
+        pages = [device newBufferWithLength:GCN_GUEST_PAGES * 8 options:MTLResourceStorageModeShared];
+        for (u64 page = 0; page < GCN_GUEST_PAGES; ++page) {
+            u64 start, end, at = page << GCN_GUEST_PAGE_SHIFT;
+            if (!guest_mapping(at, &start, &end)) continue;
+            Span span = guest_span(at);
+            ((u64 *)pages.contents)[page] = span.buffer.gpuAddress + span.offset;
+        }
+    }
+    return {pages, 0, GCN_GUEST_PAGES * 8};
+}
+
+void use_guest_memory(id<MTLCommandEncoder> encoder, bool write) {
+    guest_pages();
+    MTLResourceUsage usage = write ? MTLResourceUsageRead | MTLResourceUsageWrite : MTLResourceUsageRead;
+    for (auto &[at, chunk] : chunks) {
+        if ([encoder conformsToProtocol:@protocol(MTLComputeCommandEncoder)]) [(id<MTLComputeCommandEncoder>)encoder useResource:chunk.buffer usage:usage];
+        else [(id<MTLRenderCommandEncoder>)encoder useResource:chunk.buffer usage:usage stages:MTLRenderStageVertex | MTLRenderStageFragment];
+    }
+}
+
+void guest_written(u64 at, u64 size) {
+    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) written[page % WRITTEN] = (u32)batch_number;
+}
+
+u64 guest_write_batch(u64 at, u64 size) {
+    u32 last = 0;
+    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) last = last > written[page % WRITTEN] ? last : written[page % WRITTEN];
+    return last;
+}
+
+void guest_wait(u64 at, u64 size) {
+    u64 batch = guest_write_batch(at, size);
+    if (batch <= completed.load()) return;
+    if (batch == batch_number) render_submit();
+    wait_batch(batch);
+}
+
+void render_write(u64 at, const u32 *values, u32 count, bool same) {
+    if (same) values += count - 1, count = 1;
+    Span to = guest_span(at), from = upload(values, count * 4);
+    if (!to.buffer) return;
+    [blit_encoder() copyFromBuffer:from.buffer sourceOffset:from.offset toBuffer:to.buffer destinationOffset:to.offset size:count * 4];
+    guest_written(at, count * 4);
+}
+
+void render_copy(u64 to, u64 from, u64 size) {
+    while (size) {
+        Span a = guest_span(to), b = guest_span(from);
+        if (!a.buffer || !b.buffer) return;
+        u64 piece = size < a.room ? size : a.room;
+        piece = piece < b.room ? piece : b.room;
+        [blit_encoder() copyFromBuffer:b.buffer sourceOffset:b.offset toBuffer:a.buffer destinationOffset:a.offset size:piece];
+        guest_written(to, piece);
+        to += piece;
+        from += piece;
+        size -= piece;
+    }
+}
+
+void render_fill(u64 to, u32 value, u64 size) {
+    if (image_meta_clear(to, size, value)) return;
+    bool bytes = value == (value & 0xFF) * 0x01010101u;
+    while (size) {
+        Span a = guest_span(to);
+        if (!a.buffer) return;
+        u64 piece = size < a.room ? size : a.room;
+        if (bytes) {
+            [blit_encoder() fillBuffer:a.buffer range:NSMakeRange(a.offset, piece) value:(u8)value];
+        } else {
+            u8 *data;
+            piece = piece < ARENA ? piece : ARENA;
+            Span from = upload_room(piece, &data);
+            for (u64 k = 0; k + 4 <= piece; k += 4) memcpy(data + k, &value, 4);
+            [blit_encoder() copyFromBuffer:from.buffer sourceOffset:from.offset toBuffer:a.buffer destinationOffset:a.offset size:piece];
+        }
+        guest_written(to, piece);
+        to += piece;
+        size -= piece;
+    }
+}
+
+bool render_start(void) {
+    device = MTLCreateSystemDefaultDevice();
+    if (!device) return false;
+    queue = [device newCommandQueueWithMaxCommandBufferCount:256];
+    fence = [device newFence];
+    written = (u32 *)calloc(WRITTEN, 4);
+    images_start();
+    say("Metal: %s, buffers up to %llu MB", device.name.UTF8String, (u64)device.maxBufferLength >> 20);
+    return true;
+}

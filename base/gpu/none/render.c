@@ -1,0 +1,13 @@
+#include "../pm4/render.h"
+
+bool render_start(void) { return false; }
+void render_draw(const GpuState *state, const Draw *draw) {}
+void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {}
+void render_label(u64 at, u32 kind, u64 value, u64 event, bool signal) {}
+void render_write(u64 at, const u32 *values, u32 count, bool same) {}
+void render_copy(u64 to, u64 from, u64 size) {}
+void render_fill(u64 to, u32 value, u64 size) {}
+void render_submit(void) {}
+void render_drain(void) {}
+void render_present(const Screen *screen) {}
+void render_print(void) {}

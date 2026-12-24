@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render.h"
 #include "runtime.h"
 
 enum {
@@ -13,13 +14,7 @@ enum {
     OP_INCREMENT_CE = 0x84, OP_INCREMENT_DE = 0x85, OP_WAIT_CE = 0x86, OP_WAIT_DE_DIFF = 0x88, OP_DRAW_INDEX_INDIRECT_COUNT_MULTI = 0x9D,
 };
 
-enum { FLIP_MARK = 0x68750777, COMPUTE_QUEUES = 64, CONTEXT_REGISTERS = 0x400, SHADER_REGISTERS = 0x400, UCONFIG_REGISTERS = 0x1000 };
-
-typedef struct {
-    u32 context[CONTEXT_REGISTERS], shader[SHADER_REGISTERS], uconfig[UCONFIG_REGISTERS];
-    u64 index_base, indirect_base;
-    u32 index_size, index_type, instances;
-} GpuState;
+enum { FLIP_MARK = 0x68750777, COMPUTE_QUEUES = 64 };
 
 typedef struct {
     u64 draws, dispatches, waits, labels, copies, copied, words, unknown;
@@ -35,5 +30,6 @@ u32 gpu_map_compute(u64 ring, u32 words, u32 *read_pointer);
 void gpu_ring(u32 queue, u32 offset);
 u64 gpu_clock(void);
 void gpu_print(void);
+bool video_screen(i32 index, Screen *out);
 u64 *video_labels(void);
 i32 video_submit(i32 index, i64 argument);

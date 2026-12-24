@@ -20,12 +20,12 @@ def escape(path: Path | str) -> str:
     return str(path).replace("$", "$$").replace(" ", "$ ").replace(":", "$:")
 
 
-def sources(target: str, game: Path) -> tuple[list[Path], list[Path]]:
+def sources(target: str, game: Path, renderer: str) -> tuple[list[Path], list[Path], list[Path]]:
     own = []
-    for folder in (ROOT / "base" / "runtime", ROOT / "base" / "platform" / TARGETS[target]["platform"], ROOT / "base" / "gpu" / "pm4", game / "natives"):
+    for folder in (ROOT / "base" / "runtime", ROOT / "base" / "platform" / TARGETS[target]["platform"], ROOT / "base" / "gpu" / "pm4", ROOT / "base" / "gpu" / renderer, game / "natives"):
         own += sorted(p for p in folder.glob("*") if p.suffix in (".c", ".S", ".m"))
     generated = sorted((ROOT / "generated").glob("*.c")) + [ROOT / "generated" / "image.S"]
-    return own, generated
+    return own, generated, sorted((ROOT / "base" / "third_party").glob("*/*.c"))
 
 
 def main() -> int:
@@ -33,13 +33,14 @@ def main() -> int:
     parser.add_argument("target", choices=TARGETS)
     parser.add_argument("--game", default="tlou")
     parser.add_argument("--ordered", action="store_true")
+    parser.add_argument("--renderer", default="none")
     args = parser.parse_args()
     game = ROOT / "games" / args.game
     folder = ROOT / "out" / args.target
     folder.mkdir(parents=True, exist_ok=True)
-    own, generated = sources(args.target, game)
+    own, generated, borrowed = sources(args.target, game, args.renderer)
     flags = [*TARGETS[args.target]["flags"], *COMMON, f"-DGUEST_ORDERED={int(args.ordered)}",
-             *(f"-I{ROOT / path}" for path in ("base/recomp", "base/runtime", "base/platform", "generated"))]
+             *(f"-I{ROOT / path}" for path in ("base/recomp", "base/runtime", "base/platform", "base/third_party", "generated"))]
     cache = "ccache " if shutil.which("ccache") else ""
     lines = ["ninja_required_version = 1.10", f"flags = {' '.join(flags)}", "",
              "rule quiet", f"  command = {cache}clang $flags {' '.join(QUIET)} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
@@ -49,7 +50,7 @@ def main() -> int:
              "rule link", "  command = clang -target arm64-apple-macos15 -o $out @$out.rsp $libraries", "  rspfile = $out.rsp",
              "  rspfile_content = $in", "  description = link $out", ""]
     objects = []
-    for rule, group in (("quiet", generated), ("strict", own)):
+    for rule, group in (("quiet", generated), ("quiet", borrowed), ("strict", own)):
         for source in group:
             target = folder / "obj" / source.relative_to(ROOT).with_suffix(source.suffix + ".o")
             lines.append(f"build {escape(target)}: {rule} {escape(source)}")

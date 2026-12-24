@@ -1,0 +1,50 @@
+#pragma once
+
+#include "guest.h"
+#include "host.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum { REGISTERS = 0xD000, CONFIG_BASE = 0x2000, SHADER_BASE = 0x2C00, CONTEXT_BASE = 0xA000, UCONFIG_BASE = 0xC000 };
+enum { LABEL_32 = 1, LABEL_64 = 2, LABEL_CLOCK = 3 };
+
+typedef struct {
+    u32 registers[REGISTERS];
+    u64 index_base, indirect_base;
+    u32 index_size, index_type, instances;
+} GpuState;
+
+typedef struct {
+    bool indexed, indirect;
+    u32 count, first, instances, index_type, index_room;
+    u64 indices, arguments, counter;
+    u32 draws, stride, vertex_slot, instance_slot;
+} Draw;
+
+typedef struct {
+    u64 address;
+    u32 width, height, pitch, format, tiling;
+} Screen;
+
+bool render_start(void);
+void render_draw(const GpuState *state, const Draw *draw);
+void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments);
+void render_label(u64 at, u32 kind, u64 value, u64 event, bool signal);
+void render_write(u64 at, const u32 *values, u32 count, bool same);
+void render_copy(u64 to, u64 from, u64 size);
+void render_fill(u64 to, u32 value, u64 size);
+void render_submit(void);
+void render_drain(void);
+void render_present(const Screen *screen);
+void render_print(void);
+
+void gpu_label_write(u64 at, u32 kind, u64 value);
+void gpu_event(u64 id);
+bool guest_mapping(u64 at, u64 *start, u64 *end);
+u64 guest_mappings_version(void);
+
+#ifdef __cplusplus
+}
+#endif

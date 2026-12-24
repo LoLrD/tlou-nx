@@ -1,4 +1,4 @@
-#include "runtime.h"
+#include "../gpu/pm4/pm4.h"
 
 #include <string.h>
 
@@ -58,6 +58,12 @@ static void refresh(void *unused) {
         __atomic_add_fetch(&flips, 1, __ATOMIC_RELAXED);
         for (u32 k = 0; k < waiting; ++k) queue_trigger(waiters[k].queue, FLIP_EVENT, FILTER_VIDEO, argument << 16, NULL);
     }
+}
+
+bool video_screen(i32 index, Screen *out) {
+    if (index < 0 || index >= BUFFERS || !buffers[index]) return false;
+    *out = (Screen){buffers[index], attribute.width, attribute.height, attribute.pitch, attribute.format, attribute.tiling};
+    return true;
 }
 
 void video_start(void) {

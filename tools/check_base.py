@@ -12,7 +12,7 @@ SOURCES = {".c", ".cpp", ".h", ".hpp", ".s", ".S", ".py", ".sh", ".cmake", ".txt
 def main() -> int:
     found = []
     for path in sorted((ROOT / "base").rglob("*")):
-        if path.suffix not in SOURCES or not path.is_file():
+        if path.suffix not in SOURCES or not path.is_file() or "third_party" in path.parts:
             continue
         for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
             if NAMES.search(line) or ADDRESSES.search(line):

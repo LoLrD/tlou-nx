@@ -35,6 +35,7 @@ static struct {
 static u32 waiter_count;
 static GpuCounters counters;
 static u8 *constant_memory;
+static bool rendering;
 
 u64 gpu_clock(void) { return host_now() / 10; }
 
@@ -45,17 +46,26 @@ void gpu_print(void) {
 
 static u64 pair(const u32 *at) { return at[0] | (u64)at[1] << 32; }
 
-static void signal_event(u64 id) {
+void gpu_event(u64 id) {
     for (u32 k = 0; k < waiter_count; ++k)
         if (waiters[k].id == id) queue_trigger(waiters[k].queue, id, FILTER_GRAPHICS, (i64)id, NULL);
 }
 
-static void write_label(u64 at, u32 select, u64 value) {
-    ++counters.labels;
+void gpu_label_write(u64 at, u32 select, u64 value) {
     if (select == 1) __atomic_store_n((u32 *)at, (u32)value, __ATOMIC_RELEASE);
     else if (select == 2) __atomic_store_n((u64 *)at, value, __ATOMIC_RELEASE);
     else if (select == 3 || select == 4) __atomic_store_n((u64 *)at, gpu_clock(), __ATOMIC_RELEASE);
     host_wake((u32 *)at, true);
+}
+
+static void label(u64 at, u32 select, u64 value, u64 event, bool signal) {
+    ++counters.labels;
+    if (rendering) {
+        render_label(at, select, value, event, signal);
+        return;
+    }
+    if (select) gpu_label_write(at, select, value);
+    if (signal) gpu_event(event);
 }
 
 static bool satisfied(u32 function, u32 value, u32 reference) {
@@ -73,19 +83,64 @@ static bool satisfied(u32 function, u32 value, u32 reference) {
 static void copy_data(u32 control, const u32 *body) {
     u64 size = body[5] & 0x1FFFFF, from = pair(body + 1), to = pair(body + 3);
     u32 source = control >> 29 & 3, target = control >> 20 & 3;
-    if (target == 1 || source == 1) return;
+    bool registers = body[5] >> 26 & 3;
+    if (target == 1 || source == 1 || registers) return;
     ++counters.copies;
     counters.copied += size;
+    if (rendering) {
+        if (source == 2) render_fill(to, body[1], size);
+        else render_copy(to, from, size);
+        return;
+    }
     if (source == 2)
         for (u64 k = 0; k + 4 <= size; k += 4) *(u32 *)(to + k) = body[1];
     else
         memmove((void *)to, (const void *)from, size);
 }
 
-static void set(u32 *bank, u32 limit, const u32 *body, u32 count) {
-    u32 first = body[0] & 0xFFFF;
-    if (first + count - 1 > limit) return;
-    memcpy(bank + first, body + 1, (count - 1) * 4);
+static void set(GpuState *state, u32 base, const u32 *body, u32 count) {
+    u32 first = base + (body[0] & 0xFFFF);
+    if (first + count - 1 > REGISTERS) return;
+    memcpy(state->registers + first, body + 1, (count - 1) * 4);
+}
+
+static void draw(GpuState *state, u32 operation, const u32 *body) {
+    ++counters.draws;
+    if (!rendering) return;
+    Draw d = {.instances = state->instances ? state->instances : 1, .index_type = state->index_type & 1, .indices = state->index_base, .index_room = state->index_size, .draws = 1};
+    switch (operation) {
+    case OP_DRAW_INDEX_2:
+        d.indexed = true;
+        d.index_room = body[0];
+        d.indices = pair(body + 1);
+        d.count = body[3];
+        break;
+    case OP_DRAW_INDEX_OFFSET_2:
+        d.indexed = true;
+        d.first = body[1];
+        d.count = body[2];
+        break;
+    case OP_DRAW_INDEX_AUTO: d.count = body[0]; break;
+    default:
+        d.indirect = true;
+        d.indexed = operation == OP_DRAW_INDEX_INDIRECT || operation == OP_DRAW_INDEX_INDIRECT_MULTI;
+        d.arguments = state->indirect_base + body[0];
+        d.vertex_slot = body[1] & 0xFFFF;
+        d.instance_slot = body[2] & 0xFFFF;
+        if (operation == OP_DRAW_INDIRECT_MULTI || operation == OP_DRAW_INDEX_INDIRECT_MULTI) {
+            d.draws = body[4];
+            d.counter = body[3] >> 30 & 1 ? pair(body + 5) : 0;
+            d.stride = body[7];
+        }
+    }
+    render_draw(state, &d);
+}
+
+static void dispatch(GpuState *state, u32 operation, const u32 *body, bool compute) {
+    ++counters.dispatches;
+    if (!rendering) return;
+    if (operation == OP_DISPATCH_DIRECT) render_dispatch(state, body, 0);
+    else render_dispatch(state, NULL, compute ? pair(body) : state->indirect_base + body[0]);
 }
 
 static bool waits(const u32 *body) {
@@ -122,16 +177,19 @@ static bool advance(Line *line, Cursor *cursor) {
         if (type != 3) stop("GPU line %u: bad packet %08x at %p", line->id, header, (const void *)span->at);
         const u32 *body = span->at + 1;
         u32 count = (header >> 16 & 0x3FFF) + 1, operation = header >> 8 & 0xFF;
-        if (operation == OP_WAIT_REG_MEM && waits(body)) return false;
+        if (operation == OP_WAIT_REG_MEM && waits(body)) {
+            if (rendering) render_submit();
+            return false;
+        }
         span->at += count + 1;
         counters.words += count + 1;
         switch (operation) {
         case OP_NOP: case OP_CONTEXT_CONTROL: case OP_PFP_SYNC_ME: case OP_SURFACE_SYNC: case OP_ACQUIRE_MEM: case OP_EVENT_WRITE: case OP_REWIND:
         case OP_INCREMENT_CE: case OP_INCREMENT_DE: case OP_WAIT_CE: case OP_WAIT_DE_DIFF: case OP_CLEAR_STATE:
             break;
-        case OP_SET_CONTEXT: set(state->context, CONTEXT_REGISTERS, body, count); break;
-        case OP_SET_SHADER: set(state->shader, SHADER_REGISTERS, body, count); break;
-        case OP_SET_UCONFIG: set(state->uconfig, UCONFIG_REGISTERS, body, count); break;
+        case OP_SET_CONTEXT: set(state, CONTEXT_BASE, body, count); break;
+        case OP_SET_SHADER: set(state, SHADER_BASE, body, count); break;
+        case OP_SET_UCONFIG: set(state, UCONFIG_BASE, body, count); break;
         case OP_SET_CONFIG: break;
         case OP_SET_BASE: state->indirect_base = pair(body + 1); break;
         case OP_INDEX_BASE: state->index_base = pair(body); break;
@@ -140,23 +198,26 @@ static bool advance(Line *line, Cursor *cursor) {
         case OP_NUM_INSTANCES: state->instances = body[0]; break;
         case OP_DRAW_INDEX_2: case OP_DRAW_INDEX_AUTO: case OP_DRAW_INDEX_OFFSET_2: case OP_DRAW_INDIRECT: case OP_DRAW_INDEX_INDIRECT:
         case OP_DRAW_INDIRECT_MULTI: case OP_DRAW_INDEX_INDIRECT_MULTI:
-            ++counters.draws;
+            draw(state, operation, body);
             break;
-        case OP_DISPATCH_DIRECT: case OP_DISPATCH_INDIRECT: ++counters.dispatches; break;
+        case OP_DISPATCH_DIRECT: case OP_DISPATCH_INDIRECT: dispatch(state, operation, body, line->id); break;
         case OP_EVENT_WRITE_EOP:
-            write_label(body[1] | (u64)(body[2] & 0xFFFF) << 32, body[2] >> 29, pair(body + 3));
-            if (body[2] >> 24 & 3) signal_event(EVENT_GRAPHICS);
+            label(body[1] | (u64)(body[2] & 0xFFFF) << 32, body[2] >> 29, pair(body + 3), EVENT_GRAPHICS, body[2] >> 24 & 3);
             break;
         case OP_EVENT_WRITE_EOS:
-            if (body[2] >> 29 == 2) write_label(body[1] | (u64)(body[2] & 0xFFFF) << 32, 1, body[3]);
+            if (body[2] >> 29 == 2) label(body[1] | (u64)(body[2] & 0xFFFF) << 32, LABEL_32, body[3], 0, false);
             break;
         case OP_RELEASE_MEM:
-            write_label(pair(body + 2), body[1] >> 29, pair(body + 4));
-            if (body[1] >> 24 & 7) signal_event(line->id ? (line->id - 1) % 7 : EVENT_GRAPHICS);
+            label(pair(body + 2), body[1] >> 29, pair(body + 4), line->id ? (line->id - 1) % 7 : EVENT_GRAPHICS, body[1] >> 24 & 7);
             break;
         case OP_WRITE_DATA: {
             u32 *to = (u32 *)pair(body + 1);
             bool same = body[0] >> 16 & 1;
+            if (rendering) {
+                render_write(pair(body + 1), body + 3, count - 3, same);
+                ++counters.labels;
+                break;
+            }
             for (u32 k = 3; k < count; ++k) __atomic_store_n(same ? to : to + k - 3, body[k], __ATOMIC_RELEASE);
             ++counters.labels;
             host_wake(to, true);
@@ -184,6 +245,8 @@ static bool step(Line *line) {
         if (__atomic_load_n(&line->tail, __ATOMIC_ACQUIRE) == line->head) return false;
         Job job = line->jobs[line->head % JOBS];
         if (job.kind == JOB_FLIP) {
+            Screen screen;
+            if (rendering && video_screen(job.index, &screen)) render_present(&screen);
             video_submit(job.index, job.argument);
         } else {
             cursor->stack[0] = (Span){job.commands, job.commands + job.words};
@@ -192,6 +255,7 @@ static bool step(Line *line) {
         }
     }
     if (cursor->busy && !advance(line, cursor)) return false;
+    if (cursor->busy && rendering) render_submit();
     cursor->busy = false;
     __atomic_add_fetch(&line->head, 1, __ATOMIC_RELEASE);
     __atomic_add_fetch(&done, 1, __ATOMIC_SEQ_CST);
@@ -217,6 +281,8 @@ static void gpu_main(void *unused) {
 
 void graphics_start(void) {
     constant_memory = calloc(1, 256 << 10);
+    rendering = option("RENDER", 1) && render_start();
+    say("renderer: %s", rendering ? "on" : "off, commands are only counted");
     for (u32 k = 0; k <= COMPUTE_QUEUES; ++k) lines[k].id = k;
     if (!host_thread_start(gpu_main, NULL, 1 << 20, "gpu commands")) stop("cannot start the GPU thread");
 }
