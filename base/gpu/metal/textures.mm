@@ -50,6 +50,16 @@ u64 fingerprint(u64 at, u64 size) {
 
 bool compressed(MTLPixelFormat format) { return format >= MTLPixelFormatBC1_RGBA && format <= MTLPixelFormatBC7_RGBAUnorm_sRGB; }
 
+MTLPixelFormat linear(MTLPixelFormat format) {
+    switch (format) {
+    case MTLPixelFormatBC1_RGBA_sRGB: return MTLPixelFormatBC1_RGBA;
+    case MTLPixelFormatBC2_RGBA_sRGB: return MTLPixelFormatBC2_RGBA;
+    case MTLPixelFormatBC3_RGBA_sRGB: return MTLPixelFormatBC3_RGBA;
+    case MTLPixelFormatBC7_RGBAUnorm_sRGB: return MTLPixelFormatBC7_RGBAUnorm;
+    default: return format;
+    }
+}
+
 void retire(Image *image) {
     ++changes;
     for (u32 k = 1; k < image->surface.levels; ++k) {
@@ -194,10 +204,10 @@ id<MTLTexture> create(const Surface &surface, MTLPixelFormat format, bool depth)
     return texture;
 }
 
-bool fits(const Image *image, const Surface &wanted, const Level &level, bool depth) {
+bool fits(const Image *image, const Surface &wanted, const Level &level, MTLPixelFormat format, bool depth) {
     const Surface &have = image->surface;
     return have.bits == wanted.bits && have.block == wanted.block && have.volume == wanted.volume && image->levels[0].pitch == level.pitch && image->levels[0].height == level.height &&
-           have.levels >= wanted.levels && have.layers >= wanted.layers && have.depth >= wanted.depth && have.tile_mode == wanted.tile_mode && (!depth || image->is_depth);
+           have.levels >= wanted.levels && have.layers >= wanted.layers && have.depth >= wanted.depth && have.tile_mode == wanted.tile_mode && (!depth || image->is_depth) && (!wanted.block || linear(image->format) == linear(format));
 }
 
 void resize(Image *image, const Surface &wanted) {
@@ -236,14 +246,14 @@ Place find(u64 address, const Surface &wanted, MTLPixelFormat format, bool depth
         if (best.image) return best;
         auto whole = images.equal_range(address);
         for (auto at = whole.first; at != whole.second; ++at)
-            if (at->second->surface.levels > 1 && !at->second->surface.volume && fits(at->second, wanted, levels[0], depth)) return {at->second, 0};
+            if (at->second->surface.levels > 1 && !at->second->surface.volume && fits(at->second, wanted, levels[0], format, depth)) return {at->second, 0};
     }
     auto range = images.equal_range(address);
     for (auto at = range.first; at != range.second; ++at) {
         Image *image = at->second;
         Surface there = wanted;
         if (depth) there.layers = MIN(wanted.layers, image->surface.layers);
-        if (!fits(image, there, levels[0], depth)) continue;
+        if (!fits(image, there, levels[0], format, depth)) continue;
         if (there.layers < wanted.layers) {
             there = image->surface;
             there.layers = wanted.layers;
