@@ -60,6 +60,7 @@ void files_start(void) {
         snprintf(path, sizeof path, "%s%s", mounts[k].root(), mounts[k].folder);
         mkdir(path, 0755);
     }
+    saves_start();
 }
 
 #if HOST_MAC
@@ -113,8 +114,11 @@ static i32 open_file(const char *path, i32 flags, bool posix) {
     int host = -1;
     DIR *folder = NULL;
     Packed *packed = NULL;
+    bool writes = flags & (3 | OPEN_CREATE | OPEN_TRUNCATE);
     if (!guest_path(path, real, sizeof real)) {
         errno = ENOENT;
+    } else if (writes && !(save_changes(path) && guest_path(path, real, sizeof real))) {
+        errno = EIO;
     } else {
         struct stat about;
         bool is_folder = !stat(real, &about) && S_ISDIR(about.st_mode);
@@ -254,6 +258,7 @@ void IMPORT(sceKernelSync)(void) {}
 #define WITH_PATH(name, action)                                                                                        \
     i32 IMPORT(name)(const char *path, i64 value) {                                                                    \
         char real[1024];                                                                                               \
+        if (!save_changes(path)) return SCE_ERROR(GUEST_EIO);                                                          \
         if (!guest_path(path, real, sizeof real)) return SCE_ERROR(GUEST_ENOENT);                                      \
         return (i32)done(action, false);                                                                               \
     }
@@ -264,6 +269,7 @@ WITH_PATH(sceKernelRmdir, rmdir(real))
 WITH_PATH(sceKernelUtimes, 0)
 i32 IMPORT(sceKernelRename)(const char *from, const char *to) {
     char a[1024], b[1024];
+    if (!save_changes(from) || !save_changes(to)) return SCE_ERROR(GUEST_EIO);
     if (!guest_path(from, a, sizeof a) || !guest_path(to, b, sizeof b)) return SCE_ERROR(GUEST_ENOENT);
     return (i32)done(rename(a, b), false);
 }

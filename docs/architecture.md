@@ -32,6 +32,13 @@ recorded shaders ──► tools/shaders/pack ──► shaders.bin, inside the 
 One pool holds the direct and flexible memory of the PS4 and is mapped where the game expects it. On the Switch it is
 committed on first touch, 2 MB at a time. The GPU sees the same memory without copies.
 
+## Saves
+
+A save is the folder `save/<NAME>` of the user's folder, its title and picture are in `sce_sys` inside it. The first write after
+a mount copies the folder to `<NAME>.part`, and the game reads and writes there. Unmounting renames it to `<NAME>.ready`, which
+means it is whole, and puts it in the place of the old one, which waits as `<NAME>.old`. The card cannot rename onto something
+that exists, so there is a moment without `<NAME>`; the next start finishes the swap or goes back to the old save.
+
 ## GPU
 
 - `base/gpu/pm4` decodes the PS4 command buffers. Labels, waits and writes of the command processor live here, and so does

@@ -1,3 +1,4 @@
+#include "folders.h"
 #include "runtime.h"
 
 #include <dirent.h>
@@ -8,6 +9,13 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+#define PART ".part"
+#define READY ".ready"
+#define OLD ".old"
+#define SYSTEM "/sce_sys"
+#define ABOUT SYSTEM "/about"
+#define ICON SYSTEM "/icon0.png"
 
 enum { SLOTS = 4, NAME = 32, LISTED = 64, CREATE = 4, CREATE_OR_OPEN = 32, BLOCKS = 32768 };
 enum {
@@ -81,7 +89,12 @@ typedef struct {
 _Static_assert(sizeof(SaveAbout) == 1328, "save description layout");
 _Static_assert(sizeof(MountResult) == 64, "mount result layout");
 
-static char slots[SLOTS][NAME];
+typedef struct {
+    char name[NAME];
+    bool staged;
+} Slot;
+
+static Slot slots[SLOTS];
 static u32 guard;
 static u32 sort_key, sort_order;
 static Dialog save_dialog, message_dialog;
@@ -91,9 +104,75 @@ static void folder_of(char *out, size_t size, const char *name, const char *rest
     snprintf(out, size, "%s/save/%s%s", host_user_folder(), name, rest);
 }
 
-static void about_write(const char *name, const SaveAbout *about) {
+static void slot_folder(char *out, size_t size, i32 slot, const char *rest) {
+    char inner[1024];
+    snprintf(inner, sizeof inner, "%s%s", slots[slot].staged ? PART : "", rest);
+    folder_of(out, size, slots[slot].name, inner);
+}
+
+static bool save_finish(const char *name) {
+    char now[1024], ready[1024], old[1024];
+    folder_of(now, sizeof now, name, "");
+    folder_of(ready, sizeof ready, name, READY);
+    folder_of(old, sizeof old, name, OLD);
+    if (folder_exists(ready)) {
+        if (folder_exists(now)) {
+            folder_remove(old);
+            if (rename(now, old)) return false;
+        }
+        if (rename(ready, now)) return false;
+    } else if (!folder_exists(now) && folder_exists(old)) {
+        return !rename(old, now);
+    }
+    folder_remove(old);
+    return true;
+}
+
+static bool save_stage(i32 slot) {
+    if (slots[slot].staged) return true;
+    char now[1024], part[1024];
+    folder_of(now, sizeof now, slots[slot].name, "");
+    folder_of(part, sizeof part, slots[slot].name, PART);
+    folder_remove(part);
+    return slots[slot].staged = folder_exists(now) ? folder_copy(now, part) : !mkdir(part, 0755);
+}
+
+static bool save_commit(i32 slot) {
+    if (!slots[slot].staged) return true;
+    char part[1024], ready[1024];
+    folder_of(part, sizeof part, slots[slot].name, PART);
+    folder_of(ready, sizeof ready, slots[slot].name, READY);
+    slots[slot].staged = false;
+    folder_remove(ready);
+    return folder_flush(part) && !rename(part, ready) && save_finish(slots[slot].name);
+}
+
+void saves_start(void) {
+    static char names[LISTED][NAME];
     char path[1024];
-    folder_of(path, sizeof path, name, ".about");
+    u32 count = 0;
+    folder_of(path, sizeof path, "", "");
+    DIR *folder = opendir(path);
+    if (!folder) stop("no save folder %s", path);
+    for (struct dirent *entry; count < LISTED && (entry = readdir(folder));) {
+        char *suffix = strchr(entry->d_name, '.');
+        if (!suffix || suffix == entry->d_name || suffix - entry->d_name >= NAME) continue;
+        if (strcmp(suffix, PART) && strcmp(suffix, READY) && strcmp(suffix, OLD)) continue;
+        snprintf(names[count++], NAME, "%.*s", (int)(suffix - entry->d_name), entry->d_name);
+    }
+    closedir(folder);
+    for (u32 k = 0; k < count; ++k) {
+        folder_of(path, sizeof path, names[k], PART);
+        folder_remove(path);
+        say("save %s was left half written, %s", names[k], save_finish(names[k]) ? "a whole one is in place" : "and cannot be put right");
+    }
+}
+
+static void about_write(i32 slot, const SaveAbout *about) {
+    char path[1024];
+    slot_folder(path, sizeof path, slot, SYSTEM);
+    mkdir(path, 0755);
+    slot_folder(path, sizeof path, slot, ABOUT);
     FILE *file = fopen(path, "wb");
     if (!file) stop("cannot write %s", path);
     SaveAbout copy = *about;
@@ -101,11 +180,19 @@ static void about_write(const char *name, const SaveAbout *about) {
     fwrite(&copy, sizeof copy, 1, file);
     fclose(file);
 }
-static SaveAbout about_read(const char *name) {
-    SaveAbout about = {0};
+static FILE *about_open(const char *name, bool staged) {
+    const char *places[] = {staged ? PART ABOUT : ABOUT, ".about"};
     char path[1024];
-    folder_of(path, sizeof path, name, ".about");
-    FILE *file = fopen(path, "rb");
+    FILE *file = NULL;
+    for (u32 k = 0; k < 2 && !file; ++k) {
+        folder_of(path, sizeof path, name, places[k]);
+        file = fopen(path, "rb");
+    }
+    return file;
+}
+static SaveAbout about_read(const char *name, bool staged) {
+    SaveAbout about = {0};
+    FILE *file = about_open(name, staged);
     if (file) {
         if (fread(&about, sizeof about, 1, file) != 1) about = (SaveAbout){0};
         fclose(file);
@@ -116,13 +203,20 @@ static SaveAbout about_read(const char *name) {
 static i32 slot_of(const char *point) {
     if (strncmp(point, "/savedata", 9)) return -1;
     i32 slot = point[9] - '0';
-    return slot >= 0 && slot < SLOTS && slots[slot][0] ? slot : -1;
+    return slot >= 0 && slot < SLOTS && slots[slot].name[0] ? slot : -1;
 }
 bool save_path(const char *path, char *out, size_t size) {
     i32 slot = slot_of(path);
     if (slot < 0) return false;
-    folder_of(out, size, slots[slot], path + 10);
+    slot_folder(out, size, slot, path + 10);
     return true;
+}
+bool save_changes(const char *path) {
+    lock_take(&guard);
+    i32 slot = slot_of(path);
+    bool fine = slot < 0 || save_stage(slot);
+    lock_give(&guard);
+    return fine;
 }
 
 i32 IMPORT(sceSaveDataInitialize3)(const void *parameters) { return 0; }
@@ -131,22 +225,23 @@ i32 IMPORT(sceSaveDataTerminate)(void) { return 0; }
 static i32 mount(const MountRequest *request, MountResult *result) {
     char path[1024];
     if (!named_well(request->name)) return (i32)BAD_PARAMETER;
+    if (!save_finish(request->name)) return (i32)INTERNAL;
     folder_of(path, sizeof path, request->name, "");
-    struct stat about;
-    bool exists = !stat(path, &about);
+    bool exists = folder_exists(path);
     if (exists && request->mode & CREATE) return (i32)EXISTS;
     if (!exists && !(request->mode & (CREATE | CREATE_OR_OPEN))) return (i32)NOT_FOUND;
     i32 slot = -1;
     for (i32 k = SLOTS - 1; k >= 0; --k) {
-        if (!strcmp(slots[k], request->name)) return (i32)ALREADY_MOUNTED;
-        if (!slots[k][0]) slot = k;
+        if (!strcmp(slots[k].name, request->name)) return (i32)ALREADY_MOUNTED;
+        if (!slots[k].name[0]) slot = k;
     }
     if (slot < 0) return (i32)FULL;
+    slots[slot] = (Slot){0};
+    strcpy(slots[slot].name, request->name);
     if (!exists) {
-        if (mkdir(path, 0755)) return (i32)INTERNAL;
-        about_write(request->name, &(SaveAbout){0});
+        if (!save_stage(slot)) return slots[slot].name[0] = 0, (i32)INTERNAL;
+        about_write(slot, &(SaveAbout){0});
     }
-    strcpy(slots[slot], request->name);
     *result = (MountResult){.created = !exists};
     snprintf(result->point, sizeof result->point, "/savedata%d", slot);
     say("save %s mounted at %s, %s", request->name, result->point, exists ? "opened" : "created");
@@ -161,14 +256,17 @@ i32 IMPORT(sceSaveDataMount2)(const MountRequest *request, MountResult *result) 
 i32 IMPORT(sceSaveDataUmount)(const char *point) {
     lock_take(&guard);
     i32 slot = slot_of(point);
-    if (slot >= 0) slots[slot][0] = 0;
+    bool staged = slot >= 0 && slots[slot].staged, fine = slot < 0 || save_commit(slot);
+    if (staged) say("save %s %s", slots[slot].name, fine ? "written" : "could not be put in place");
+    if (slot >= 0) slots[slot].name[0] = 0;
     lock_give(&guard);
-    return slot >= 0 ? 0 : (i32)NOT_FOUND;
+    return slot < 0 ? (i32)NOT_FOUND : fine ? 0 : (i32)INTERNAL;
 }
 i32 IMPORT(sceSaveDataSetParam)(const char *point, u32 kind, const void *data, u64 size) {
     i32 slot = slot_of(point);
     if (slot < 0) return (i32)NOT_MOUNTED;
-    SaveAbout about = about_read(slots[slot]);
+    if (!save_changes(point)) return (i32)INTERNAL;
+    SaveAbout about = about_read(slots[slot].name, true);
     switch (kind) {
     case 0: about = *(const SaveAbout *)data; break;
     case 1: snprintf(about.title, sizeof about.title, "%.*s", (int)size, (const char *)data); break;
@@ -177,14 +275,17 @@ i32 IMPORT(sceSaveDataSetParam)(const char *point, u32 kind, const void *data, u
     case 4: about.user = *(const u32 *)data; break;
     default: return (i32)BAD_PARAMETER;
     }
-    about_write(slots[slot], &about);
+    about_write(slot, &about);
     return 0;
 }
 i32 IMPORT(sceSaveDataSaveIcon)(const char *point, const SaveIcon *icon) {
     i32 slot = slot_of(point);
     if (slot < 0) return (i32)NOT_MOUNTED;
+    if (!save_changes(point)) return (i32)INTERNAL;
     char path[1024];
-    folder_of(path, sizeof path, slots[slot], ".png");
+    slot_folder(path, sizeof path, slot, SYSTEM);
+    mkdir(path, 0755);
+    slot_folder(path, sizeof path, slot, ICON);
     FILE *file = fopen(path, "wb");
     if (!file) return (i32)INTERNAL;
     bool written = fwrite(icon->data, 1, icon->size, file) == icon->size;
@@ -231,7 +332,7 @@ i32 IMPORT(sceSaveDataDirNameSearch)(const SearchRequest *request, SearchResult 
         if (!named_well(entry->d_name) || strchr(entry->d_name, '.')) continue;
         if (request->which.name && request->which.name[0] && !matches(entry->d_name, request->which.name)) continue;
         strcpy(saves[count].name, entry->d_name);
-        saves[count++].about = about_read(entry->d_name);
+        saves[count++].about = about_read(entry->d_name, false);
     }
     closedir(folder);
     sort_key = request->key;
@@ -287,7 +388,7 @@ i32 IMPORT(sceSaveDataDialogGetResult)(u8 *out) {
     char *name = *(char **)(out + 16);
     SaveAbout *about = *(SaveAbout **)(out + 24);
     if (name) memcpy(name, save_dialog.name, NAME);
-    if (about && save_dialog.name[0]) *about = about_read(save_dialog.name);
+    if (about && save_dialog.name[0]) *about = about_read(save_dialog.name, false);
     *(u64 *)(out + 32) = save_dialog.user;
     return 0;
 }
