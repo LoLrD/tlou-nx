@@ -17,6 +17,8 @@ RUNS = ROOT / "out" / "runs"
 MARK = RUNS / "left_memory.json"
 UNITS = {"B": 1 / 1048576, "K": 1 / 1024, "M": 1, "G": 1024, "T": 1048576}
 MB = 1048576
+NOISE = 3
+LIMIT_MOST = 600
 OUTLIVES_PROCESS = {"_shm_open", "_shmget", "_sem_open"}
 VIRTUAL_MACHINE = "OrbStack Helper"
 BUILD_LOCK = Path(os.environ["LOCKS"]) / "build.lock" / "owner"
@@ -58,12 +60,12 @@ def unowned_once() -> float:
     return pages * page / MB - sum(float(size) * UNITS[unit] for size, unit, name in rows if not name.startswith(VIRTUAL_MACHINE))
 
 
-def unowned() -> float:
+def unowned(count: int = 3) -> tuple[float, float]:
     samples = []
-    for _ in range(3):
+    for _ in range(count):
         samples.append(unowned_once())
         time.sleep(1)
-    return statistics.median(samples)
+    return statistics.median(samples), max(samples) - min(samples)
 
 
 def outliving_calls(program: str) -> set[str]:
@@ -121,10 +123,28 @@ def left_after(before: float, limit: float, noisy: bool) -> float:
     left = 0.0
     for pause in (3,) if noisy else (3, 5, 10, 10, 15):
         time.sleep(pause)
-        left = unowned() - before
+        left = unowned()[0] - before
         if left <= limit:
             break
     return left
+
+
+def still_taken() -> bool:
+    if not MARK.exists():
+        return False
+    mark = json.loads(MARK.read_text())
+    if mark["boot"] != boot_time():
+        return False
+    if "before_mb" not in mark:
+        print(f"NOT STARTED: an earlier run left memory taken, the level before it is not known: {MARK.read_text().strip()}", file=sys.stderr)
+        return True
+    left = unowned(5)[0] - mark["before_mb"]
+    if left > mark["limit_mb"]:
+        print(f"NOT STARTED: {mark['run']} left memory taken and {left:.0f} MB of it are still there, {mark['limit_mb']} MB allowed", file=sys.stderr)
+        return True
+    MARK.unlink()
+    print(f"the memory is back: {left:+.0f} MB against the level before {mark['run']}, {mark['limit_mb']} MB allowed")
+    return False
 
 
 def main() -> int:
@@ -139,8 +159,7 @@ def main() -> int:
     cut = sys.argv.index("--")
     args = parser.parse_args(sys.argv[1:cut])
     command = sys.argv[cut + 1:]
-    if MARK.exists() and json.loads(MARK.read_text())["boot"] == boot_time():
-        print(f"NOT STARTED: an earlier run left memory taken: {MARK.read_text().strip()}", file=sys.stderr)
+    if still_taken():
         return 75
     calls = outliving_calls(command[0])
     if calls:
@@ -153,20 +172,21 @@ def main() -> int:
     for old in (*shots.glob("[0-9]*.png"), *shots.glob("frame/[0-9]*.png")):
         old.unlink()
     noisy = build_runs()
-    before = unowned()
+    before, spread = unowned(5)
+    limit = min(max(args.left_mb, round(NOISE * spread)), LIMIT_MOST)
     with (folder / "stdout.txt").open("wb") as out, (folder / "stderr.txt").open("wb") as err:
         process = subprocess.Popen(command, stdout=out, stderr=err, start_new_session=True, env={**os.environ, "SHOT_FOLDER": str(shots)})
         try:
             ending, peak = watch(process, args, folder)
         finally:
             stop(process)
-    left = left_after(before, args.left_mb, noisy)
+    left = left_after(before, limit, noisy)
     noisy = noisy or build_runs()
     rough = ", rough: heavy work ran beside it" if noisy else ""
-    print(f"{args.name}: {ending}; peak {peak:.0f} MB; left without an owner {left:+.0f} MB{rough}")
-    if left > args.left_mb and not noisy:
-        MARK.write_text(json.dumps({"boot": boot_time(), "run": args.name, "left_mb": round(left)}))
-        print("THE RUN LEFT MEMORY TAKEN: no more runs until it is found or the Mac restarts", file=sys.stderr)
+    print(f"{args.name}: {ending}; peak {peak:.0f} MB; left without an owner {left:+.0f} MB, {limit} MB allowed{rough}")
+    if left > limit and not noisy:
+        MARK.write_text(json.dumps({"boot": boot_time(), "run": args.name, "before_mb": round(before), "left_mb": round(left), "limit_mb": limit}))
+        print("THE RUN LEFT MEMORY TAKEN: no more runs until the level before it is back or the Mac restarts", file=sys.stderr)
         return 70
     return 70 if "over the limit" in ending else 0
 
