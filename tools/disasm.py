@@ -4,7 +4,8 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from game import ROOT, load
+
 sys.path.insert(0, str(ROOT / "base" / "recomp"))
 
 import flow
@@ -13,16 +14,17 @@ from world import World
 
 
 def main() -> int:
+    game = load()
     parser = argparse.ArgumentParser()
     parser.add_argument("address", type=lambda text: int(text, 16))
     parser.add_argument("--before", type=int, default=12)
     parser.add_argument("--after", type=int, default=20)
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--find")
-    parser.add_argument("--executable", type=Path, default=ROOT.parent / "data" / "CUSA00557" / "eboot.bin")
+    parser.add_argument("--executable", type=Path, default=game.executable)
     args = parser.parse_args()
     loose = [int(text, 16) for text in json.loads((ROOT / "generated" / "report.json").read_text())["loose"]]
-    world = World(images.load(args.executable, ROOT / "games" / "tlou" / "config" / "patches.txt"), ROOT / "base" / "runtime" / "names.txt", loose)
+    world = World(images.load(args.executable, game.folder / "config" / "patches.txt"), ROOT / "base" / "runtime" / "names.txt", loose)
     start = images.function_at(sorted(world.functions), world.functions, args.address)
     function = flow.discover(world.memory, start, start + world.functions[start], world.endless)
     order = function.order

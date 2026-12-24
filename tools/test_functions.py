@@ -10,9 +10,9 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from game import ROOT, load
+
 sys.path.insert(0, str(ROOT / "base" / "recomp"))
-sys.path.insert(0, str(ROOT / "tools"))
 
 from iced_x86 import FlowControl, OpAccess, OpKind
 
@@ -222,8 +222,9 @@ def compare(ours: bytes, theirs: bytes, loose: float) -> str | None:
 
 
 def main() -> int:
+    game = load()
     parser = argparse.ArgumentParser()
-    parser.add_argument("executable", type=Path)
+    parser.add_argument("executable", type=Path, nargs="?", default=game.executable)
     parser.add_argument("--count", type=int, default=600)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--callers", action="store_true")
@@ -235,7 +236,7 @@ def main() -> int:
     args.work = args.work / f"seed{args.seed}"
     args.work.mkdir(parents=True, exist_ok=True)
     report = json.loads((ROOT / "generated" / "report.json").read_text())
-    world = World(images.load(args.executable, ROOT / "games" / "tlou" / "config" / "patches.txt"), ROOT / "base" / "runtime" / "names.txt", [int(text, 16) for text in report["loose"]])
+    world = World(images.load(args.executable, game.folder / "config" / "patches.txt"), ROOT / "base" / "runtime" / "names.txt", [int(text, 16) for text in report["loose"]])
     if not picks.exists():
         picks.write_text(json.dumps(suitable(world)))
     rng = random.Random(args.seed)

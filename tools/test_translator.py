@@ -8,7 +8,8 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from game import ROOT, load
+
 sys.path.insert(0, str(ROOT / "base" / "recomp"))
 
 from iced_x86 import Decoder, Encoder, FlowControl, Instruction, MemorySizeExt, OpKind, Register, RflagsBits
@@ -260,7 +261,7 @@ def difference(ins: Instruction, kept: int, x86: bytes, arm: bytes) -> str | Non
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("executable", type=Path)
+    parser.add_argument("executable", type=Path, nargs="?", default=load().executable)
     parser.add_argument("--each", type=int, default=8)
     parser.add_argument("--work", type=Path, default=ROOT / "out" / "translator_test")
     args = parser.parse_args()

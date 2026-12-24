@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-FROM="$ROOT/../data/CUSA00557/build/ps4/main/movie1"
-TO="$ROOT/../data/packed/build/ps4/main/movie1"
+source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
+FROM="$DISC_DATA/$MOVIES"
+TO="$PACKED/$MOVIES"
 SHARE="${SHARE:-37}"
 LEAST="0.96"
 LOOK_AT=2400
@@ -22,7 +22,7 @@ likeness() {
 encode() {
   local from="$FROM/$1" to="$TO/$1" before after like ticks speed level bits
   source "$ROOT/tools/mac/heavy_lock.sh"
-  heavy_lock "movie tlou $1"
+  heavy_lock "movie $GAME $1"
   before="$(frames "$from")" ticks="$(about "$from" r_frame_rate)" level="$(about "$from" level)"
   speed="${ticks%/*}/$((${ticks#*/} * 2))"
   bits="$(echo "$(stat -f %z "$from") * 8 * $SHARE * ($speed) / 100 / $before" | bc)"
@@ -45,7 +45,7 @@ if [ "${1:-}" = --one ]; then
   encode "$2"
   exit
 fi
-[ $# -gt 0 ] || set -- $(cd "$FROM" && ls *.bsf)
+[ $# -gt 0 ] || set -- $(cd "$FROM" && ls $MOVIE_FILES)
 for name in "$@"; do
   [ -e "$TO/$name" ] || "${BASH_SOURCE[0]}" --one "$name" || true
 done

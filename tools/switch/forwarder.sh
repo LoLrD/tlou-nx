@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SYSTEM="$ROOT/../data/CUSA00557/sce_sys"
+source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
+SYSTEM="$DISC_DATA/sce_sys"
 SOURCE="$ROOT/out/forwarder/nx-hbloader"
 LOADER_FROM="${LOADER_FROM:-https://github.com/switchbrew/nx-hbloader.git}"
 LOADER_COMMIT="82b95122c5ae8dc059bf23893ba7623c72c86773"
@@ -10,7 +10,7 @@ LOADER_COMMIT="82b95122c5ae8dc059bf23893ba7623c72c86773"
 [ -d "$SOURCE/.git" ] || git clone -q "$LOADER_FROM" "$SOURCE"
 git -C "$SOURCE" checkout -q --force "$LOADER_COMMIT"
 
-python3 -I - "$SOURCE/source/main.c" "sdmc:/switch/tlou-nx/tlou-nx.nro" <<'PY'
+python3 -I - "$SOURCE/source/main.c" "sdmc:/switch/$APP/$APP.nro" <<'PY'
 import sys
 
 path, nro = sys.argv[1], sys.argv[2]
@@ -33,7 +33,7 @@ PY
 
 docker run --rm -v "$SOURCE:/w" -w /w devkitpro/devkita64:20260219 make -j4 > /dev/null
 "${PYTHON:-$HOME/work/nier/port/out/venv/bin/python}" "$ROOT/tools/switch/build_forwarder.py" \
-  --loader "$SOURCE/hbl.nso" --nro "$ROOT/out/switch/tlou-nx.nro" --output "$ROOT/out/nsp/tlou-nx.nsp" \
-  --process-name tlou-nx --title-id 0100544C4F550000 \
-  --title AmericanEnglish "The Last of Us Remastered" "$SYSTEM/icon0.png" \
-  --title Russian "Одни из нас. Обновленная версия" "$SYSTEM/icon0_08.png"
+  --loader "$SOURCE/hbl.nso" --nro "$ROOT/out/switch/$APP.nro" --output "$ROOT/out/nsp/$APP.nsp" \
+  --process-name "$APP" --title-id "$PROGRAM" \
+  --title AmericanEnglish "$TITLE" "$SYSTEM/$ICON" \
+  --title Russian "$RUSSIAN_TITLE" "$SYSTEM/$RUSSIAN_ICON"

@@ -1,0 +1,8 @@
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+GAME="${GAME:-$(cat "$ROOT/games/default.txt")}"
+GAME_FOLDER="$ROOT/games/$GAME"
+source "$GAME_FOLDER/game.env"
+DATA="$ROOT/../$DATA"
+DISC_DATA="$DATA/$DISC"
+PACKED="$DATA/packed"
+USER_DATA="$DATA/user"

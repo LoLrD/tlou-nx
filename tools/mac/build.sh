@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
 TARGET="${1:-mac}"
 shift || true
 cd "$ROOT"
-export CCACHE_DIR="${CCACHE_DIR:-$HOME/work/tlou/ccache}" CCACHE_MAXSIZE=6G CCACHE_BASEDIR="$ROOT"
+export CCACHE_DIR="${CCACHE_DIR:-$ROOT/../ccache}" CCACHE_MAXSIZE=6G CCACHE_BASEDIR="$ROOT"
 export HEAVY_LOCK_DIR="$HOME/work/gtav/build.lock" HEAVY_QUEUE_DIR="$HOME/work/gtav/build.queue"
 source tools/mac/heavy_lock.sh
 SMALL=40
 start="$(date +%s)"
 if [ -n "${GENERATE:-}" ]; then
-  nice -n 5 ../venv/bin/python base/recomp/generate.py ../data/CUSA00557/eboot.bin generated \
-    --replaced games/tlou/config/replaced.txt --patches games/tlou/config/patches.txt --ordered games/tlou/config/ordered.txt --jobs 3
+  nice -n 5 ../venv/bin/python base/recomp/generate.py "$DISC_DATA/eboot.bin" generated \
+    --replaced "$GAME_FOLDER/config/replaced.txt" --patches "$GAME_FOLDER/config/patches.txt" --ordered "$GAME_FOLDER/config/ordered.txt" --jobs 3
 fi
 python3 tools/configure.py "$TARGET" ${CONFIGURE_ARGS:-}
 steps="$(ninja -C "out/$TARGET" -n "$@" | grep -c '^\[' || true)"
 if [ "$steps" -gt "$SMALL" ]; then
-  heavy_lock "build tlou $TARGET"
+  heavy_lock "build $GAME $TARGET"
   jobs="${JOBS:-4}"
 else
-  heavy_room "small build tlou" || exit 75
+  heavy_room "small build $GAME" || exit 75
   jobs=2
 fi
 begun="$(date +%s)"

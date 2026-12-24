@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
 THREAD="${1:-gpu_main}"
 SECONDS_TO_SAMPLE="${2:-2}"
 LEAST="${3:-20}"
-pid="$(pgrep -x tlou | head -1)"
+pid="$(pgrep -x "$GAME" | head -1)"
 file="$(mktemp)"
 trap 'rm -f "$file"' EXIT
 sample "$pid" "$SECONDS_TO_SAMPLE" -mayDie -file "$file" > /dev/null 2>&1

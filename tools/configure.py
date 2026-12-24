@@ -4,7 +4,8 @@ import shutil
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from game import ROOT, Game, load
+
 SYSROOT = ROOT.parent / "sysroot"
 COMMON = ["-std=gnu11", "-ffp-contract=off", "-fno-strict-aliasing", "-fwrapv", "-fno-stack-protector", "-fno-math-errno",
           "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-fno-common", "-Xclang", "-no-enable-noundef-analysis"]
@@ -29,9 +30,9 @@ def escape(path: Path | str) -> str:
     return str(path).replace("$", "$$").replace(" ", "$ ").replace(":", "$:")
 
 
-def sources(target: str, game: Path, renderer: str) -> tuple[list[Path], list[Path], list[Path]]:
+def sources(target: str, game: Game, renderer: str) -> tuple[list[Path], list[Path], list[Path]]:
     own = []
-    for folder in (ROOT / "base" / "runtime", ROOT / "base" / "platform" / TARGETS[target]["platform"], ROOT / "base" / "gpu" / "pm4", ROOT / "base" / "gpu" / renderer, game / "natives"):
+    for folder in (ROOT / "base" / "runtime", ROOT / "base" / "platform" / TARGETS[target]["platform"], ROOT / "base" / "gpu" / "pm4", ROOT / "base" / "gpu" / renderer, game.folder / "natives"):
         own += sorted(p for p in folder.glob("*") if p.suffix in (".c", ".S", ".mm", ".cpp"))
     generated = sorted((ROOT / "generated").glob("*.c")) + [ROOT / "generated" / "image.S"]
     return own, generated, sorted((ROOT / "base" / "third_party").glob("*/*.c"))
@@ -47,12 +48,11 @@ def translator_sources() -> list[Path]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("target", choices=TARGETS)
-    parser.add_argument("--game", default="tlou")
     parser.add_argument("--ordered", action="store_true")
     parser.add_argument("--renderer", choices=("metal", "dk", "none"))
     args = parser.parse_args()
     args.renderer = args.renderer or ("metal" if args.target == "mac" else "dk")
-    game = ROOT / "games" / args.game
+    game = load()
     folder = ROOT / "out" / args.target
     folder.mkdir(parents=True, exist_ok=True)
     own, generated, borrowed = sources(args.target, game, args.renderer)
@@ -62,7 +62,7 @@ def main() -> int:
     lines = ["ninja_required_version = 1.10", f"flags = {' '.join(flags)}", "",
              "rule quiet", f"  command = {cache}clang $flags {' '.join(QUIET)} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
-             "rule strict", f"  command = {cache}clang $flags {' '.join(STRICT)}{' -Wno-format -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} -DGAME_NAME='\"{args.game}-nx\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
+             "rule strict", f"  command = {cache}clang $flags {' '.join(STRICT)}{' -Wno-format -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} -DGAME_NAME='\"{game.app}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
              "rule metal", f"  command = {cache}clang++ -std=c++23 -target arm64-apple-macos15 -O2 -g -fobjc-arc -fno-strict-aliasing -DHOST_MAC=1 {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
              "  depfile = $out.d", "  deps = gcc", "  description = $in",
@@ -81,7 +81,7 @@ def main() -> int:
     (folder / "objects.txt").write_text("\n".join(str(o.relative_to(folder)) for o in objects) + "\n")
     lines.append(f"build code: phony {' '.join(escape(o) for o in objects[:len(generated)])}")
     if args.target == "mac":
-        program = folder / args.game
+        program = folder / game.name
         libraries = "-framework AudioToolbox -framework CoreFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo"
         if args.renderer == "metal":
             libraries += (f" {ROOT / 'out' / 'shader' / 'libgcn_recompiler.a'} -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO"
