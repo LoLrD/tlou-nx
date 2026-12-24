@@ -7,6 +7,7 @@
 #include <unordered_map>
 
 #include "../shader/catalog.h"
+#include "../shader/edit.h"
 
 namespace {
 
@@ -36,6 +37,18 @@ u64 program_hash(u64 code) {
     return mix(0xCBF29CE484222325ull, words, 256) ^ code;
 }
 
+struct Source {
+    u64 hash, code;
+    bool other;
+};
+
+bool source_read(void *context, u64 at, void *out, u64 size) {
+    Source *source = (Source *)context;
+    if (!guest_read(nullptr, at, out, size)) return false;
+    source->other |= !shader_edit(source->hash, source->code, at, out, size);
+    return true;
+}
+
 Built *build(const GpuState *state, gcn_hw_stage stage, const Stage &use, const gcn_runtime_info &runtime, Program &program) {
     std::vector<const gcn_shader *> pool;
     for (Built *shader : program.variants) pool.push_back(shader->shader);
@@ -46,7 +59,9 @@ Built *build(const GpuState *state, gcn_hw_stage stage, const Stage &use, const 
     memcpy(about.user_data, use.user, sizeof about.user_data);
     about.runtime = &runtime;
     about.profile = &profile;
-    about.read_guest = guest_read;
+    Source source = {catalog_hash(use.code, guest_present), use.code, false};
+    about.read_guest = source_read;
+    about.read_ctx = &source;
     about.flags = GCN_COMPILE_EMIT_MSL;
     about.msl = &options;
     about.pool = pool.data();
@@ -54,6 +69,7 @@ Built *build(const GpuState *state, gcn_hw_stage stage, const Stage &use, const 
     char problem[512] = "";
     gcn_shader *made = nullptr;
     gcn_status status = gcn_compile(&about, &made, problem, sizeof problem);
+    if (source.other) say("shader %#llx is not edited: its words are not the expected ones", source.hash);
     if (status != GCN_OK) {
         if (failures++ < 20) say("shader at %#llx, stage %u is not translated: %s", use.code, stage, problem);
         if (made) gcn_shader_destroy(made);

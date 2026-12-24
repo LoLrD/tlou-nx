@@ -46,8 +46,9 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 | `patches.txt` | address, old bytes, new bytes |
 | `ordered.txt` | start and end of code that needs the memory order of the PS4 |
 
-`games/<name>/natives` is C linked into the program. It must define `game_patch`, `game_report`, `gpu_shader_copies` and
-`game_settings`; empty bodies are fine to begin with. A replaced function is `GUEST Ret f_<7 digits>(…)`.
+`games/<name>/natives` is C linked into the program. It must define `game_patch`, `game_report`, `gpu_shader_copies`,
+`shader_edits` and `game_settings`; empty bodies are fine to begin with. A replaced function is `GUEST Ret f_<7 digits>(…)`.
+`shader_edits` changes single words of the game's shaders by hash, for the Mac and for `tools/shaders/pack.sh`.
 
 ## 2. Code
 

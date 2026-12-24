@@ -18,5 +18,5 @@ build() {
 build_queue "pack shaders $GAME"
 mkdir -p out
 build out/shader gcn_recompiler -S base/third_party/gcn-recompiler -DGCN_BUILD_TOOLS=OFF -DGCN_SPIRV_CROSS_DIR="$SDK/include/spirv_cross"
-build out/tools pack -S tools/shaders -DSDK="$SDK" -DRECOMPILER="$ROOT/out/shader/libgcn_recompiler.a"
+build out/tools pack -S tools/shaders -DSDK="$SDK" -DRECOMPILER="$ROOT/out/shader/libgcn_recompiler.a" -DGAME_SHADERS="$GAME_FOLDER/natives/shaders.c"
 nice -n 5 out/tools/pack "$USER_DATA/export" out/shaders 3

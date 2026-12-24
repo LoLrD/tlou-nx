@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "gpu/shader/catalog.h"
+#include "gpu/shader/edit.h"
 #include "gpu/shader/pack.h"
 #include "gpu/shader/profile.h"
 #include "gpu/shader/record.h"
@@ -302,10 +303,11 @@ struct Input {
     RecordHead head;
     std::vector<std::pair<RecordRead, const uint8_t *>> reads;
     Bytes data;
+    bool other;
 };
 
 Input input_of(const std::filesystem::path &path) {
-    Input input;
+    Input input = {};
     input.data = read(path);
     memcpy(&input.head, input.data.data(), sizeof input.head);
     for (size_t at = sizeof input.head; at < input.data.size();) {
@@ -321,6 +323,13 @@ bool replay(void *context, uint64_t at, void *out, uint64_t size) {
     for (const auto &[head, data] : ((const Input *)context)->reads)
         if (at >= head.at && at + size <= head.at + head.size) return memcpy(out, data + (at - head.at), size), true;
     return false;
+}
+
+bool replay_edited(void *context, uint64_t at, void *out, uint64_t size) {
+    Input *input = (Input *)context;
+    if (!replay(context, at, out, size)) return false;
+    input->other |= !shader_edit(input->head.hash, input->head.code, at, out, size);
+    return true;
 }
 
 uint64_t hash_of(const Input &input) {
@@ -346,7 +355,7 @@ gcn_shader *compile(Input &input, const std::vector<gcn_shader *> &pool, std::st
     memcpy(about.user_data, input.head.user, sizeof about.user_data);
     about.runtime = &input.head.runtime;
     about.profile = &profile;
-    about.read_guest = replay;
+    about.read_guest = replay_edited;
     about.read_ctx = &input;
     about.pool = pool.data();
     about.pool_count = (uint32_t)pool.size();
@@ -447,6 +456,7 @@ int work(const std::vector<std::filesystem::path> &files, const std::filesystem:
         std::vector<gcn_shader *> &pool = pools[program];
         std::string why;
         gcn_shader *shader = compile(input, pool, why);
+        if (input.other) fprintf(stderr, "%s is not edited: its words are not the expected ones\n", name.c_str());
         if (!shader) {
             fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
             continue;
