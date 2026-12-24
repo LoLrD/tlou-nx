@@ -442,6 +442,11 @@ bool guest_read_ready(void *context, u64 at, void *out, u64 size) {
     }
     if (!guest_present(at, size)) return false;
     const void *from = guest_latest(at, size);
+    if (!from && size > 4) {
+        for (u64 k = 0; k < size; k += 4)
+            if (!guest_read_ready(context, at + k, (u8 *)out + k, std::min<u64>(size - k, 4))) return false;
+        return true;
+    }
     if (!from) guest_wait(at, size), from = (const void *)at;
     memcpy(out, from, size);
     return true;

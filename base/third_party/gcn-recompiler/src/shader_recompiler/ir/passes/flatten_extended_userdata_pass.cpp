@@ -882,6 +882,12 @@ bool RunSrtProgram(std::span<const u32> program, const u32* user_data, u32* flat
         }
         return v;
     };
+    const auto read_words = [&](u64 addr, u32* dst, u32 count) {
+        const u64 size = u64(count) * 4;
+        if (observe) observe(observe_ctx, addr, size);
+        if (SrtRead(read, read_ctx, addr, dst, size)) return;
+        for (u32 i = 0; i < count; ++i) dst[i] = read32(addr + u64(i) * 4);
+    };
     const auto pop = [&]() -> u32 { return sp ? stack[--sp] : 0; };
     const auto push = [&](u32 v) {
         if (sp < 64) {
@@ -922,7 +928,13 @@ bool RunSrtProgram(std::span<const u32> program, const u32* user_data, u32* flat
         case SrtOp::CopyImm: {
             const u32 src = program[pc++];
             const u32 dst = program[pc++];
-            flat_dst[dst] = read32(cur + u64(src) * 4);
+            u32 count = 1;
+            while (pc + 2 < program.size() && static_cast<SrtOp>(program[pc]) == SrtOp::CopyImm &&
+                   program[pc + 1] == src + count && program[pc + 2] == dst + count) {
+                pc += 3;
+                ++count;
+            }
+            read_words(cur + u64(src) * 4, &flat_dst[dst], count);
             break;
         }
         case SrtOp::CopyDyn: {
