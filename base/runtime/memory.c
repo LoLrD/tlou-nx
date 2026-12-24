@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-enum { RECENT = 4, PAGE = 0x4000, EXTENTS = 4096, FIXED = 0x10, NO_OVERWRITE = 0x80, KIND_DIRECT = 1, KIND_FLEXIBLE = 2 };
+enum { WHOLE = 256, PAGE = 0x4000, EXTENTS = 4096, FIXED = 0x10, NO_OVERWRITE = 0x80, KIND_DIRECT = 1, KIND_FLEXIBLE = 2 };
 
 typedef struct {
     u64 start, end, offset;
@@ -27,6 +27,11 @@ static u64 direct_size, flexible_size;
 static Extents physical, flexible, mapped;
 static u32 guard;
 static u64 next_free, version, flexible_touched;
+static volatile struct {
+    u64 start, end;
+} whole[WHOLE];
+static volatile u32 whole_count;
+static u32 published;
 
 static u64 round_up(u64 value, u64 step) { return (value + step - 1) & ~(step - 1); }
 
@@ -89,32 +94,35 @@ void memory_print(void) {
     say("memory: direct %llu MB, flexible %llu MB, %u mappings, host footprint %llu MB", direct >> 20, soft >> 20, mapped.count, host_memory_used() >> 20);
 }
 
-typedef struct {
-    u64 version, start[RECENT], end[RECENT];
-    u32 turn;
-} Recent;
+static void publish(void) {
+    u32 count = 0;
+    __atomic_store_n(&published, published + 1, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    for (u32 k = 0; k < mapped.count; ++k) {
+        if (count && whole[count - 1].end == mapped.items[k].start) {
+            whole[count - 1].end = mapped.items[k].end;
+            continue;
+        }
+        if (count == WHOLE) stop("too many separate memory ranges");
+        whole[count].start = mapped.items[k].start;
+        whole[count++].end = mapped.items[k].end;
+    }
+    whole_count = count;
+    __atomic_store_n(&published, published + 1, __ATOMIC_RELEASE);
+}
 
 bool guest_mapping(u64 at, u64 *start, u64 *end) {
-    static _Thread_local Recent recent;
-    u64 now = __atomic_load_n(&version, __ATOMIC_ACQUIRE);
-    if (recent.version != now) recent = (Recent){.version = now};
-    for (u32 k = 0; k < RECENT; ++k)
-        if (at - recent.start[k] < recent.end[k] - recent.start[k]) return *start = recent.start[k], *end = recent.end[k], true;
-    lock_take(&guard);
-    u32 k = lower(&mapped, at);
-    bool found = k < mapped.count && mapped.items[k].start <= at;
-    if (found) {
-        u32 first = k, last = k;
-        while (first && mapped.items[first - 1].end == mapped.items[first].start) --first;
-        while (last + 1 < mapped.count && mapped.items[last + 1].start == mapped.items[last].end) ++last;
-        *start = mapped.items[first].start;
-        *end = mapped.items[last].end;
-        u32 slot = recent.turn++ % RECENT;
-        recent.start[slot] = *start;
-        recent.end[slot] = *end;
+    for (;;) {
+        u32 seen = __atomic_load_n(&published, __ATOMIC_ACQUIRE);
+        bool found = false;
+        for (u32 k = 0; k < whole_count && !found; ++k) {
+            *start = whole[k].start;
+            *end = whole[k].end;
+            found = at >= *start && at < *end;
+        }
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (!(seen & 1) && seen == __atomic_load_n(&published, __ATOMIC_RELAXED)) return found;
     }
-    lock_give(&guard);
-    return found;
 }
 u64 guest_mappings_version(void) { return __atomic_load_n(&version, __ATOMIC_ACQUIRE); }
 
@@ -190,6 +198,7 @@ static i32 map(u64 *slot, u64 size, i32 protection, i32 flags, i64 offset, u64 a
         if (k < physical.count) type = physical.items[k].type;
     }
     insert(&mapped, (Extent){at, at + size, (u64)offset, kind, type, protection});
+    publish();
     lock_give(&guard);
     *slot = at;
     if (option("TRACE_MEMORY", 0)) say("map %s %llu KB at %#llx, offset %#llx, protection %#x, flags %#x", kind == KIND_DIRECT ? "direct" : "flexible", size >> 10, at, (u64)offset, protection, flags);
@@ -204,6 +213,7 @@ i32 IMPORT(sceKernelMapFlexibleMemory)(u64 *slot, u64 size, i32 protection, i32 
 i32 IMPORT(sceKernelMunmap)(u64 at, u64 size) {
     lock_take(&guard);
     unmap(at, size);
+    publish();
     lock_give(&guard);
     return 0;
 }
