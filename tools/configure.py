@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+import argparse
+import shutil
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+COMMON = ["-std=gnu11", "-ffp-contract=off", "-fno-strict-aliasing", "-fwrapv", "-fno-stack-protector", "-fno-math-errno",
+          "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-fno-common"]
+QUIET = ["-Wno-everything"]
+STRICT = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"]
+TARGETS = {
+    "mac": {"flags": ["-target", "arm64-apple-macos15", "-O2", "-DHOST_MAC=1"], "platform": "mac"},
+    "switch": {"flags": ["-target", "aarch64-none-elf", "-mcpu=cortex-a57+crc+crypto", "-mno-outline-atomics", "-O2", "-fPIE",
+                         "-ffunction-sections", "-D__SWITCH__=1", "-DHOST_SWITCH=1"], "platform": "switch"},
+}
+
+
+def escape(path: Path | str) -> str:
+    return str(path).replace("$", "$$").replace(" ", "$ ").replace(":", "$:")
+
+
+def sources(target: str, game: Path) -> tuple[list[Path], list[Path]]:
+    own = []
+    for folder in (ROOT / "base" / "runtime", ROOT / "base" / "platform" / TARGETS[target]["platform"], ROOT / "base" / "gpu" / "pm4", game / "natives"):
+        own += sorted(p for p in folder.glob("*") if p.suffix in (".c", ".S", ".m"))
+    generated = sorted((ROOT / "generated").glob("*.c")) + [ROOT / "generated" / "image.S"]
+    return own, generated
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("target", choices=TARGETS)
+    parser.add_argument("--game", default="tlou")
+    parser.add_argument("--ordered", action="store_true")
+    args = parser.parse_args()
+    game = ROOT / "games" / args.game
+    folder = ROOT / "out" / args.target
+    folder.mkdir(parents=True, exist_ok=True)
+    own, generated = sources(args.target, game)
+    flags = [*TARGETS[args.target]["flags"], *COMMON, f"-DGUEST_ORDERED={int(args.ordered)}",
+             *(f"-I{ROOT / path}" for path in ("base/recomp", "base/runtime", "base/platform", "generated"))]
+    cache = "ccache " if shutil.which("ccache") else ""
+    lines = ["ninja_required_version = 1.10", f"flags = {' '.join(flags)}", "",
+             "rule quiet", f"  command = {cache}clang $flags {' '.join(QUIET)} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
+             "  deps = gcc", "  description = $in",
+             "rule strict", f"  command = {cache}clang $flags {' '.join(STRICT)} -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
+             "  deps = gcc", "  description = $in",
+             "rule link", "  command = clang -target arm64-apple-macos15 -o $out @$out.rsp $libraries", "  rspfile = $out.rsp",
+             "  rspfile_content = $in", "  description = link $out", ""]
+    objects = []
+    for rule, group in (("quiet", generated), ("strict", own)):
+        for source in group:
+            target = folder / "obj" / source.relative_to(ROOT).with_suffix(source.suffix + ".o")
+            lines.append(f"build {escape(target)}: {rule} {escape(source)}")
+            objects.append(target)
+    lines.append(f"build code: phony {' '.join(escape(o) for o in objects[:len(generated)])}")
+    if args.target == "mac":
+        program = folder / args.game
+        libraries = "-framework AudioToolbox -framework CoreFoundation"
+        lines += [f"build {escape(program)}: link {' '.join(map(escape, objects))}", f"  libraries = {libraries}", f"default {escape(program)}"]
+    (folder / "build.ninja").write_text("\n".join(lines) + "\n")
+    print(f"{len(generated)} generated and {len(own)} own sources for {args.target}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -59,7 +59,6 @@ UNARY = {
     "VCVTDQ2PS": "__builtin_convertvector((VI){a}, V)", "VCVTPS2DQ": "v_cvt_i32((V)vrndnq_f32((float32x4_t){a}))",
     "VCVTTPS2DQ": "v_cvt_i32({a})", "VMOVSHDUP": "SHUFFLE({a}, {a}, 1, 1, 3, 3)",
     "VMOVSLDUP": "SHUFFLE({a}, {a}, 0, 0, 2, 2)", "VPABSD": "(V)vabsq_s32((int32x4_t){a})",
-    "VCVTPD2PS": "(V){{(float)((VD){a})[0], (float)((VD){a})[1], 0, 0}}",
 }
 SCALAR = {"ADD": "{a} + {b}", "SUB": "{a} - {b}", "MUL": "{a} * {b}", "DIV": "{a} / {b}",
           "MAX": "{a} > {b} ? {a} : {b}", "MIN": "{a} < {b} ? {a} : {b}"}
@@ -999,6 +998,10 @@ def change_precision(e: Emitter, ins: Instruction, name: str) -> list[str]:
 
 
 def packed_precision(e: Emitter, ins: Instruction, name: str) -> list[str]:
+    if name == "VCVTPD2PS":
+        halves = (e.vector(ins, 1, 0), e.vector(ins, 1, 1) if e.width(ins, 1) == 256 else ZERO)
+        text = "(V){(float)m[0], (float)m[1], (float)n[0], (float)n[1]}"
+        return [f"{{ VD m = (VD){halves[0]}, n = (VD){halves[1]}; {' '.join(e.write_vector(ins, 0, text))} }}"]
     if e.width(ins, 0) == 256:
         if name != "VCVTPH2PS":
             raise Unsupported(f"{name} 256")
@@ -1247,7 +1250,7 @@ HANDLERS: dict[str, Callable[[Emitter, Instruction, str], list[str]]] = {
     "CMPXCHG": compare_exchange, "CMPXCHG16B": compare_exchange_pair, "BSWAP": byte_swap, "INT": interrupt, "INT3": interrupt,
     "INT1": interrupt, "UD2": interrupt, "RDTSC": clock, "PAUSE": lambda e, ins, name: ["guest_pause(c);"],
     "VDPPS": dot, "VPTEST": test_vector, "VINSERTPS": insert_lane, "VEXTRACTPS": extract_lane, "VMOVDDUP": duplicate,
-    "VCVTPH2PS": packed_precision, "VCVTPS2PD": packed_precision, "VCVTDQ2PD": packed_precision,
+    "VCVTPH2PS": packed_precision, "VCVTPS2PD": packed_precision, "VCVTPD2PS": packed_precision, "VCVTDQ2PD": packed_precision,
     "VLDMXCSR": control_word, "VSTMXCSR": control_word, "VCVTSS2SD": change_precision, "VCVTSD2SS": change_precision,
     "VCVTSI2SS": from_integer, "VCVTSI2SD": from_integer, "VPSHUFLW": shuffle_words, "VPSHUFHW": shuffle_words,
     "VMOVD": move_general, "VMOVQ": move_general, "VMOVSS": move_scalar, "VMOVSD": move_scalar,
