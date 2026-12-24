@@ -44,6 +44,7 @@ int32_t host_language(void);
 bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool real);
 const char *host_data_folder(void);
 const char *host_user_folder(void);
+const char *host_settings_file(void);
 void host_log(const char *text, size_t size);
 _Noreturn void host_abort(void);
 bool host_readable(uint64_t at);

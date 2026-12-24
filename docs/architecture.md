@@ -64,9 +64,15 @@ that exists, so there is a moment without `<NAME>`; the next start finishes the 
 
 ## Settings
 
-`base/platform/settings.h` is the only list: name, usual value, meaning. A game gives its own values in
-`games/<name>/natives/settings.c`. What the user sets wins over both: the environment on the Mac, `settings.txt` next to the NRO
-on the Switch, one `NAME=value` a line. The journal starts with everything that was set.
+`base/platform/settings.h` is the only list: section, name, kind, usual value, meaning. A game gives its own values in
+`games/<name>/natives/settings.c`.
+
+The user has them in one file, `<app>.toml`, next to the NRO on the Switch and in the folder of saves on the Mac: sections, a
+line of explanation, `name = value`, the name in small letters. The port makes the file when it is missing and adds settings it
+does not find there; everything else in it stays as it is. An environment variable `NAME` wins over the file, for runs on the Mac.
+
+Since the file keeps every value, a new usual value reaches only new files. The journal starts with everything that differs from
+the usual, and says whether it came from the file or the environment.
 
 A risky change goes in with a line in this list as its switch. When it has proved itself the switch is deleted; when it has
 lost, the code is.

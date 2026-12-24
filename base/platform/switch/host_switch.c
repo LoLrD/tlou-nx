@@ -44,20 +44,6 @@ static void give(uint32_t *lock) {
     if (__atomic_exchange_n(lock, 0, __ATOMIC_RELEASE) == 2) svcSignalToAddress(lock, SignalType_Signal, 0, 1);
 }
 
-static void settings_read(void) {
-    char line[1024];
-    FILE *file = fopen(FOLDER "/settings.txt", "r");
-    if (!file) return;
-    while (fgets(line, sizeof line, file)) {
-        line[strcspn(line, "\r\n")] = 0;
-        char *value = strchr(line, '=');
-        if (!value || line[0] == '#') continue;
-        *value = 0;
-        setenv(line, value + 1, 1);
-    }
-    fclose(file);
-}
-
 static void journal_begin(void) {
     FsFileSystem *card = fsdevGetDeviceFileSystem("sdmc");
     fsFsRenameFile(card, "/switch/" GAME_NAME "/log.txt", "/switch/" GAME_NAME "/log-before.txt");
@@ -71,7 +57,9 @@ void host_start(void) {
     mkdir(FOLDER "/user", 0777);
     remove(FOLDER "/log-before.txt");
     journal_begin();
-    settings_read();
+    settings_start();
+    static const char old_file[] = "settings.txt is not read any more, the settings are in " GAME_NAME ".toml\n";
+    if (!access(FOLDER "/settings.txt", F_OK)) host_log(old_file, sizeof old_file - 1);
     switch_memory_start();
     u64 total = 0, used = 0, mask = 0, program = 0;
     svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
@@ -227,6 +215,7 @@ int32_t host_language(void) {
 const char *switch_shader_file(void) { return "romfs:/shaders.bin"; }
 const char *host_data_folder(void) { return option_text(SET_GAME_DATA) ?: FOLDER "/game"; }
 const char *host_user_folder(void) { return option_text(SET_GAME_USER) ?: FOLDER "/user"; }
+const char *host_settings_file(void) { return FOLDER "/" GAME_NAME ".toml"; }
 
 int64_t host_read_at(int file, void *out, uint64_t size, int64_t at) {
     host_memory_ready(out, size);

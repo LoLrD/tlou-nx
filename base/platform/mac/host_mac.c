@@ -33,7 +33,7 @@ struct HostPool {
 static _Thread_local void *local;
 static void (*crash_report)(uint64_t, uint64_t, const uint64_t *);
 
-void host_start(void) {}
+void host_start(void) { settings_start(); }
 
 uint64_t host_now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
@@ -161,6 +161,11 @@ bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool rea
 
 const char *host_data_folder(void) { return option_text(SET_GAME_DATA) ?: "data"; }
 const char *host_user_folder(void) { return option_text(SET_GAME_USER) ?: "user"; }
+const char *host_settings_file(void) {
+    static char path[1024];
+    snprintf(path, sizeof path, "%s/" GAME_NAME ".toml", host_user_folder());
+    return path;
+}
 
 void host_log(const char *text, size_t size) {
     while (size) {
