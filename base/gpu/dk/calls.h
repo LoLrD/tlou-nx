@@ -14,6 +14,8 @@ struct Call {
     bool fast, marked, alone;
 };
 
+struct Stopped;
+
 struct CallRange {
     u64 batch;
     u32 first, passed, last;
@@ -30,4 +32,4 @@ void call_waited(u32 number);
 void calls_frame(void);
 bool calls_alone(void);
 bool calls_stopping(void);
-_Noreturn void calls_stopped(const CallRange &range);
+_Noreturn void calls_stopped(Stopped &stopped);

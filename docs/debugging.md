@@ -27,6 +27,40 @@ A function name `f_0123456` is an address of the game. To read its x86 code:
 To look inside, put the address in `config/replaced.txt` and write the function in `natives`; the original is still there as
 `f_0123456_original`.
 
+## When the GPU stops
+
+The journal ends with `the GPU stopped: …`. The first words are the reason, from the number the system gives:
+
+| Notice | Meaning | Look at |
+| --- | --- | --- |
+| 8 | it hung: a shader without an end, a wait nobody finishes | loops, `barrier()` where not every thread comes |
+| 13 | error inside the graphics unit | group sizes, registers, program, a command with a wrong value |
+| 31 | bad address | buffers and pictures of the call |
+| 32 | broken command words | the command list itself |
+
+Below it are the calls that did not finish, the suspects marked with `>`. In an ordinary run there are up to 16 of them. Nothing has
+to be set: start the game again and go the same way. The port left `gpu-stop.txt` on the card, takes it back and lets every call
+wait for the one before from the first use of a suspect on. The picture is slow. Then one of two things comes:
+
+- `GPU steps were on`: the one call in the list is the guilty one, or the commands that set it up.
+- `call by call the game went … frames past`: alone the calls are harmless. A wait between them is missing, or the stop is rare.
+
+`gpu_steps = true` in the settings file does the same from the first call. `tools/switch/console.sh log` brings `gpu-stop.bin` too, the
+one before it is `gpu-stop-before.bin`. It holds the commands of the batch, constants, picture descriptions and the start of
+every buffer the suspects could read:
+
+```bash
+python3 tools/switch/stopped.py out/console/<folder>
+```
+
+prints every unfinished call with its programs, buffers and pictures, and lines with `WRONG`: an address the GPU was never given, a
+buffer longer than its memory, an address not aligned for wide reads, a program that is not where it should be, too many groups
+or registers. `--call 12` shows one call with every command word by name, `--all` the whole batch. The shaders have to be the ones
+in the NRO: `--pack` names another file.
+
+The record is made after the stop. What the GPU still held in its own cache is not in it, and the game may have written over a
+buffer since.
+
 ## Pictures
 
 - `SHOT_EVERY=60` saves every 60th frame, `python tools/mac/sheet.py <run> [how many last]` puts them on one sheet.

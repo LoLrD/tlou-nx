@@ -1,4 +1,4 @@
-#include "calls.h"
+#include "stopped.h"
 
 #include <algorithm>
 #include <deque>
@@ -54,6 +54,7 @@ struct Batch {
     DkFence fence;
     u64 number;
     u32 first_call, last_call;
+    DkCmdList list;
 };
 
 struct ListChunk {
@@ -200,9 +201,23 @@ void batch_begin(void) {
     hazards.passed();
 }
 
+void memory_list(const Batch *batch, std::vector<Memory> &out) {
+    out.push_back({batch->own.gpu, batch->own.cpu, COMMAND_ROOM, MEMORY_COMMANDS});
+    out.push_back({batch->stamps.gpu, batch->stamps.cpu, 4096, MEMORY_OTHER});
+    for (const Block &block : batch->extra) out.push_back({block.gpu, block.cpu, dkMemBlockGetSize(block.memory), MEMORY_COMMANDS});
+    for (const Block &block : batch->big) out.push_back({block.gpu, block.cpu, dkMemBlockGetSize(block.memory), MEMORY_UPLOAD});
+    for (u64 slot = 0, run = 0; slot < WINDOW / SWITCH_CHUNK; slot += run ? run : 1) {
+        for (run = 0; slot + run < WINDOW / SWITCH_CHUNK && mapped[slot + run];) ++run;
+        if (run) out.push_back({space_gpu + slot * SWITCH_CHUNK, (const u8 *)space_base + slot * SWITCH_CHUNK, run * SWITCH_CHUNK, MEMORY_GAME});
+    }
+}
+
 void batch_check(const Batch *batch) {
     u32 passed = (u32)((const volatile Stamp *)(batch->stamps.cpu + PASSED))->value;
-    if (passed != batch->last_call) calls_stopped({batch->number, batch->first_call, passed, batch->last_call});
+    if (passed == batch->last_call) return;
+    Stopped stopped = {.range = {batch->number, batch->first_call, passed, batch->last_call}, .list = batch->list, .mark = batch->stamps.gpu + PASSED};
+    memory_list(batch, stopped.memory);
+    calls_stopped(stopped);
 }
 
 void batch_finish(Batch *batch) {
@@ -341,7 +356,8 @@ void render_submit(void) {
         dkCmdBufReportValue(to, batch->last_call, batch->stamps.gpu + PASSED);
         dkCmdBufReportCounter(to, DkCounter_Timestamp, batch->stamps.gpu + sizeof(Stamp));
         submitting = batch;
-        dkQueueSubmitCommands(queue, dkCmdBufFinishList(to));
+        batch->list = dkCmdBufFinishList(to);
+        dkQueueSubmitCommands(queue, batch->list);
         dkQueueSignalFence(queue, &batch->fence, true);
         dkQueueFlush(queue);
         submitting = nullptr;
@@ -386,7 +402,7 @@ Span upload_room(u64 size, u8 **data) {
         take(&guard);
         if (!spare.empty()) next = spare.back(), spare.pop_back();
         give(&guard);
-        if (!next.memory) next = block_make(ARENA, SHARED), ++arena_count;
+        if (!next.memory) next = block_make(ARENA, SHARED), memory_add(next.memory, ARENA, MEMORY_UPLOAD), ++arena_count;
         if (arena.memory) current->arenas.push_back(arena);
         arena = next;
         arena_used = 0;
@@ -542,6 +558,7 @@ Room room_take(u32 size, u32 align) {
         }
         u32 room = std::max(size, IMAGE_BLOCK);
         image_blocks.push_back({block_make(room, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image).memory, room, {{0, room}}});
+        memory_add(image_blocks.back().memory, room, MEMORY_PICTURES);
     }
     stop("no room for an image of %u KB", size >> 10);
 }
@@ -607,6 +624,8 @@ bool render_start(void) {
     maps = (SystemMap *)calloc(space.size / SWITCH_CHUNK, sizeof *maps);
     image_descriptors = block_make(DESCRIPTORS * sizeof(DkImageDescriptor), SHARED | DkMemBlockFlags_ZeroFillInit);
     sampler_descriptors = block_make(SAMPLERS * sizeof(DkSamplerDescriptor), SHARED | DkMemBlockFlags_ZeroFillInit);
+    memory_add(image_descriptors.memory, DESCRIPTORS * sizeof(DkImageDescriptor), MEMORY_PICTURE_LIST);
+    memory_add(sampler_descriptors.memory, SAMPLERS * sizeof(DkSamplerDescriptor), MEMORY_SAMPLER_LIST);
     if (!host_thread_start(finisher, NULL, 256 << 10, "gpu finisher", HOST_PRIORITY_GPU, HOST_ANY_CORE)) stop("cannot start the GPU finisher");
     images_start();
     shaders_start();
@@ -699,7 +718,7 @@ void gpu_watch(void) {
         return watch_report();
     }
     if (!every || frame_number % every) return;
-    if (!watch_block.memory) watch_block = block_make(WATCHED * sizeof(Stamp), SHARED);
+    if (!watch_block.memory) watch_block = block_make(WATCHED * sizeof(Stamp), SHARED), memory_add(watch_block.memory, WATCHED * sizeof(Stamp), MEMORY_OTHER);
     marks.clear();
     watching = true;
     watching_together = !watching_together;

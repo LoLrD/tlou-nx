@@ -1,4 +1,4 @@
-#include "calls.h"
+#include "stopped.h"
 
 #include <algorithm>
 #include <stdio.h>
@@ -113,6 +113,7 @@ void list_print(const CallRange &range, u32 begin, u32 end) {
 }
 
 CallHook calls_start(void) {
+    record_start();
     by_hand = option(SET_GPU_STEPS);
     bool traced = trace_take();
     armed = by_hand || traced;
@@ -167,7 +168,8 @@ void calls_frame(void) {
 bool calls_alone(void) { return begun; }
 bool calls_stopping(void) { return __atomic_load_n(&stopping, __ATOMIC_ACQUIRE); }
 
-void calls_stopped(const CallRange &range) {
+void calls_stopped(Stopped &stopped) {
+    const CallRange &range = stopped.range;
     __atomic_store_n(&stopping, true, __ATOMIC_RELEASE);
     char text[256];
     system_gpu_problem(text, sizeof text);
@@ -178,5 +180,11 @@ void calls_stopped(const CallRange &range) {
     else say("only marks, no waits: one of the calls with > stopped it%s", begin == range.passed ? "" : ", or one of those with ?, compute that no wait held back and that a mark does not wait for");
     list_print(range, begin, end);
     trace_leave(begin, end);
+    std::vector<Call> list;
+    for (u32 k = range.first; k != range.last; ++k) list.push_back(call_of(k));
+    stopped.suspects_end = end;
+    stopped.why = text;
+    stopped.calls = list.data();
+    say(record_write(stopped) ? "the commands and what they read are in gpu-stop.bin" : "gpu-stop.bin was not written");
     stop("the GPU stopped in batch %llu", range.batch);
 }

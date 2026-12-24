@@ -1,4 +1,4 @@
-#include "calls.h"
+#include "stopped.h"
 
 #include <string.h>
 
@@ -38,6 +38,7 @@ void start(void) {
     memory.flags = DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image;
     DkMemBlock block = dkMemBlockCreate(&memory);
     if (!block) stop("no memory for the screen");
+    memory_add(block, size * IMAGES, MEMORY_PICTURES);
     const DkImage *list[IMAGES];
     for (u32 k = 0; k < IMAGES; ++k) dkImageInitialize(&images[k], &layout, block, k * size), list[k] = &images[k];
     DkSwapchainMaker way;
@@ -62,6 +63,7 @@ void cover_make(Cover &cover, const Panel *panel) {
     memory.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
     DkMemBlock block = dkMemBlockCreate(&memory);
     if (!block) stop("no memory for a panel");
+    memory_add(block, cover.size * COPIES, MEMORY_PICTURES);
     for (u32 k = 0; k < COPIES; ++k) dkImageInitialize(&cover.images[k], &layout, block, k * cover.size);
     cover.pixels = (u8 *)dkMemBlockGetCpuAddr(block);
 }

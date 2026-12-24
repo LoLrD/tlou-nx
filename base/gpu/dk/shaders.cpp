@@ -1,4 +1,4 @@
-#include "dk.h"
+#include "stopped.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -39,6 +39,7 @@ std::unordered_map<u64, std::vector<const PackEntry *>> catalog;
 std::unordered_map<u64, Program> programs;
 Kept kept[KEPT];
 std::unordered_map<u64, DkShader> placed;
+std::vector<Placed> places;
 DkMemBlock code_block;
 u32 code_used;
 u64 built_count, missing, broken, chosen_fast, chosen_slow;
@@ -60,6 +61,7 @@ const DkShader *code_place(u64 code_at, u32 size) {
         about.control = data;
         about.programId = 0;
         dkShaderInitialize(shader, &about);
+        places.push_back({code_at, code_used, head.code_size});
         code_used += (head.code_size + DK_SHADER_CODE_ALIGNMENT - 1) & ~(DK_SHADER_CODE_ALIGNMENT - 1);
         barrier_wanted();
     }
@@ -136,6 +138,7 @@ void shaders_start(void) {
     about.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code;
     code_block = dkMemBlockCreate(&about);
     if (!code_block) stop("no memory for shader code");
+    memory_add(code_block, CODE_ROOM, MEMORY_CODE);
     say("shaders: %llu variants of %zu programs", head->count, catalog.size());
 }
 
@@ -171,5 +174,7 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     if (program.missed == 1 && missing++ < 200) say("missing shader %016llx stage %u, %zu variants known", program.hash, stage, program.variants.size());
     return false;
 }
+
+const std::vector<Placed> &shaders_placed(void) { return places; }
 
 void shaders_print(void) { say("shaders: %llu loaded, %u KB of code, %llu programs missing, %llu without code; choice %llu fast, %llu slow", built_count, code_used >> 10, missing, broken, chosen_fast, chosen_slow); }

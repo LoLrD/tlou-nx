@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+import argparse
+import bisect
+import struct
+import sys
+from collections import namedtuple
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+KINDS = ("compute", "draw", "pass", "copy", "picture", "screen")
+PLACES = ("game", "commands", "upload", "pictures", "code", "picture list", "sampler list", "other")
+SUBCHANNELS = {0: "3D", 1: "Compute", 2: "Inline", 3: "2D", 4: "Copy", 6: "Gpfifo"}
+STAGES = ("vertex", "tess control", "tess evaluation", "geometry", "pixel")
+CALL = struct.Struct("<4I3Q3?5x")
+MEMORY = struct.Struct("<QQQI4x")
+PLACED = struct.Struct("<3Q")
+HEAD = struct.Struct("<5Q4I")
+ENTRY = struct.Struct("<4Q17I")
+ITEM_SIZES = (8, 16, 16, 8, 16, 16, 56, 16, 8, 16, 16)
+WORDS, SHADER, BUFFER, HANDLE, DISPATCH, INDIRECT = 3, 6, 7, 8, 9, 10
+REPORT, PROGRAM, SELECT, BIND_PROGRAM, LOAD_AT, LOAD_DATA, SELECTOR, BIND = 0x6C0, 0x800, 0xE0C, 0xE0E, 0x8E3, 0x8E4, 0x8E0, 0x900
+DRAWS, CLEARS = (0xE06, 0xE08), (0xE00, 0xE02)
+STAGE_BYTES, STAGE_START, TEXTURES, IMAGES = 416, 16, 32, 8
+COPY_MOST, MOST_GROUPS, MOST_SHARED, MOST_THREADS, MOST_REGISTERS = 0x3FFFFF, 65535, 48 << 10, 1536, 255
+
+Call = namedtuple("Call", "kind count width height hash other arguments fast marked alone")
+Memory = namedtuple("Memory", "gpu cpu size kind")
+Program = namedtuple("Program", "name fast wide textures images buffers offset size registers")
+Buffer = namedtuple("Buffer", "at size")
+
+
+class Names:
+    def __init__(self) -> None:
+        self.known = {}
+        for line in (ROOT / "tools/switch/maxwell.txt").read_text().splitlines()[1:]:
+            engine, first, name, count, step, *parts = line.split(" ")
+            inner = [part.split("=") for part in parts[0].split(",")] if parts else [[f"{k:x}", ""] for k in range(int(step, 16))]
+            for turn in range(int(count)):
+                index = f"[{turn}]" if int(count) > 1 else ""
+                for at, part in inner:
+                    self.known.setdefault((engine, int(first, 16) + turn * int(step, 16) + int(at, 16)), f"{name}{index}" + (f".{part}" if part else "Low" if at != "0" else ""))
+
+    def of(self, engine: str, method: int) -> str:
+        return self.known.get((engine, method), f"method {method:#x}")
+
+
+class Record:
+    def __init__(self, path: Path) -> None:
+        data = path.read_bytes()
+        self.pieces, self.bytes = {}, []
+        at = 0
+        while at + 24 <= len(data):
+            name, place, size = data[at:at + 8].rstrip(b"\0").decode(), *struct.unpack_from("<QQ", data, at + 8)
+            body = data[at + 24:at + 24 + size]
+            self.pieces.setdefault(name, []).append((place, body))
+            if name in ("words", "data", "code", "pictures", "samplers"):
+                self.bytes.append((place, body))
+            at += 24 + size
+        self.bytes.sort(key=lambda one: one[0])
+        self.starts = [one[0] for one in self.bytes]
+        _, self.build, self.frame, self.batch, self.mark, self.first, self.passed, self.suspects_end, self.last = HEAD.unpack(self.one("GPUSTOP"))
+        self.why = self.one("why").decode()
+        self.calls = [Call(*fields) for fields in CALL.iter_unpack(self.one("calls"))]
+        self.memory = [Memory(*fields) for fields in MEMORY.iter_unpack(self.one("memory"))]
+        self.placed = [fields for fields in PLACED.iter_unpack(self.one("placed"))]
+        self.code_at = self.pieces["code"][0][0] if "code" in self.pieces else 0
+        self.whole = self.pieces["list"][0][0] == 1
+
+    def one(self, name: str) -> bytes:
+        return self.pieces[name][0][1]
+
+    def read(self, at: int, size: int) -> bytes | None:
+        out = b""
+        while len(out) < size:
+            k = bisect.bisect_right(self.starts, at + len(out)) - 1
+            while k >= 0 and self.starts[k] + len(self.bytes[k][1]) <= at + len(out):
+                k -= 1 if self.starts[k] + (1 << 20) > at else k + 1
+            if k < 0:
+                return None
+            place, body = self.bytes[k]
+            out += body[at + len(out) - place:][:size - len(out)]
+        return out
+
+    def place(self, at: int) -> Memory | None:
+        return next((one for one in self.memory if one.gpu <= at < one.gpu + one.size), None)
+
+
+class Pack:
+    def __init__(self, path: Path | None, record: Record) -> None:
+        self.programs, self.starts, self.wrong = [], [], []
+        entries, hashes, data = {}, {}, path.read_bytes() if path and path.exists() else b""
+        if data:
+            _, size, count, _ = struct.unpack_from("<IIQQ", data)
+            for k in range(count):
+                fields = ENTRY.unpack_from(data, 24 + k * size)
+                for place, fast in ((fields[2], False), (fields[3], True)):
+                    if fields[8 if fast else 7]:
+                        entries[place] = (fields, fast)
+                        hashes.setdefault(place, set()).add(f"{fields[0]:016x}")
+        code = record.pieces["code"][0][1] if "code" in record.pieces else b""
+        for in_pack, offset, size in record.placed:
+            fields, fast = entries.get(in_pack, (None, False))
+            name = " or ".join(sorted(hashes.get(in_pack, {"a shader the pack does not have"})))
+            wide, textures, images, buffers = (fields[10], *fields[18:21]) if fields else (0, TEXTURES, IMAGES, 16)
+            registers = 0
+            if data and fields:
+                _, _, control, code_size, programs_at, _ = struct.unpack_from("<6I", data, in_pack)
+                registers = struct.unpack_from("<3I", data, in_pack + programs_at)[2]
+                if data[in_pack + control:in_pack + control + code_size] != code[offset:offset + code_size]:
+                    self.wrong.append(f"the code of {name} in memory is not the code of the pack")
+            self.programs.append(Program(name, fast, wide, textures, images, min(buffers, 16), offset, size, registers))
+            self.starts.append(offset)
+
+    def at(self, offset: int) -> Program | None:
+        k = bisect.bisect_right(self.starts, offset) - 1
+        return self.programs[k] if k >= 0 and offset < self.programs[k].offset + self.programs[k].size else None
+
+
+class Work:
+    def __init__(self, kind: str, about: str) -> None:
+        self.kind, self.about, self.lines, self.problems, self.raw = kind, about, [], [], []
+
+
+class Reader:
+    def __init__(self, record: Record, pack: Pack) -> None:
+        self.record, self.pack, self.names = record, pack, Names()
+        self.registers, self.works, self.raw = {}, [], []
+        self.constants, self.select, self.selected = bytearray(4096), 0, None
+        self.programs, self.uniforms = {}, {}
+        self.shader, self.buffers, self.handles, self.compute_uniforms = None, {}, {}, {}
+        self.mode = self.engine = self.method = self.left = 0
+        self.macro, self.marks, self.loose = [], [], []
+        self.base = record.code_at & ~0xFFFFFFFF if record.code_at else 0
+
+    def run(self) -> None:
+        body, at = self.record.one("list"), 0
+        while at + 8 <= len(body):
+            head = struct.unpack_from("<Q", body, at)[0]
+            kind, extra, arg = head & 255, head >> 8 & 0xFFFFFF, head >> 32
+            if kind == WORDS:
+                for k in range(arg):
+                    place, count, _ = struct.unpack_from("<QII", body, at + 8 + 16 * k)
+                    self.words(place, count)
+            elif kind == SHADER:
+                self.shader = (arg, *struct.unpack_from("<12I", body, at + 8))
+            elif kind == BUFFER:
+                target = self.compute_uniforms if extra < 16 else self.buffers
+                target[extra % 16 if extra < 16 else extra - 16] = Buffer(struct.unpack_from("<Q", body, at + 8)[0], arg)
+            elif kind == HANDLE:
+                self.handles[extra] = arg
+            elif kind == DISPATCH:
+                self.dispatch((arg, *struct.unpack_from("<II", body, at + 8)), None)
+            elif kind == INDIRECT:
+                self.dispatch(None, struct.unpack_from("<Q", body, at + 8)[0])
+            at += ITEM_SIZES[kind] + (16 * arg if kind == WORDS else 0)
+
+    def words(self, place: int, count: int) -> None:
+        body = self.record.read(place, count * 4)
+        if body is None:
+            self.loose.append(f"{count} command words at {place:#x} are not in the record: {self.where(place)}")
+            self.left = max(self.left - count, 0)
+            return
+        for word in struct.unpack(f"<{count}I", body):
+            if self.left:
+                self.send(word)
+                self.left -= 1
+                if self.mode == 1 or (self.mode == 5 and self.start):
+                    self.method += 1
+                self.start = False
+                if not self.left and self.macro:
+                    self.macro_done()
+            elif word:
+                self.mode, amount, self.engine, self.method = word >> 29, word >> 16 & 0x1FFF, SUBCHANNELS.get(word >> 13 & 7, "?"), word & 0x1FFF
+                self.start = True
+                if self.mode == 4:
+                    self.send(amount)
+                    if self.macro:
+                        self.macro_done()
+                elif self.mode in (1, 3, 5) and self.engine != "?":
+                    self.left = amount
+                else:
+                    self.loose.append(f"word {word:#010x} near {place:#x} is not a command")
+
+    def send(self, value: int) -> None:
+        method = self.method
+        if self.engine == "3D" and method >= 0xE00:
+            self.macro.append((method, value))
+            return
+        self.raw.append(f"{self.engine} {self.names.of(self.engine, method)} = {value:#x}")
+        self.registers[self.engine, method] = value
+        if self.engine == "3D":
+            if method == LOAD_AT:
+                self.select = value
+            elif LOAD_DATA <= method < LOAD_DATA + 16:
+                if self.selected is None:
+                    struct.pack_into("<I", self.constants, self.select, value) if self.select < 4092 else None
+                self.select += 4
+            elif method == SELECTOR:
+                self.selected = value
+            elif method >= BIND and method < BIND + 40 and (method - BIND) % 8 == 4:
+                stage, slot = (method - BIND) // 8, value >> 4 & 31
+                if value & 1 and self.selected is not None:
+                    at = (self.registers.get(("3D", SELECTOR + 1), 0) & 255) << 32 | self.registers.get(("3D", SELECTOR + 2), 0)
+                    self.uniforms[stage, slot] = Buffer(at, self.selected)
+                else:
+                    self.uniforms.pop((stage, slot), None)
+            elif method == REPORT + 3:
+                at = (self.registers.get(("3D", REPORT), 0) & 255) << 32 | self.registers.get(("3D", REPORT + 1), 0)
+                if at == self.record.mark:
+                    self.marks.append((len(self.works), self.registers["3D", REPORT + 2]))
+        elif self.engine == "Copy" and method == 0xC0:
+            self.copy(value)
+        elif self.engine == "2D" and self.names.of("2D", method).endswith("SrcY0"):
+            self.add(Work("picture", "2D copy"))
+
+    def macro_done(self) -> None:
+        method, values = self.macro[0][0], [value for _, value in self.macro]
+        self.macro = []
+        self.raw.append(f"3D {self.names.of('3D', method)}({', '.join(f'{value:#x}' for value in values)})")
+        if method == SELECT:
+            self.select, self.selected = values[0] * 4, None
+        elif method == BIND_PROGRAM and len(values) >= 6:
+            self.programs[values[0]] = values[1:]
+            self.registers["3D", PROGRAM + values[0] * 16] = 1
+        elif method in DRAWS:
+            self.draw(method, values)
+        elif method in CLEARS:
+            self.add(Work("pass", f"clear {values}"))
+
+    def add(self, work: Work) -> None:
+        work.raw, self.raw = self.raw, []
+        self.works.append(work)
+
+    def where(self, at: int) -> str:
+        place = self.record.place(at)
+        return f"{PLACES[place.kind]}+{at - place.gpu:#x}" if place else "nobody gave this address to the GPU"
+
+    def check_range(self, work: Work, name: str, buffer: Buffer, write_size: bool = True) -> None:
+        place = self.record.place(buffer.at)
+        work.lines.append(f"{name}: {buffer.at:#x}, {buffer.size} bytes, {self.where(buffer.at)}")
+        if not place:
+            work.problems.append(f"{name}: the GPU does not know {buffer.at:#x}")
+        elif buffer.at + buffer.size > place.gpu + place.size and buffer.size != 0xFFFFFFFF:
+            work.problems.append(f"{name}: {buffer.at + buffer.size - place.gpu - place.size} bytes past the end of its memory")
+
+    def check_uniform(self, work: Work, name: str, buffer: Buffer) -> None:
+        self.check_range(work, name, buffer)
+        if buffer.at & 255 or buffer.size > 65536 or buffer.size & 255:
+            work.problems.append(f"{name}: a constant buffer needs an address and a size in steps of 256 and at most 65536 bytes")
+
+    def check_program(self, work: Work, name: str, offset: int, registers: int, buffers: dict[int, Buffer]) -> Program | None:
+        inside = (self.base + offset) - self.record.code_at
+        program = self.pack.at(inside)
+        if not program:
+            work.problems.append(f"{name}: no program at {inside:#x}")
+            return None
+        work.lines.append(f"{name}: {program.name}{' fast code' if program.fast else ''}, at {inside:#x}, {registers} registers")
+        if program.registers and program.registers != registers:
+            work.problems.append(f"{name}: {registers} registers given, the program needs {program.registers}")
+        if registers > MOST_REGISTERS:
+            work.problems.append(f"{name}: {registers} registers are more than {MOST_REGISTERS}")
+        for slot, buffer in buffers.items():
+            if program.fast and program.wide >> slot & 1 and buffer.at & 15:
+                work.problems.append(f"{name}: buffer {slot} at {buffer.at:#x} is read 16 bytes at a time and is not aligned to 16")
+        return program
+
+    def check_handle(self, work: Work, name: str, handle: int, sampler: bool) -> None:
+        image = handle & 0xFFFFF
+        body = self.record.read(self.record.pieces["pictures"][0][0] + image * 32, 32) if "pictures" in self.record.pieces else None
+        if body is None:
+            work.problems.append(f"{name}: picture {image} is outside the list")
+            return
+        words = struct.unpack("<8I", body)
+        at = (words[2] & 0xFFFF) << 32 | words[1]
+        work.lines.append(f"{name}: picture {image}{f', sampler {handle >> 20}' if sampler else ''}, {(words[4] & 0xFFFF) + 1}x{(words[5] & 0xFFFF) + 1} at {at:#x}")
+        if not any(words):
+            work.problems.append(f"{name}: picture {image} has no description")
+
+    def check_bindings(self, work: Work, name: str, program: Program | None, buffers: dict[int, Buffer], handles: dict[int, int]) -> None:
+        if not program:
+            return
+        for slot in range(program.buffers):
+            self.check_range(work, f"{name}buffer {slot}", buffers[slot]) if slot in buffers else work.problems.append(f"{name}buffer {slot} is not given")
+        for slot in range(program.textures):
+            self.check_handle(work, f"{name}texture {slot}", handles[slot], True) if slot in handles else work.problems.append(f"{name}texture {slot} is not given")
+        for slot in range(program.images):
+            at = TEXTURES + slot
+            self.check_handle(work, f"{name}image {slot}", handles[at], False) if at in handles else work.problems.append(f"{name}image {slot} is not given")
+
+    def dispatch(self, groups: tuple[int, int, int] | None, indirect: int | None) -> None:
+        work = Work("compute", "")
+        if indirect is not None:
+            body = self.record.read(indirect, 12)
+            work.lines.append(f"groups are read from {indirect:#x}, {self.where(indirect)}")
+            groups = struct.unpack("<3I", body) if body else None
+            if indirect & 3:
+                work.problems.append("the address of the groups is not aligned to 4")
+        work.about = f"groups {'x'.join(map(str, groups)) if groups else 'unknown'}"
+        if groups and max(groups) > MOST_GROUPS:
+            work.problems.append(f"more than {MOST_GROUPS} groups on one side")
+        if groups and not all(groups):
+            work.problems.append("no groups to run")
+        if not self.shader:
+            work.problems.append("no program is bound")
+            return self.add(work)
+        offset, data_at, data_size, registers, barriers, shared, low, high, stack, scratch, *sides = self.shader
+        program = self.check_program(work, "program", offset, registers, self.buffers)
+        work.lines.append(f"group {'x'.join(map(str, sides))}, {barriers} barriers, shared {shared}, local {low}+{high}, stack {stack}, scratch {scratch}")
+        if shared > MOST_SHARED:
+            work.problems.append(f"{shared} bytes of shared memory are more than {MOST_SHARED}")
+        if sides[0] * sides[1] * sides[2] > MOST_THREADS:
+            work.problems.append(f"more than {MOST_THREADS} threads in a group")
+        for slot, buffer in sorted(self.compute_uniforms.items()):
+            if buffer.size:
+                self.check_uniform(work, f"constants {slot}", buffer)
+        self.check_bindings(work, "", program, self.buffers, self.handles)
+        self.add(work)
+
+    def draw(self, method: int, values: list[int]) -> None:
+        work = Work("draw", f"{'indexed ' if method == 0xE08 else ''}primitive {values[0] & 0xFFFF:#x}, count {values[1]}, instances {values[2]}")
+        for number, (_, offset, registers, _, _) in sorted((k, v[:5]) for k, v in self.programs.items()):
+            stage = number - 1
+            if stage < 0 or not self.registers["3D", PROGRAM + number * 16] & 1:
+                continue
+            name, start = STAGES[stage], STAGE_START + stage * STAGE_BYTES
+            raw = struct.unpack_from("<QIIQIIQIIQIIQIIQIIQIIQIIQIIQIIQIIQIIQIIQIIQIIQII", self.constants, start + (TEXTURES + IMAGES) * 4)
+            buffers = {k: Buffer(raw[k * 3], raw[k * 3 + 1]) for k in range(16)}
+            program = self.check_program(work, name, offset, registers, buffers)
+            handles = struct.unpack_from(f"<{TEXTURES + IMAGES}I", self.constants, start)
+            for (whose, slot), buffer in sorted(self.uniforms.items()):
+                if whose == stage and slot >= 2:
+                    self.check_uniform(work, f"{name} constants {slot - 2}", buffer)
+            self.check_bindings(work, f"{name} ", program, buffers, dict(enumerate(handles)))
+        self.add(work)
+
+    def copy(self, flags: int) -> None:
+        registers = self.registers
+        source, target = ((registers.get(("Copy", at), 0) & 255) << 32 | registers.get(("Copy", at + 1), 0) for at in (0x100, 0x102))
+        size = registers.get(("Copy", 0x106), 0)
+        work = Work("copy", f"{size} bytes from {source:#x} to {target:#x}")
+        if flags >> 7 & 3 == 3:
+            self.check_range(work, "from", Buffer(source, size))
+            self.check_range(work, "to", Buffer(target, size))
+        self.add(work)
+
+
+def pairs(calls: list[Call], works: list[Work]) -> list[list[Work]]:
+    out, at = [], 0
+    for call in calls:
+        kind, taken = KINDS[call.kind], []
+        wanted = call.count if kind == "pass" or (kind == "draw" and call.arguments) else (call.count + COPY_MOST - 1) // COPY_MOST if kind == "copy" else 1
+        kinds = {"picture": ("picture", "copy"), "screen": ("picture",)}.get(kind, (kind,))
+        while at < len(works) and len(taken) < wanted and works[at].kind in kinds:
+            taken.append(works[at])
+            at += 1
+        out.append(taken)
+    return out
+
+
+def words_of(call: Call) -> str:
+    kind = KINDS[call.kind]
+    if kind == "compute":
+        return f"compute {call.hash:016x}, groups " + (f"from {call.arguments:#x}" if call.arguments else f"{call.count}x{call.width}x{call.height}") + (", fast code" if call.fast else "")
+    if kind == "draw":
+        return f"draw {call.hash:016x}, vertex shader {call.other:016x}, count {call.count}, {call.width}x{call.height}" + (f", arguments at {call.arguments:#x}" if call.arguments else "") + (", fast code" if call.fast else "")
+    if kind == "copy":
+        return f"copy of {call.count} bytes from {call.other:#x} to {call.hash:#x}"
+    if kind == "pass":
+        return f"pass with {call.count} clears, {call.width}x{call.height}"
+    return f"{kind} {call.hash:#x}, {call.width}x{call.height}"
+
+
+def show(number: int, call: Call, works: list[Work], sign: str, full: bool, raw: bool) -> None:
+    print(f"{sign} call {number}: {words_of(call)}")
+    for work in works:
+        for problem in work.problems:
+            print(f"    WRONG: {problem}")
+        for line in [work.about, *work.lines] if full else []:
+            print(f"    {line}")
+        for line in work.raw if raw else []:
+            print(f"      {line}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Reads gpu-stop.bin, the record the port leaves when the GPU stops")
+    parser.add_argument("record", type=Path)
+    parser.add_argument("--pack", type=Path, default=ROOT / "out/shaders/shaders.bin")
+    parser.add_argument("--call", type=int, help="only this call, with every command word before it")
+    parser.add_argument("--all", action="store_true", help="every call of the batch, not only the ones that did not finish")
+    args = parser.parse_args()
+    record = Record(args.record / "gpu-stop.bin" if args.record.is_dir() else args.record)
+    pack = Pack(args.pack, record)
+    reader = Reader(record, pack)
+    reader.run()
+    passed, end = record.passed - record.first, record.suspects_end - record.first
+    print(f"{record.why}\nframe {record.frame}, batch {record.batch}: {passed} of {len(record.calls)} calls surely finished, the one that stopped the GPU is among calls {passed} to {end - 1}")
+    if not record.whole:
+        print("the list of commands is broken")
+    for line in [*pack.wrong, *reader.loose]:
+        print(f"WRONG: {line}")
+    matched = pairs(record.calls, reader.works)
+    for number, (call, works) in enumerate(zip(record.calls, matched)):
+        guilty = passed <= number < end
+        if args.call == number or (args.call is None and (args.all or number >= passed or any(work.problems for work in works))):
+            show(number, call, works, ">" if guilty else " ", guilty or args.call == number, args.call == number)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

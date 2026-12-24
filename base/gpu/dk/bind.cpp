@@ -4,6 +4,8 @@
 #include <string.h>
 #include <unordered_set>
 
+#include "stopped.h"
+
 u64 constants_copied;
 
 namespace {
@@ -71,6 +73,7 @@ void store_start(void) {
     dkMemBlockMakerDefaults(&about, device, 65536);
     about.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_ZeroFillInit;
     DkMemBlock memory = dkMemBlockCreate(&about);
+    memory_add(memory, 65536, MEMORY_OTHER);
     global_store = {dkMemBlockGetGpuAddr(memory), (u8 *)dkMemBlockGetCpuAddr(memory), 65536};
 }
 

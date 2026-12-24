@@ -21,6 +21,7 @@ bool switch_memory_committed(uint64_t at);
 uint32_t switch_memory_changes(void);
 const char *switch_shader_file(void);
 const char *switch_trace_file(void);
+const char *switch_record_file(bool before);
 void switch_monitor_frame(uint32_t width, uint32_t height);
 
 typedef struct {
