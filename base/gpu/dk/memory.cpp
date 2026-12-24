@@ -34,12 +34,6 @@ struct Range {
     u64 at, size;
 };
 
-struct Block {
-    DkMemBlock memory;
-    DkGpuAddr gpu;
-    u8 *cpu;
-};
-
 struct Stamp {
     u64 value, time;
 };
@@ -470,6 +464,18 @@ Span upload(const void *data, u64 size) {
     return span;
 }
 
+void batch_wait(u64 number) {
+    if (number == batch_number) render_submit();
+    wait_batch(number);
+}
+
+bool memory_lend(u64 size, Block *lent) {
+    if (!switch_memory_spare(size)) return false;
+    *lent = block_make((u32)size, SHARED, MEMORY_UPLOAD);
+    return true;
+}
+void memory_return(const Block &lent) { dkMemBlockDestroy(lent.memory); }
+
 bool guest_present(u64 at, u64 size) {
     u64 start, end;
     return at - space_base < WINDOW && guest_mapping(at, &start, &end) && at + size <= end;
@@ -539,8 +545,7 @@ void guest_wait(u64 at, u64 size) {
     u64 last = pending.batch(at, size, batch_done());
     if (!last) return;
     u64 began = host_now();
-    if (last == batch_number) render_submit();
-    wait_batch(last);
+    batch_wait(last);
     waited_time += host_now() - began;
     ++waited_count;
 }

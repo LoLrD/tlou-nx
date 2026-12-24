@@ -22,6 +22,7 @@ SwitchSpace switch_game_space(void);
 bool switch_memory_commit(uint64_t at);
 bool switch_memory_committed(uint64_t at);
 uint32_t switch_memory_changes(void);
+bool switch_memory_spare(uint64_t size);
 const char *switch_shader_file(void);
 const char *switch_library_file(void);
 const char *switch_trace_file(void);

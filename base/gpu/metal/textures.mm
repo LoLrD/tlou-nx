@@ -7,6 +7,7 @@
 #include <unordered_map>
 
 #include "../../menu/panel.h"
+#include "../pm4/leaving.h"
 
 #import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
@@ -24,7 +25,7 @@ id<MTLTexture> nothing[3];
 u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned;
 u64 *touched;
 
-constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120;
+constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
 enum Access { READ, WRITE };
 
 constexpr u32 RECENT = 2048;
@@ -47,6 +48,9 @@ u64 fingerprint(u64 at, u64 size) {
     for (u64 k = 0; k + 8 <= size; k += step) hash = (hash ^ *(const u64 *)(at + k)) * 0x100000001B3ull;
     return hash;
 }
+
+std::vector<Image *> unchanged_around(u64 at, u64 size);
+Leaving<Span, Image> leaving(touched_last, fingerprint, unchanged_around);
 
 bool compressed(MTLPixelFormat format) { return format >= MTLPixelFormatBC1_RGBA && format <= MTLPixelFormatBC7_RGBAUnorm_sRGB; }
 
@@ -87,7 +91,7 @@ void reason(const char *what, const Image *image, const Image *other) {
 }
 
 void load(Image *image) {
-    if (!image->filled) guest_wait(image->address, image->bytes);
+    if (!image->filled) leaving.finish(image->address, image->bytes), guest_wait(image->address, image->bytes);
     const Surface &surface = image->surface;
     const u8 *from = (const u8 *)image->address;
     for (u32 k = 0; k < surface.levels; ++k) {
@@ -121,8 +125,37 @@ void overlapping(u64 at, u64 size, Each each) {
         if (k->first + k->second->bytes > at) each(k->second);
 }
 
+std::vector<Image *> unchanged_around(u64 at, u64 size) {
+    std::vector<Image *> found;
+    overlapping(at, size, [&](Image *image) {
+        if (image->print && image->print == fingerprint(image->address, image->bytes)) found.push_back(image);
+    });
+    return found;
+}
+
+bool can_store(const Image *image) { return !image->is_depth || image->surface.bits != 16 || image->format == MTLPixelFormatDepth16Unorm; }
+
+void copy_out(const Image *image, u32 k, id<MTLBuffer> buffer, u64 offset) {
+    const Surface &surface = image->surface;
+    const Level &level = image->levels[k];
+    u64 row = (u64)level.columns * surface.bits / 8, slice = row * level.rows;
+    u32 width = surface.width >> k ? surface.width >> k : 1, height = surface.height >> k ? surface.height >> k : 1;
+    MTLBlitOption how = image->format == MTLPixelFormatDepth32Float_Stencil8 ? MTLBlitOptionDepthFromDepthStencil : MTLBlitOptionNone;
+    for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s)
+        [blit_encoder() copyFromTexture:image->texture sourceSlice:s sourceLevel:k sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(width, height, surface.volume ? level.slices : 1)
+                               toBuffer:buffer destinationOffset:offset + slice * s destinationBytesPerRow:row destinationBytesPerImage:slice options:how];
+}
+
+bool leave(const Image *image) {
+    Span room;
+    if (!leaving.add(image, &room)) return false;
+    for (u32 k = 0; k < image->surface.levels; ++k) copy_out(image, k, room.buffer, leaving.start_of(image->surface, image->levels, k));
+    return true;
+}
+
 void store(Image *image) {
-    if (image->stored == image->order || (image->is_depth && image->surface.bits == 16 && image->format != MTLPixelFormatDepth16Unorm)) return;
+    if (image->stored == image->order || !can_store(image)) return;
+    leaving.finish(image->address, image->bytes);
     const Surface &surface = image->surface;
     std::vector<Span> spans;
     for (u32 k = 0; k < surface.levels; ++k) {
@@ -131,11 +164,7 @@ void store(Image *image) {
         u8 *data;
         Span span = upload_room(slice * level.slices, &data);
         spans.push_back(span);
-        u32 width = surface.width >> k ? surface.width >> k : 1, height = surface.height >> k ? surface.height >> k : 1;
-        MTLBlitOption how = image->format == MTLPixelFormatDepth32Float_Stencil8 ? MTLBlitOptionDepthFromDepthStencil : MTLBlitOptionNone;
-        for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s)
-            [blit_encoder() copyFromTexture:image->texture sourceSlice:s sourceLevel:k sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(width, height, surface.volume ? level.slices : 1)
-                                   toBuffer:span.buffer destinationOffset:span.offset + slice * s destinationBytesPerRow:row destinationBytesPerImage:slice options:how];
+        copy_out(image, k, span.buffer, span.offset);
     }
     render_drain();
     for (u32 k = 0; k < surface.levels; ++k) {
@@ -156,15 +185,25 @@ bool memory_older(const Image *image) {
 }
 
 void clean(void) {
-    if (frame_number < cleaned + 30) return;
+    static const bool late = option(SET_LATE_WRITE_BACK);
+    bool full = false;
+    leaving.step();
+    if (frame_number < cleaned + CLEAN_FRAMES) return;
     cleaned = frame_number;
     std::vector<Image *> old;
     for (auto &[at, image] : images)
         if (image->used + KEEP_FRAMES < frame_number) old.push_back(image);
     for (Image *image : old) {
-        if (memory_older(image)) store(image);
+        if (image->stored != image->order && can_store(image) && memory_older(image)) {
+            if (!late) store(image);
+            else if (full || !leave(image)) {
+                full = true;
+                continue;
+            }
+        }
         retire(image);
     }
+    if (full) cleaned = frame_number + 1 - CLEAN_FRAMES;
 }
 
 void refresh(Image *image, Access access) {
@@ -539,6 +578,7 @@ void image_touch(Image *image) {
 }
 
 void images_flush(u64 at, u64 size) {
+    leaving.finish(at, size);
     if (!touched_last(at, size)) return;
     std::vector<Image *> dirty;
     overlapping(at, size, [&](Image *image) {
@@ -656,6 +696,7 @@ void image_save(id<MTLTexture> texture, bool reversed, const char *path, bool pa
 void render_reload(u64 at, u64 size) { images_written(at, size); }
 
 void images_written(u64 at, u64 size) {
+    leaving.written(at, size);
     overlapping(at, size, [&](Image *image) {
         image->filled = 0;
         u64 start = MAX(at, image->address), end = MIN(at + size, image->address + image->bytes);
@@ -672,7 +713,7 @@ void images_filled(u64 at, u64 size, u32 value) {
 }
 
 void images_print(void) {
-    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers", images.size(), made, bytes_total >> 20, loads, stores, depths_resized);
+    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown);
     u64 kinds[3] = {}, top = 0;
     for (auto &[at, image] : images) {
         kinds[image->on_gpu ? 0 : compressed(image->format) ? 1 : 2] += image->bytes;

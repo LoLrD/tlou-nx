@@ -124,6 +124,12 @@ static void wait_batch(u64 number) {
     finished.wait(hold, [number] { return completed.load() >= number; });
 }
 
+u64 batch_done(void) { return completed.load(); }
+void batch_wait(u64 number) {
+    if (number == batch_number) render_submit();
+    wait_batch(number);
+}
+
 void render_job(void) {}
 void render_pace(void) { render_submit(); }
 
@@ -155,6 +161,11 @@ Span upload_room(u64 size, u8 **data) {
     *data = (u8 *)span.buffer.contents + span.offset;
     arena_used += size;
     return span;
+}
+
+bool memory_lend(u64 size, Span *lent) {
+    *lent = {[device newBufferWithLength:size options:MTLResourceStorageModeShared], 0, size};
+    return lent->buffer;
 }
 
 Span upload(const void *data, u64 size) {
@@ -232,8 +243,7 @@ void guest_wait(u64 at, u64 size) {
     u64 last = pending.batch(at, size, completed.load());
     if (!last) return;
     u64 began = host_now();
-    if (last == batch_number) render_submit();
-    wait_batch(last);
+    batch_wait(last);
     waited_time += host_now() - began;
     ++waited_count;
 }

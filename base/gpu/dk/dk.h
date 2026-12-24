@@ -28,6 +28,12 @@ struct Span {
     u64 room;
 };
 
+struct Block {
+    DkMemBlock memory;
+    DkGpuAddr gpu;
+    u8 *cpu;
+};
+
 struct Room {
     u32 block;
     u32 offset, size;
@@ -109,6 +115,10 @@ bool guest_read(void *context, u64 at, void *out, u64 size);
 void guest_reads_begin(void);
 bool guest_read_ready(void *context, u64 at, void *out, u64 size);
 u64 batch_done(void);
+void batch_wait(u64 number);
+bool memory_lend(u64 size, Block *lent);
+void memory_return(const Block &lent);
+inline const u8 *lent_data(const Block &lent) { return lent.cpu; }
 void late_read(u64 at, u64 size);
 void late_wrote(u64 at, u64 size);
 void gpu_stamp(u64 hash, u32 stage, u32 width, u32 height);

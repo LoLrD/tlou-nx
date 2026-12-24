@@ -100,6 +100,11 @@ void guest_reads_begin(void);
 bool guest_read_ready(void *context, u64 at, void *out, u64 size);
 void reads_print(void);
 bool guest_present(u64 at, u64 size);
+u64 batch_done(void);
+void batch_wait(u64 number);
+bool memory_lend(u64 size, Span *lent);
+inline void memory_return(const Span &lent) {}
+inline const u8 *lent_data(const Span &lent) { return (const u8 *)lent.buffer.contents; }
 void late_read(u64 at, u64 size);
 void late_wrote(u64 at, u64 size);
 

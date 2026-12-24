@@ -7,6 +7,7 @@
 
 #include "../../menu/panel.h"
 #include "memory_switch.h"
+#include "../pm4/leaving.h"
 
 namespace {
 
@@ -22,7 +23,7 @@ DkImage empty[3];
 u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned;
 u64 *touched;
 
-constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120;
+constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
 constexpr u32 PLAIN = 0x7654;
 enum Access { READ, WRITE };
 
@@ -58,6 +59,9 @@ u64 fingerprint(u64 at, u64 size) {
     }
     return hash;
 }
+
+std::vector<Image *> unchanged_around(u64 at, u64 size);
+Leaving<Block, Image> leaving(touched_last, fingerprint, unchanged_around);
 
 bool compressed(DkImageFormat format) { return format >= DkImageFormat_RGB_BC1 && format <= DkImageFormat_RGBA_BC6H_UF16_Float; }
 u32 uses(DkImageFormat format, bool depth) {
@@ -108,7 +112,7 @@ DkImageView part(const Image *image, u32 level, u32 layer) {
 u32 shrink(u32 size, u32 level) { return std::max(size >> level, 1u); }
 
 void load(Image *image) {
-    if (!image->filled) guest_wait(image->address, image->bytes);
+    if (!image->filled) leaving.finish(image->address, image->bytes), guest_wait(image->address, image->bytes);
     u64 print = image->filled ? 0 : fingerprint(image->address, image->bytes);
     bool zero = !image->filled && untouched(image->address, image->bytes);
     const Surface &surface = image->surface;
@@ -150,8 +154,40 @@ void overlapping(u64 at, u64 size, Each each) {
         if (k->first + k->second->bytes > at) each(k->second);
 }
 
+std::vector<Image *> unchanged_around(u64 at, u64 size) {
+    std::vector<Image *> found;
+    overlapping(at, size, [&](Image *image) {
+        if (image->print && image->print == fingerprint(image->address, image->bytes)) found.push_back(image);
+    });
+    return found;
+}
+
+bool can_store(const Image *image) { return !has_stencil(image->format); }
+
+void copy_out(const Image *image, u32 k, DkGpuAddr to) {
+    const Surface &surface = image->surface;
+    const Level &level = image->levels[k];
+    u64 row = (u64)level.columns * surface.bits / 8, slice = row * level.rows;
+    for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s) {
+        DkImageView view = part(image, k, s);
+        DkImageRect rect = {0, 0, 0, shrink(surface.width, k), shrink(surface.height, k), surface.volume ? level.slices : 1};
+        DkCopyBuf target = {to + slice * s, (u32)row, (u32)slice};
+        put([=](DkCmdBuf list) { dkCmdBufCopyImageToBuffer(list, &view, &rect, &target, 0); }, call_add({.kind = CALL_PICTURE, .width = rect.width, .height = rect.height, .hash = image->address}));
+    }
+}
+
+bool leave(const Image *image) {
+    Block room;
+    if (!leaving.add(image, &room)) return false;
+    barrier_wanted();
+    barrier_place();
+    for (u32 k = 0; k < image->surface.levels; ++k) copy_out(image, k, room.gpu + leaving.start_of(image->surface, image->levels, k));
+    return true;
+}
+
 void store(Image *image) {
-    if (image->stored == image->order || has_stencil(image->format)) return;
+    if (image->stored == image->order || !can_store(image)) return;
+    leaving.finish(image->address, image->bytes);
     const Surface &surface = image->surface;
     std::vector<Span> spans;
     barrier_wanted();
@@ -162,12 +198,7 @@ void store(Image *image) {
         u8 *data;
         Span span = upload_room(slice * level.slices, &data);
         spans.push_back(span);
-        for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s) {
-            DkImageView view = part(image, k, s);
-            DkImageRect rect = {0, 0, 0, shrink(surface.width, k), shrink(surface.height, k), surface.volume ? level.slices : 1};
-            DkCopyBuf target = {span.gpu + slice * s, (u32)row, (u32)slice};
-            put([=](DkCmdBuf to) { dkCmdBufCopyImageToBuffer(to, &view, &rect, &target, 0); }, call_add({.kind = CALL_PICTURE, .width = rect.width, .height = rect.height, .hash = image->address}));
-        }
+        copy_out(image, k, span.gpu);
     }
     std::vector<u8> plain;
     render_drain();
@@ -189,15 +220,25 @@ bool memory_older(const Image *image) {
 }
 
 void clean(void) {
-    if (frame_number < cleaned + 30) return;
+    static const bool late = option(SET_LATE_WRITE_BACK);
+    bool full = false;
+    leaving.step();
+    if (frame_number < cleaned + CLEAN_FRAMES) return;
     cleaned = frame_number;
     std::vector<Image *> old;
     for (auto &[at, image] : images)
         if (image->used + KEEP_FRAMES < frame_number) old.push_back(image);
     for (Image *image : old) {
-        if (memory_older(image)) store(image);
+        if (image->stored != image->order && can_store(image) && memory_older(image)) {
+            if (!late) store(image);
+            else if (full || !leave(image)) {
+                full = true;
+                continue;
+            }
+        }
         retire(image);
     }
+    if (full) cleaned = frame_number + 1 - CLEAN_FRAMES;
 }
 
 void refresh(Image *image, Access access) {
@@ -618,6 +659,7 @@ void image_touch(Image *image) {
 }
 
 void images_flush(u64 at, u64 size) {
+    leaving.finish(at, size);
     if (!touched_last(at, size)) return;
     std::vector<Image *> dirty;
     overlapping(at, size, [&](Image *image) {
@@ -707,6 +749,7 @@ u32 sampler_of(const u32 *words, bool compare) {
 void render_reload(u64 at, u64 size) { images_written(at, size); }
 
 void images_written(u64 at, u64 size) {
+    leaving.written(at, size);
     overlapping(at, size, [&](Image *image) {
         image->filled = 0;
         u64 start = std::max(at, image->address), end = std::min(at + size, image->address + image->bytes);
@@ -722,4 +765,4 @@ void images_filled(u64 at, u64 size, u32 value) {
     });
 }
 
-void images_print(void) { say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers", images.size(), made, bytes_total >> 20, loads, stores, depths_resized); }
+void images_print(void) { say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown); }

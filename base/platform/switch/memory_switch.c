@@ -9,7 +9,7 @@
 #include <switch.h>
 
 enum { ABORT_READ = 0x24, ABORT_WRITE = 0x25, NOT_MAPPED = 1, NOT_ALLOWED = 3 };
-enum { AREAS = 64, SPACE = 6, HEAP_ROOM = 16 << 20, SPARES = 2048 };
+enum { AREAS = 64, SPACE = 6, HEAP_ROOM = 16 << 20, HEAP_SPARE = 64 << 20, SPARES = 2048 };
 
 typedef struct {
     uint64_t start, end;
@@ -48,6 +48,13 @@ void *__wrap__sbrk_r(struct _reent *state, ptrdiff_t more) {
     give(&heap_lock);
     if (!fits) stop("out of memory: the heap asks for %lld KB more", (long long)more >> 10);
     return old;
+}
+
+bool switch_memory_spare(uint64_t size) {
+    take(&heap_lock);
+    bool spare = heap_break + size + HEAP_SPARE <= heap_top;
+    give(&heap_lock);
+    return spare;
 }
 
 static void *chunk_take(void) {

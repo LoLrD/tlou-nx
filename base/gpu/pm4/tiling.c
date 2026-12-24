@@ -160,14 +160,14 @@ static inline __attribute__((always_inline)) void element_copy(u8 *to, const u8 
     }
 }
 
-static inline __attribute__((always_inline)) void walk(const Surface *surface, const Level *level, u8 *tiled, u32 slice, u8 *linear, u64 row, bool store) {
+static inline __attribute__((always_inline)) void walk(const Surface *surface, const Level *level, u8 *tiled, u32 slice, u8 *linear, u64 row, u32 first, u32 count, bool store) {
     Mode mode = modes[surface->tile_mode & 31];
     u32 bytes = surface->bits / 8;
     tiled += level->offset;
     if (mode.array <= LINEAR_ALIGNED) {
         tiled += level->slice_size * slice;
-        for (u32 y = 0; y < level->rows; ++y) {
-            u8 *a = tiled + (u64)y * level->pitch * bytes, *b = linear + y * row;
+        for (u32 y = first; y < first + count; ++y) {
+            u8 *a = tiled + (u64)y * level->pitch * bytes, *b = linear + (y - first) * row;
             if (store) memcpy(a, b, (u64)level->columns * bytes);
             else memcpy(b, a, (u64)level->columns * bytes);
         }
@@ -178,15 +178,15 @@ static inline __attribute__((always_inline)) void walk(const Surface *surface, c
     u32 piece = level->macro ? least(part_bytes, 1 << INTERLEAVE_BITS) : m.tile_bytes, pieces = m.tile_bytes / piece;
     u16 offsets[TILE * TILE];
     for (u32 k = 0; k < TILE * TILE; ++k) offsets[k] = (u16)(element_index(&mode, surface->bits, k % TILE, k / TILE, slice) * bytes);
-    for (u32 y = 0; y < level->rows; y += TILE) {
+    for (u32 y = first; y < first + count; y += TILE) {
         for (u32 x = 0; x < level->columns; x += TILE) {
             u8 *bases[PIECES];
             for (u32 k = 0; k < pieces; ++k)
                 bases[k] = tiled + (level->macro ? macro_tile(surface, &m, level, x, y, slice, k * piece / part_bytes, k * piece % part_bytes)
                                                  : level->slice_size * mode.thickness * (slice / mode.thickness) + ((u64)(y / TILE) * (level->pitch / TILE) + x / TILE) * m.tile_bytes);
-            u32 wide = least(TILE, level->columns - x), tall = least(TILE, level->rows - y);
+            u32 wide = least(TILE, level->columns - x), tall = least(TILE, first + count - y);
             for (u32 v = 0; v < tall; ++v) {
-                u8 *line = linear + (y + v) * row + (u64)x * bytes;
+                u8 *line = linear + (y - first + v) * row + (u64)x * bytes;
                 for (u32 h = 0; h < wide; ++h) {
                     u32 offset = offsets[v * TILE + h];
                     u8 *at = bases[offset / piece] + offset % piece;
@@ -199,8 +199,11 @@ static inline __attribute__((always_inline)) void walk(const Surface *surface, c
 }
 
 void surface_read(const Surface *surface, const Level *level, const u8 *tiled, u32 slice, u8 *linear, u64 row) {
-    walk(surface, level, (u8 *)tiled, slice, linear, row, false);
+    walk(surface, level, (u8 *)tiled, slice, linear, row, 0, level->rows, false);
 }
 void surface_write(const Surface *surface, const Level *level, u8 *tiled, u32 slice, const u8 *linear, u64 row) {
-    walk(surface, level, tiled, slice, (u8 *)linear, row, true);
+    surface_write_rows(surface, level, tiled, slice, linear, row, 0, level->rows);
+}
+void surface_write_rows(const Surface *surface, const Level *level, u8 *tiled, u32 slice, const u8 *linear, u64 row, u32 first, u32 count) {
+    walk(surface, level, tiled, slice, (u8 *)linear, row, first, count, true);
 }

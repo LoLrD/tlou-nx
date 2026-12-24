@@ -24,6 +24,7 @@ bool format_block(u32 data_format);
 u64 surface_layout(const Surface *surface, Level *levels);
 void surface_read(const Surface *surface, const Level *level, const u8 *tiled, u32 slice, u8 *linear, u64 row);
 void surface_write(const Surface *surface, const Level *level, u8 *tiled, u32 slice, const u8 *linear, u64 row);
+void surface_write_rows(const Surface *surface, const Level *level, u8 *tiled, u32 slice, const u8 *linear, u64 row, u32 first, u32 count);
 
 #ifdef __cplusplus
 }
