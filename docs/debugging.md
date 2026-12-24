@@ -86,6 +86,15 @@ buffer since.
 `ARGUMENTS` is the command line the game gets. Games often keep the options of their developers: look for the function that compares
 its arguments with a long list of words. One of them usually starts the game at a place given by name.
 
+**Such a start writes over the automatic save within seconds.** Look for the word that turns saving off and always give it too. In The
+Last of Us it is `nosave`:
+
+```
+ARGUMENTS="nosave task <name>"
+```
+
+A run on the Mac with it left every file in the folder of saves as it was. Without a word like that copy the folder first.
+
 ## Pictures
 
 - `SHOT_EVERY=60` saves every 60th frame, `python tools/mac/sheet.py <run> [how many last]` puts them on one sheet.
