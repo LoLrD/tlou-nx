@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 KINDS = ("compute", "draw", "pass", "copy", "picture", "screen")
-PLACES = ("game", "commands", "upload", "pictures", "code", "picture list", "sampler list", "other")
+PLACES = ("game", "commands", "upload", "pictures", "code", "picture list", "sampler list", "other", "deko3d")
 SUBCHANNELS = {0: "3D", 1: "Compute", 2: "Inline", 3: "2D", 4: "Copy", 6: "Gpfifo"}
 STAGES = ("vertex", "tess control", "tess evaluation", "geometry", "pixel")
 CALL = struct.Struct("<4I3Q3?5x")

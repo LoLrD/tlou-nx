@@ -63,6 +63,7 @@ void damage_print(const std::vector<Damage> &all) {
         say("  commands changed after they were sent: %llu words between %#llx and %#llx, %llu bytes", one.count, one.from, one.to, one.to - one.from);
         around_print("sent:", copy, piece->count, one.word);
         around_print("now: ", piece->cpu, piece->count, one.word);
+        block_print(one.from);
     }
 }
 

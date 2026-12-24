@@ -12,7 +12,7 @@
 
 namespace {
 
-constexpr u32 KNOWN = 1024, PAGE = 4096, REACH_MOST = 64 << 10, PAGES_MOST = 6144, BOUNCE = 256 << 10, VERSION = 1, REUSED = 1;
+constexpr u32 PAGE = 4096, REACH_MOST = 64 << 10, PAGES_MOST = 6144, BOUNCE = 256 << 10, VERSION = 1, REUSED = 1;
 
 enum ItemKind { ITEM_RETURN, ITEM_JUMP, ITEM_CALL, ITEM_WORDS, ITEM_WAIT, ITEM_SIGNAL, ITEM_SHADER, ITEM_BUFFER, ITEM_HANDLE, ITEM_DISPATCH, ITEM_INDIRECT };
 
@@ -40,8 +40,6 @@ struct Reach {
     u64 size;
 };
 
-Memory known[KNOWN];
-u32 known_count;
 std::vector<Memory> memory;
 FILE *file;
 u8 *bounce;
@@ -211,14 +209,9 @@ void tables_write(const Stopped &stopped) {
 
 }
 
-void memory_add(DkMemBlock block, u64 size, MemoryKind kind) {
-    u32 slot = __atomic_fetch_add(&known_count, 1, __ATOMIC_RELAXED);
-    if (slot < KNOWN) known[slot] = {dkMemBlockGetGpuAddr(block), kind == MEMORY_PICTURES ? nullptr : (const u8 *)dkMemBlockGetCpuAddr(block), size, kind};
-}
-
 void stopped_known(const Stopped &stopped) {
-    memory = stopped.memory;
-    memory.insert(memory.end(), known, known + std::min(known_count, KNOWN));
+    memory = blocks_now();
+    memory.insert(memory.end(), stopped.memory.begin(), stopped.memory.end());
 }
 
 const u8 *memory_cpu(DkGpuAddr at, u64 size) {

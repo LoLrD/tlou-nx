@@ -50,7 +50,9 @@ After notice 32 the calls are not to blame, so the next run has no waits. It kee
 with the memory after each batch and at a stop:
 
 - `commands changed after they were sent`: somebody wrote over the list. The line has the address, the word that was sent and the word
-  that is there now, which often tells who wrote it.
+  that is there now, which often tells who wrote it. Below it are the block the address belongs to, its neighbours for the GPU and
+  for the processor, and what lay there before. A neighbour that ends right below wrote past its end, a former block was written
+  after it was given back.
 - `0 of the last … pieces of commands are not what was sent`: the memory is whole. The word was wrong when it was recorded, or the GPU
   read something else, from its cache or past the end of a piece. `stopped.py` tells the first case from the second.
 

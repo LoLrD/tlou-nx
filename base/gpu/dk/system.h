@@ -23,6 +23,10 @@ void commands_sent(uint64_t at, uint32_t count, uint32_t flags);
 bool system_gpu_problem(char *text, size_t size);
 uint64_t system_build(void);
 
+void block_known(uint32_t handle, const void *cpu, uint32_t size);
+void block_mapped(uint32_t handle, uint64_t gpu);
+void block_unmapped(uint64_t gpu);
+
 #ifdef __cplusplus
 }
 #endif

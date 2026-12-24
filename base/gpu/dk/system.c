@@ -10,12 +10,39 @@ _Static_assert(sizeof(NvMap) <= sizeof(SystemMap), "SystemMap is too small");
 
 static NvAddressSpace *address_space(void *device) { return (NvAddressSpace *)((char *)device + sizeof(DkDeviceMaker)); }
 
+Result __real_nvMapCreate(NvMap *map, void *cpu, u32 size, u32 align, NvKind kind, bool cached);
+Result __wrap_nvMapCreate(NvMap *map, void *cpu, u32 size, u32 align, NvKind kind, bool cached) {
+    Result result = __real_nvMapCreate(map, cpu, size, align, kind, cached);
+    if (R_SUCCEEDED(result)) block_known(nvMapGetHandle(map), cpu, size);
+    return result;
+}
+
+Result __real_nvAddressSpaceMap(NvAddressSpace *space, u32 handle, bool cached, NvKind kind, iova_t *gpu);
+Result __wrap_nvAddressSpaceMap(NvAddressSpace *space, u32 handle, bool cached, NvKind kind, iova_t *gpu) {
+    Result result = __real_nvAddressSpaceMap(space, handle, cached, kind, gpu);
+    if (R_SUCCEEDED(result)) block_mapped(handle, *gpu);
+    return result;
+}
+
+Result __real_nvAddressSpaceMapFixed(NvAddressSpace *space, u32 handle, bool cached, NvKind kind, iova_t gpu);
+Result __wrap_nvAddressSpaceMapFixed(NvAddressSpace *space, u32 handle, bool cached, NvKind kind, iova_t gpu) {
+    Result result = __real_nvAddressSpaceMapFixed(space, handle, cached, kind, gpu);
+    if (R_SUCCEEDED(result)) block_mapped(handle, gpu);
+    return result;
+}
+
+Result __real_nvAddressSpaceUnmap(NvAddressSpace *space, iova_t gpu);
+Result __wrap_nvAddressSpaceUnmap(NvAddressSpace *space, iova_t gpu) {
+    block_unmapped(gpu);
+    return __real_nvAddressSpaceUnmap(space, gpu);
+}
+
 uint32_t system_window_reserve(void *device, uint64_t size, uint64_t *gpu) { return nvAddressSpaceAlloc(address_space(device), true, size, gpu); }
 
 uint32_t system_chunk_map(void *device, SystemMap *map, void *cpu, uint32_t size, uint64_t gpu) {
-    Result result = nvMapCreate((NvMap *)map, cpu, size, BIG_PAGE, NvKind_Pitch, true);
+    Result result = __real_nvMapCreate((NvMap *)map, cpu, size, BIG_PAGE, NvKind_Pitch, true);
     if (R_FAILED(result)) return result;
-    return nvAddressSpaceMapFixed(address_space(device), nvMapGetHandle((NvMap *)map), true, NvKind_Pitch, gpu);
+    return __real_nvAddressSpaceMapFixed(address_space(device), nvMapGetHandle((NvMap *)map), true, NvKind_Pitch, gpu);
 }
 
 void system_cache_flush(const void *at, uint64_t size) { armDCacheFlush((void *)at, size); }
