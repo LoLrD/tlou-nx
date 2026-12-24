@@ -182,10 +182,20 @@ void FoldLogicalAnd(IR::Inst& inst) {
     }
 }
 
+bool IsUndefined(const IR::Value& value) {
+    const IR::Inst* const inst = value.TryInst();
+    return inst && (inst->GetOpcode() == IR::Opcode::UndefU32 || inst->GetOpcode() == IR::Opcode::UndefF32);
+}
+
 void FoldSelect(IR::Inst& inst) {
     const IR::Value cond{inst.Arg(0)};
     if (cond.IsImmediate()) {
         inst.ReplaceUsesWithAndRemove(cond.U1() ? inst.Arg(1) : inst.Arg(2));
+        return;
+    }
+    if (IsUndefined(inst.Arg(1)) || IsUndefined(inst.Arg(2))) {
+        inst.ReplaceUsesWithAndRemove(IsUndefined(inst.Arg(1)) ? inst.Arg(2) : inst.Arg(1));
+        return;
     }
     if (inst.GetOpcode() == IR::Opcode::SelectU1) {
         if (inst.Arg(1).IsImmediate() && inst.Arg(1).U1() == true && inst.Arg(2).IsImmediate() &&
