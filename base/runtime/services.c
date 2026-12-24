@@ -1,0 +1,71 @@
+#include "runtime.h"
+
+#include <string.h>
+
+enum { USER = 1 };
+
+i32 IMPORT(sceUserServiceInitialize)(const void *parameters) { return 0; }
+i32 IMPORT(sceUserServiceGetInitialUser)(i32 *out) { return *out = USER, 0; }
+
+i32 IMPORT(sceSystemServiceParamGetInt)(i32 id, i32 *out) {
+    switch (id) {
+    case 1: *out = (i32)option("GAME_LANGUAGE", 8); break;
+    case 2: case 3: case 1000: *out = 1; break;
+    case 4: *out = 300; break;
+    default: *out = 0;
+    }
+    return 0;
+}
+i32 IMPORT(sceSystemServiceGetStatus)(u8 *out) { return memset(out, 0, 12), 0; }
+i32 IMPORT(sceSystemServiceReceiveEvent)(void *event) { return (i32)0x80A10004; }
+i32 IMPORT(sceSystemServiceHideSplashScreen)(void) { return 0; }
+
+i32 IMPORT(sceSysmoduleLoadModule)(u16 id) { return 0; }
+i32 IMPORT(sceSysmoduleUnloadModule)(u16 id) { return 0; }
+i32 IMPORT(sceKernelIsNeoMode)(void) { return 0; }
+i32 IMPORT(sceKernelLoadStartModule)(const char *path) { return say("module %s refused", path), SCE_ERROR(GUEST_ENOENT); }
+i32 IMPORT(sceKernelDlsym)(i32 handle, const char *name, u64 *out) { return *out = 0, SCE_ERROR(GUEST_ESRCH); }
+i32 IMPORT(sceKernelGetModuleList)(i32 *list, u64 size, u64 *count) { return *count = 0, 0; }
+
+i32 IMPORT(sceAppContentInitialize)(const void *in, u8 *out) { return memset(out, 0, 40), 0; }
+i32 IMPORT(sceAppContentAppParamGetInt)(u32 id, i32 *out) { return *out = id == 0 ? 3 : 0, 0; }
+i32 IMPORT(sceAppContentGetAddcontInfoList)(u32 label, void *list, u32 size, u32 *found) { return *found = 0, 0; }
+
+i32 IMPORT(sceDiscMapIsRequestOnHDD)(const char *path, i64 at, i64 size, i32 *out) { return *out = 1, 0; }
+
+enum { PLAYGO_HANDLE = 1, LOCAL_FAST = 3 };
+i32 IMPORT(scePlayGoInitialize)(const void *parameters) { return 0; }
+i32 IMPORT(scePlayGoOpen)(i32 *out, const void *parameters) { return *out = PLAYGO_HANDLE, 0; }
+i32 IMPORT(scePlayGoGetLocus)(i32 handle, const u16 *chunks, u32 count, i8 *out) { return memset(out, LOCAL_FAST, count), 0; }
+i32 IMPORT(scePlayGoGetProgress)(i32 handle, const u16 *chunks, u32 count, u64 *out) { return out[0] = out[1] = 1, 0; }
+i32 IMPORT(scePlayGoGetEta)(i32 handle, const u16 *chunks, u32 count, i64 *out) { return *out = 0, 0; }
+i32 IMPORT(scePlayGoGetInstallSpeed)(i32 handle, i32 *out) { return *out = 1, 0; }
+i32 IMPORT(scePlayGoGetLanguageMask)(i32 handle, u64 *out) { return *out = ~0ull, 0; }
+i32 IMPORT(scePlayGoGetToDoList)(i32 handle, void *list, u32 count, u32 *out) { return *out = 0, 0; }
+
+enum { SIGNED_OUT = 0x80550006, NOT_CONNECTED = 0x80412108, NO_NETWORK = 0x80410133 };
+i32 IMPORT(sceNpGetState)(i32 user, i32 *out) { return *out = 1, 0; }
+i32 IMPORT(sceNpGetNpId)(i32 user, void *out) { return (i32)SIGNED_OUT; }
+i32 IMPORT(sceNpGetAccountIdA)(i32 user, u64 *out) { return (i32)SIGNED_OUT; }
+i32 IMPORT(sceNpGetAccountCountry)(i32 user, void *out) { return (i32)SIGNED_OUT; }
+i32 IMPORT(sceNetCtlGetState)(i32 *out) { return *out = 0, 0; }
+i32 IMPORT(sceNetCtlGetInfo)(i32 code, void *out) { return (i32)NOT_CONNECTED; }
+i32 IMPORT(sceNetCtlGetNatInfo)(u32 *out) { return out[1] = 0, out[2] = 3, out[3] = 0, 0; }
+i32 *IMPORT(sceNetErrnoLoc)(void) {
+    static i32 value;
+    return &value;
+}
+i32 IMPORT(sceNetPoolCreate)(const char *name, i32 size, i32 flags) { return 1; }
+i32 IMPORT(sceNetSocket)(const char *name, i32 family, i32 type, i32 protocol) { return (i32)NO_NETWORK; }
+i32 IMPORT(sceNetResolverCreate)(const char *name, i32 pool, i32 flags) { return 1; }
+i32 IMPORT(sceNetEpollCreate)(const char *name, i32 flags) { return 1; }
+i32 IMPORT(sceHttpInit)(i32 net, i32 ssl, u64 size) { return 1; }
+i32 IMPORT(sceSslInit)(u64 size) { return 1; }
+i32 IMPORT(sceNpWebApiInitialize)(i32 http, u64 size) { return 1; }
+i32 IMPORT(sceNpTrophyCreateContext)(i32 *out) { return *out = 1, 0; }
+i32 IMPORT(sceNpTrophyCreateHandle)(i32 *out) { return *out = 1, 0; }
+i32 IMPORT(socket)(i32 family, i32 type, i32 protocol) { return *guest_error() = GUEST_ENETDOWN, -1; }
+
+i32 IMPORT(sceMouseInit)(void) { return 0; }
+i32 IMPORT(sceMouseOpen)(i32 user, i32 type, i32 index, const void *parameters) { return (i32)0x80DF0007; }
+i32 IMPORT(sceRazorIsLoaded)(void) { return 0; }

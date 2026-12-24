@@ -83,7 +83,19 @@ def tables(world: World, folder: Path) -> None:
     lines.append(f"const u32 guest_code_count = {len(pointers)}, guest_data_count = {len(plain)}, guest_import_count = {len(imports)};")
     lines.append(f"GuestFn *const guest_entry = {world.name(image.entry)};")
     lines.append(f"GuestFn *const guest_init = {world.name(image.tags[images.DT_INIT])};")
+    tls = image.segment(images.PT_TLS)
+    lines.append(f"const u32 guest_tls_size = {tls.size:#x}, guest_tls_align = {max(tls.align, 16):#x};")
     write(folder / "tables.c", "\n".join(lines) + "\n")
+    stubs = ['#include "guest.h"', "", "Ret guest_stub(const char *name, u64 a, u64 b, u64 c, u64 d);", ""]
+    for name in sorted(set(world.imports.values())):
+        stubs.append(f"__attribute__((weak, swiftcall)) Ret imp_{name}(u64 a, u64 b, u64 c, u64 d) {{ return guest_stub(\"{name}\", a, b, c, d); }}")
+    write(folder / "stubs.c", "\n".join(stubs) + "\n")
+    start = world.code_end & ~0x3FFF
+    end = max(s.address + s.file_size for s in image.segments if s.kind in (images.PT_LOAD, images.PT_SCE_RELRO))
+    data = world.memory[start:end]
+    if not (folder / "image.bin").exists() or (folder / "image.bin").read_bytes() != data:
+        (folder / "image.bin").write_bytes(data)
+    write(folder / "image_start.h", f"#pragma once\n\n#define GUEST_IMAGE_START {start:#x}\n#define GUEST_IMAGE_BYTES {len(data):#x}\n")
 
 
 def main() -> int:

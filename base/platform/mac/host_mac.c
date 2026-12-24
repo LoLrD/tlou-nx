@@ -1,0 +1,180 @@
+#include "host.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/mach_vm.h>
+#include <os/os_sync_wait_on_address.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+
+struct HostThread {
+    pthread_t thread;
+    void (*run)(void *);
+    void *argument;
+    char name[64];
+};
+
+struct HostPool {
+    mach_port_t entry;
+    uint64_t size;
+};
+
+static _Thread_local void *local;
+static void (*crash_report)(uint64_t, uint64_t, const uint64_t *);
+
+uint64_t host_now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+
+void host_sleep(uint64_t ns) {
+    struct timespec left = {(time_t)(ns / 1000000000), (long)(ns % 1000000000)};
+    while (nanosleep(&left, &left) && errno == EINTR) {
+    }
+}
+
+bool host_wait(uint32_t *at, uint32_t expected, uint64_t ns) {
+    int result;
+    if (ns == HOST_FOREVER) {
+        result = os_sync_wait_on_address(at, expected, 4, OS_SYNC_WAIT_ON_ADDRESS_NONE);
+    } else {
+        if (ns == 0) return false;
+        result = os_sync_wait_on_address_with_timeout(at, expected, 4, OS_SYNC_WAIT_ON_ADDRESS_NONE, OS_CLOCK_MACH_ABSOLUTE_TIME, ns);
+    }
+    return result >= 0 || errno != ETIMEDOUT;
+}
+
+void host_wake(uint32_t *at, bool all) {
+    if (all)
+        os_sync_wake_by_address_all(at, 4, OS_SYNC_WAKE_BY_ADDRESS_NONE);
+    else
+        os_sync_wake_by_address_any(at, 4, OS_SYNC_WAKE_BY_ADDRESS_NONE);
+}
+
+void host_yield(void) { sched_yield(); }
+
+static void *thread_main(void *argument) {
+    HostThread *thread = argument;
+    pthread_setname_np(thread->name);
+    thread->run(thread->argument);
+    return NULL;
+}
+
+HostThread *host_thread_start(void (*run)(void *), void *argument, size_t stack, const char *name) {
+    HostThread *thread = calloc(1, sizeof *thread);
+    thread->run = run;
+    thread->argument = argument;
+    strlcpy(thread->name, name, sizeof thread->name);
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes, stack);
+    int problem = pthread_create(&thread->thread, &attributes, thread_main, thread);
+    pthread_attr_destroy(&attributes);
+    if (problem) {
+        free(thread);
+        return NULL;
+    }
+    return thread;
+}
+
+void host_thread_join(HostThread *thread) {
+    pthread_join(thread->thread, NULL);
+    free(thread);
+}
+
+void host_thread_forget(HostThread *thread) {
+    pthread_detach(thread->thread);
+    free(thread);
+}
+
+void host_flush_denormals(bool on) {
+    uint64_t control;
+    __asm__("mrs %0, fpcr" : "=r"(control));
+    control = on ? control | 1ull << 24 : control & ~(1ull << 24);
+    __asm__("msr fpcr, %0" : : "r"(control));
+}
+
+void *host_thread_local(void) { return local; }
+void host_set_thread_local(void *value) { local = value; }
+
+HostPool *host_pool_create(uint64_t size) {
+    HostPool *pool = calloc(1, sizeof *pool);
+    memory_object_size_t bytes = size;
+    kern_return_t problem = mach_make_memory_entry_64(mach_task_self(), &bytes, 0, MAP_MEM_NAMED_CREATE | VM_PROT_READ | VM_PROT_WRITE,
+                                                      &pool->entry, MACH_PORT_NULL);
+    if (problem) {
+        free(pool);
+        return NULL;
+    }
+    pool->size = bytes;
+    return pool;
+}
+
+bool host_pool_map(HostPool *pool, void *at, uint64_t offset, uint64_t size) {
+    mach_vm_address_t address = (mach_vm_address_t)at;
+    return mach_vm_map(mach_task_self(), &address, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, pool->entry, offset, FALSE,
+                       VM_PROT_READ | VM_PROT_WRITE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE) == KERN_SUCCESS;
+}
+
+void *host_reserve(uint64_t size, uint64_t align) {
+    mach_vm_address_t address = 0;
+    if (mach_vm_map(mach_task_self(), &address, size, align - 1, VM_FLAGS_ANYWHERE, MACH_PORT_NULL, 0, FALSE, VM_PROT_READ | VM_PROT_WRITE,
+                    VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE))
+        return NULL;
+    return (void *)address;
+}
+
+bool host_commit(void *at, uint64_t size) {
+    mach_vm_address_t address = (mach_vm_address_t)at;
+    return mach_vm_map(mach_task_self(), &address, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, MACH_PORT_NULL, 0, FALSE,
+                       VM_PROT_READ | VM_PROT_WRITE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE) == KERN_SUCCESS;
+}
+
+void host_release(void *at, uint64_t size) { mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)at, size); }
+
+uint64_t host_memory_used(void) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count)) return 0;
+    return info.phys_footprint;
+}
+
+const char *host_data_folder(void) { return getenv("GAME_DATA") ? getenv("GAME_DATA") : "data"; }
+const char *host_user_folder(void) { return getenv("GAME_USER") ? getenv("GAME_USER") : "user"; }
+
+void host_log(const char *text, size_t size) {
+    while (size) {
+        ssize_t written = write(STDOUT_FILENO, text, size);
+        if (written <= 0) return;
+        text += written;
+        size -= (size_t)written;
+    }
+}
+
+_Noreturn void host_abort(void) { _exit(3); }
+
+static void on_signal(int number, siginfo_t *info, void *context) {
+    const ucontext_t *state = context;
+    const _STRUCT_ARM_THREAD_STATE64 *thread = &state->uc_mcontext->__ss;
+    uint64_t registers[33];
+    memcpy(registers, thread->__x, sizeof thread->__x);
+    registers[29] = thread->__fp;
+    registers[30] = thread->__lr;
+    registers[31] = thread->__sp;
+    registers[32] = (uint64_t)number;
+    crash_report(thread->__pc, (uint64_t)info->si_addr, registers);
+    _exit(4);
+}
+
+void host_install_crash_report(void (*report)(uint64_t, uint64_t, const uint64_t *)) {
+    crash_report = report;
+    stack_t stack = {.ss_sp = malloc(256 << 10), .ss_size = 256 << 10};
+    sigaltstack(&stack, NULL);
+    struct sigaction action = {.sa_sigaction = on_signal, .sa_flags = SA_SIGINFO | SA_ONSTACK};
+    for (int k = 0; k < 5; ++k) sigaction((int[]){SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE}[k], &action, NULL);
+}

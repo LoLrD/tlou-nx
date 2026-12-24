@@ -102,6 +102,8 @@ GUEST_LOAD(64)
 #define LV LSV
 #define SV SSV
 
+#define GUEST_LFENCE() __atomic_thread_fence(__ATOMIC_ACQUIRE)
+#define GUEST_SFENCE() __asm__ volatile("dmb ishst" : : : "memory")
 #define PARITY(r) ((~__builtin_popcount((u8)(r))) & 1)
 #define SHUFFLE(a, b, ...) __builtin_shufflevector(a, b, __VA_ARGS__)
 

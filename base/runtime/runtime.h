@@ -1,0 +1,75 @@
+#pragma once
+
+#include <stdarg.h>
+#include <stddef.h>
+
+#include "guest.h"
+#include "host.h"
+
+#define IMPORT(name) imp_##name
+#define SCE_ERROR(number) ((i32)(0x80020000u | (number)))
+
+enum {
+    GUEST_EPERM = 1, GUEST_ENOENT = 2, GUEST_ESRCH = 3, GUEST_EINTR = 4, GUEST_EIO = 5, GUEST_EBADF = 9, GUEST_EDEADLK = 11,
+    GUEST_ENOMEM = 12, GUEST_EACCES = 13, GUEST_EFAULT = 14, GUEST_EBUSY = 16, GUEST_EEXIST = 17, GUEST_ENOTDIR = 20,
+    GUEST_EISDIR = 21, GUEST_EINVAL = 22, GUEST_EMFILE = 24, GUEST_ENOSPC = 28, GUEST_EAGAIN = 35, GUEST_ENETDOWN = 50,
+    GUEST_ETIMEDOUT = 60, GUEST_ENOTEMPTY = 66,
+};
+
+typedef struct GuestThread {
+    Thread main;
+    u8 *tls;
+    u8 *stack;
+    u64 stack_size;
+    HostThread *host;
+    GuestFn *entry;
+    u64 argument, result;
+    u32 id, finished, detached, priority;
+    u64 affinity;
+    i32 error;
+    char name[32];
+    struct GuestThread *next;
+} GuestThread;
+
+typedef struct {
+    u64 id;
+    i16 filter;
+    u16 flags;
+    u32 fflags;
+    i64 data;
+    u64 user;
+} GuestEvent;
+
+typedef struct Queue Queue;
+
+enum { FILTER_USER = -11, FILTER_VIDEO = -13, FILTER_GRAPHICS = -14 };
+
+void say(const char *format, ...) __attribute__((format(printf, 1, 2)));
+void say_once(bool *said, const char *format, ...) __attribute__((format(printf, 2, 3)));
+_Noreturn void stop(const char *format, ...) __attribute__((format(printf, 1, 2)));
+u64 option(const char *name, u64 otherwise);
+
+GuestThread *thread_current(void);
+GuestThread *thread_adopt(const char *name, u64 stack);
+Ret guest_call(GuestFn *function, u64 a, u64 b, u64 c, u64 d);
+Ret guest_call_at(u64 rsp, Thread *context, GuestFn *function, u64 a, u64 b, u64 c, u64 d);
+void threads_print(void);
+u64 guest_symbol(u64 pc, const char **name);
+
+void lock_take(u32 *word);
+void lock_give(u32 *word);
+
+Queue *queue_create(const char *name);
+void queue_add(Queue *queue, u64 id, i16 filter, u64 user);
+void queue_remove(Queue *queue, u64 id, i16 filter);
+void queue_trigger(Queue *queue, u64 id, i16 filter, i64 data, const u64 *user);
+
+void memory_start(void);
+void files_start(void);
+void clock_start(void);
+void video_start(void);
+void graphics_start(void);
+bool guest_path(const char *path, char *out, size_t size);
+size_t text_format(char *out, size_t size, const char *format, u64 list);
+i32 *guest_error(void);
+void memory_print(void);

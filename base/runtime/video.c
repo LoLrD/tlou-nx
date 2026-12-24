@@ -1,0 +1,99 @@
+#include "runtime.h"
+
+#include <string.h>
+
+enum { BUFFERS = 16, WAITERS = 8, FLIP_EVENT = 6, REFRESH_NS = 16683350 };
+
+typedef struct {
+    u32 format, tiling, aspect, width, height, pitch;
+    u64 reserved[2];
+} BufferAttribute;
+
+typedef struct {
+    u32 width, height, pane_width, pane_height;
+    u64 refresh;
+    float inches;
+    u16 flags, reserved;
+    u32 more[3];
+} Resolution;
+
+static struct {
+    Queue *queue;
+    u64 user;
+} waiters[WAITERS];
+static u64 buffers[BUFFERS];
+static BufferAttribute attribute;
+static struct {
+    i32 index;
+    i64 argument;
+} pending[BUFFERS];
+static u32 guard, count, waiting, rate;
+static u64 flips;
+
+u64 video_flips(void) { return __atomic_load_n(&flips, __ATOMIC_RELAXED); }
+
+static void refresh(void *unused) {
+    u64 next = host_now();
+    for (u64 tick = 0;; ++tick) {
+        next += REFRESH_NS;
+        u64 now = host_now();
+        if (next > now) host_sleep(next - now);
+        else next = now;
+        if (rate && tick % (rate + 1)) continue;
+        i64 argument = 0;
+        bool flipped = false;
+        lock_take(&guard);
+        if (count) {
+            argument = pending[0].argument;
+            memmove(&pending[0], &pending[1], --count * sizeof *pending);
+            flipped = true;
+        }
+        lock_give(&guard);
+        if (!flipped) continue;
+        __atomic_add_fetch(&flips, 1, __ATOMIC_RELAXED);
+        for (u32 k = 0; k < waiting; ++k) queue_trigger(waiters[k].queue, FLIP_EVENT, FILTER_VIDEO, argument << 16, NULL);
+    }
+}
+
+void video_start(void) {
+    if (!host_thread_start(refresh, NULL, 256 << 10, "refresh")) stop("cannot start the refresh thread");
+}
+
+i32 video_submit(i32 index, i64 argument) {
+    lock_take(&guard);
+    if (count == BUFFERS) stop("too many flips waiting");
+    pending[count].index = index;
+    pending[count++].argument = argument;
+    lock_give(&guard);
+    return 0;
+}
+
+i32 IMPORT(sceVideoOutOpen)(i32 user, i32 bus, i32 index, const void *parameters) { return 1; }
+void IMPORT(sceVideoOutSetBufferAttribute)(BufferAttribute *out, u32 format, u32 tiling, u32 aspect, u32 width, u32 height, u64 rsp) {
+    *out = (BufferAttribute){format, tiling, aspect, width, height, *(u32 *)(rsp + 8), {0, 0}};
+}
+i32 IMPORT(sceVideoOutRegisterBuffers)(i32 handle, i32 start, const u64 *addresses, i32 number, const BufferAttribute *about) {
+    attribute = *about;
+    for (i32 k = 0; k < number; ++k) buffers[start + k] = addresses[k];
+    say("screen: %d buffers %ux%u pitch %u format %#x tiling %u", number, attribute.width, attribute.height, attribute.pitch, attribute.format, attribute.tiling);
+    return 0;
+}
+i32 IMPORT(sceVideoOutUnregisterBuffers)(i32 handle, i32 set) { return 0; }
+i32 IMPORT(sceVideoOutSetFlipRate)(i32 handle, i32 value) { return rate = (u32)value, 0; }
+i32 IMPORT(sceVideoOutAddFlipEvent)(Queue *queue, i32 handle, u64 user) {
+    waiters[waiting].queue = queue;
+    waiters[waiting++].user = user;
+    queue_add(queue, FLIP_EVENT, FILTER_VIDEO, user);
+    return 0;
+}
+i32 IMPORT(sceVideoOutSubmitFlip)(i32 handle, i32 index, i32 mode, i64 argument) { return video_submit(index, argument); }
+i32 IMPORT(sceVideoOutIsFlipPending)(i32 handle) { return (i32)count; }
+i32 IMPORT(sceVideoOutGetResolutionStatus)(i32 handle, Resolution *out) {
+    *out = (Resolution){1920, 1080, 1920, 1080, 3, 50.0f, 0, 0, {0}};
+    return 0;
+}
+i32 IMPORT(sceVideoOutGetDeviceCapabilityInfo_)(i32 handle, u64 *out) { return *out = 0, 0; }
+i32 IMPORT(sceVideoOutColorSettingsSetGamma_)(void *settings, float gamma) { return 0; }
+i32 IMPORT(sceVideoOutAdjustColor_)(i32 handle, const void *settings) { return 0; }
+i32 IMPORT(sceVideoOutModeSetAny_)(void *mode) { return 0; }
+i32 IMPORT(sceVideoOutConfigureOutputMode_)(i32 handle) { return 0; }
