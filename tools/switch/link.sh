@@ -2,11 +2,13 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
+source "$ROOT/tools/mac/queues.sh"
+build_queue "link $GAME"
 mkdir -p "$ROOT/out/switch/inside"
 cp -c "$ROOT/generated/image.bin" "$ROOT/out/shaders/shaders.bin" "$ROOT/out/switch/inside/"
 cd "$ROOT/out/switch"
 sips -s format jpeg -s formatOptions 90 -z 256 256 "$DISC_DATA/sce_sys/$ICON" --out icon.jpg > /dev/null
-docker run --rm -v "$PWD:/w" -w /w -e APP="$APP" -e TITLE="$TITLE" -e AUTHOR="$AUTHOR" -e VERSION="$VERSION" devkitpro/devkita64:20260219 bash -c '
+docker run --rm --cpus 3 -v "$PWD:/w" -w /w -e APP="$APP" -e TITLE="$TITLE" -e AUTHOR="$AUTHOR" -e VERSION="$VERSION" devkitpro/devkita64:20260219 bash -c '
 set -e
 export PATH=$DEVKITPRO/tools/bin:$DEVKITPRO/devkitA64/bin:$PATH
 aarch64-none-elf-g++ -specs=$DEVKITPRO/libnx/switch.specs -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE @objects.txt -o "$APP.elf" \

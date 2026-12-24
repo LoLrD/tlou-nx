@@ -6,21 +6,21 @@ TARGET="${1:-mac}"
 shift || true
 cd "$ROOT"
 export CCACHE_DIR="${CCACHE_DIR:-$ROOT/../ccache}" CCACHE_MAXSIZE=6G CCACHE_BASEDIR="$ROOT" CCACHE_NOHASHDIR=1
-export HEAVY_LOCK_DIR="$LOCKS/build.lock" HEAVY_QUEUE_DIR="$LOCKS/build.queue"
-source tools/mac/heavy_lock.sh
+source tools/mac/queues.sh
 SMALL=40
 start="$(date +%s)"
 if [ -n "${GENERATE:-}" ]; then
+  build_queue "translate and build $GAME $TARGET"
   nice -n 5 ../venv/bin/python base/recomp/generate.py "$DISC_DATA/eboot.bin" generated \
     --replaced "$GAME_FOLDER/config/replaced.txt" --patches "$GAME_FOLDER/config/patches.txt" --ordered "$GAME_FOLDER/config/ordered.txt" --jobs 3
 fi
 python3 tools/configure.py "$TARGET" ${CONFIGURE_ARGS:-}
 steps="$(ninja -C "out/$TARGET" -n "$@" | grep -c '^\[' || true)"
 if [ "$steps" -gt "$SMALL" ]; then
-  heavy_lock "build $GAME $TARGET"
+  build_queue "build $GAME $TARGET"
   jobs="${JOBS:-4}"
 else
-  heavy_room "small build $GAME" || exit 75
+  [ "$steps" -eq 0 ] || small_queue "small build $GAME $TARGET"
   jobs=2
 fi
 begun="$(date +%s)"

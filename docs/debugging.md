@@ -50,6 +50,14 @@ image layout, waits and memory are different, so an error there shows only on th
 `tools/mac/run.sh <name> [--seconds 90]` waits for its turn, watches memory and stops the game in time. Any setting of
 `base/platform/settings.h` goes in front of it. After `--` you can give another program and image.
 
+## Queues
+
+Everything heavy waits for its turn by itself: `tools/mac/queues.sh`. Runs have one queue, big builds, translation, shader
+packing and linking for the Switch another, both shared through `LOCKS` with other projects. Builds of up to 40 steps and runs
+with `SHORT=1` have a third, shared only by the copies of this repository, and never wait for the big ones. Give any other heavy
+command to `tools/mac/build_lane.sh <label> <command>`. A script that already holds a queue does not wait for another. The
+place is freed when the script ends or is killed.
+
 ## Scratch copy
 
 ```bash

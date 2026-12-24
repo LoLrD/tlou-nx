@@ -7,7 +7,6 @@ TO="$PACKED/$MOVIES"
 SHARE="${SHARE:-37}"
 LEAST="0.96"
 LOOK_AT=2400
-export HEAVY_LOCK_DIR="$LOCKS/build.lock" HEAVY_QUEUE_DIR="$LOCKS/build.queue"
 
 frames() { ffprobe -v error -f h264 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$1" | head -1 | tr -d ','; }
 about() { ffprobe -v error -f h264 -show_entries "stream=$2" -of csv=p=0 "$1" | head -1 | tr -d ','; }
@@ -21,8 +20,8 @@ likeness() {
 
 encode() {
   local from="$FROM/$1" to="$TO/$1" before after like ticks speed level bits
-  source "$ROOT/tools/mac/heavy_lock.sh"
-  heavy_lock "movie $GAME $1"
+  source "$ROOT/tools/mac/queues.sh"
+  build_queue "movie $GAME $1"
   before="$(frames "$from")" ticks="$(about "$from" r_frame_rate)" level="$(about "$from" level)"
   speed="${ticks%/*}/$((${ticks#*/} * 2))"
   bits="$(echo "$(stat -f %z "$from") * 8 * $SHARE * ($speed) / 100 / $before" | bc)"
