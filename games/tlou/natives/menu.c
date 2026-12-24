@@ -1,8 +1,6 @@
 #include "../../../base/menu/menu.h"
 #include "cloth.h"
 
-const Choice game_languages[] = {LANGUAGE_OF_CONSOLE, {"8", {"Русский", "Русский"}}, {"1", {"English", "English"}}, {0}};
-
 const MenuItem game_items[] = {
     {PAGE_PICTURE, SET_SHADOW_SIZE, {"Shadow size", "Размер теней"},
      {"Smaller shadow maps are faster, their edges are softer and coarser.", "Меньше карта теней — быстрее, но края теней мягче и грубее."},
