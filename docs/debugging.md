@@ -43,7 +43,8 @@ image layout, waits and memory are different, so an error there shows only on th
 - `GPU frame` lists the time of one frame, once in `GPU_WATCH` frames, in two kinds by turns. A mark makes the GPU finish all
   compute before it, so there is one mark for a run of calls, not for a call. `every shader apart`: a run is neighbouring calls of
   one shader; two shaders that would run together are timed one after the other. `compute that ran together`: a run is every
-  dispatch up to the next wait, listed under its first shader; this is what that work costs in an ordinary frame.
+  dispatch up to the next wait, listed under its first shader; this is what that work costs in an ordinary frame. The time the
+  GPU stood between two batches is counted apart, not in the call after it.
 - `PROFILE_SECONDS=10` writes a profile of functions, `python3 tools/switch/hot.py out/console/<folder>/profile.bin` reads it.
 - On the Mac: `tools/mac/profile.sh gpu_main 2 30` while the game runs.
 

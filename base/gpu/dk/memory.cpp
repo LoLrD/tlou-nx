@@ -19,6 +19,7 @@ Hazards hazards;
 namespace {
 
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
+constexpr u32 PAUSE = 7;
 constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096;
 
 struct Label {
@@ -317,6 +318,7 @@ u64 batch_done(void) { return __atomic_load_n(&completed, __ATOMIC_ACQUIRE); }
 
 void render_submit(void) {
     if (!current) return;
+    gpu_stamp(0, PAUSE, 0, 0);
     Batch *batch = current;
     current = nullptr;
     ++batch_number;
@@ -594,13 +596,17 @@ void watch_report(void) {
     if (marks.size() < 3) return;
     std::map<std::tuple<u64, u32, u32, u32>, Spent> spent;
     const volatile Stamp *stamps = (const volatile Stamp *)watch_block.cpu;
-    u64 whole = 0, calls = 0;
+    u64 whole = 0, calls = 0, runs = 0, pause = 0;
     for (size_t k = 1; k + 1 < marks.size(); ++k) {
         u64 now = stamps[k + 1].time, before = stamps[k].time, time = now > before ? now - before : 0;
         const Mark &mark = marks[k];
+        if (mark.stage == PAUSE) {
+            pause += time;
+            continue;
+        }
         Spent &sum = spent[{mark.hash, mark.stage, mark.stage == 6 ? 0 : mark.width, mark.stage == 6 ? 0 : mark.height}];
         sum.time += time, sum.calls += mark.calls, ++sum.runs;
-        whole += time, calls += mark.calls;
+        whole += time, calls += mark.calls, ++runs;
     }
     std::vector<std::pair<u64, std::string>> lines;
     char text[160];
@@ -609,7 +615,7 @@ void watch_report(void) {
         lines.push_back({value.time, text});
     }
     std::sort(lines.rbegin(), lines.rend());
-    say("GPU frame: %.2f ms in %llu calls and %zu runs, %s", (double)dkTimestampToNs(whole) / 1e6, calls, marks.size() - 2, watching_together ? "compute that ran together under its first shader" : "every shader apart");
+    say("GPU frame: %.2f ms in %llu calls and %llu runs, %.2f ms between batches, %s", (double)dkTimestampToNs(whole) / 1e6, calls, runs, (double)dkTimestampToNs(pause) / 1e6, watching_together ? "compute that ran together under its first shader" : "every shader apart");
     for (size_t k = 0; k < lines.size() && k < SHOWN; ++k) say("  %s", lines[k].second.c_str());
 }
 
