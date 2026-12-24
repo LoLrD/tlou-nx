@@ -144,6 +144,8 @@ void meta_copy(u64 to, u64 from, u64 size);
 bool meta_take(u64 at, u32 slice);
 u32 meta_waiting(u64 at, u32 slices);
 void image_touch(Image *image);
+void layers_empty(Image *image);
+void pass_forget(void);
 DkImageFormat color_format(AmdGpu::DataFormat data, AmdGpu::NumberFormat number);
 void images_written(u64 at, u64 size);
 void images_filled(u64 at, u64 size, u32 value);

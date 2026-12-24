@@ -177,9 +177,7 @@ void clears_only(const Pass &pass) {
     if (pass.depth.clear) image_touch(pass.depth.image);
 }
 
-static void layer_clear(Image *image, u32 slice) {
-    meta_take(image->htile, slice);
-    if (image->blank_slices >> slice & 1) return;
+static void layer_empty(Image *image, u32 slice) {
     Pass pass = {};
     pass.depth.image = image;
     pass.depth.format = image->format;
@@ -189,9 +187,19 @@ static void layer_clear(Image *image, u32 slice) {
     pass.width = image->surface.width;
     pass.height = image->surface.height;
     pass_begin(pass);
+    attached_batch = 0;
+}
+
+void layers_empty(Image *image) {
+    for (u32 slice = 0; slice < image->surface.layers; ++slice) layer_empty(image, slice);
+}
+
+static void layer_clear(Image *image, u32 slice) {
+    meta_take(image->htile, slice);
+    if (image->blank_slices >> slice & 1) return;
+    layer_empty(image, slice);
     image_touch(image);
     image->blank_slices |= 1u << slice;
-    attached_batch = 0;
 }
 
 void layers_settle(const Bound &bound) {

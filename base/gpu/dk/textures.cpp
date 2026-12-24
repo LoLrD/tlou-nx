@@ -18,7 +18,7 @@ std::unordered_map<u64, Meta> metas;
 std::unordered_map<u64, u32> samplers;
 u32 nothing[3][2];
 DkImage empty[3];
-u64 loads, stores, made, bytes_total, longest, cleaned;
+u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned;
 u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120;
@@ -240,6 +240,8 @@ void resize(Image *image, const Surface &wanted) {
     image->surface.height = wanted.height;
     image->surface.layers = std::max(image->surface.layers, wanted.layers);
     create(image, image->is_depth);
+    pass_forget();
+    if (image->is_depth) layers_empty(image);
     if (compressed(image->format)) {
         image->bytes = surface_layout(&image->surface, image->levels);
         views_release(image);
@@ -427,6 +429,12 @@ u32 image_null(u32 view_type, bool storage) {
     return nothing[type == DkImageType_2D ? 0 : type == DkImageType_2DArray ? 1 : 2][storage];
 }
 
+static void depth_resize(Image *image, const Surface &wanted) {
+    Level levels[MAX_LEVELS];
+    surface_layout(&wanted, levels);
+    if (levels[0].height == image->levels[0].height) resize(image, wanted), ++depths_resized;
+}
+
 static Place image_search(const u32 *words, bool written, bool *kept) {
     AmdGpu::Image about;
     memcpy(&about, words, 32);
@@ -450,7 +458,10 @@ static Place image_search(const u32 *words, bool written, bool *kept) {
     Image *newest = nullptr;
     for (auto at = range.first; at != range.second; ++at)
         if (at->second->on_gpu && (!newest || at->second->order > newest->order)) newest = at->second;
-    if (newest && newest->is_depth && !written && newest->surface.pitch == surface.pitch && newest->surface.bits == surface.bits && !newest->stale) return newest->used = frame_number, Place{newest, 0};
+    if (newest && newest->is_depth && !written && newest->surface.pitch == surface.pitch && newest->surface.bits == surface.bits && !newest->stale) {
+        if (newest->surface.width != surface.width || newest->surface.height != surface.height) depth_resize(newest, surface);
+        return newest->used = frame_number, Place{newest, 0};
+    }
     Image *owner = nullptr;
     if (surface.bits == 8)
         for (auto &[start, image] : images)
@@ -688,4 +699,4 @@ void images_filled(u64 at, u64 size, u32 value) {
     });
 }
 
-void images_print(void) { say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back", images.size(), made, bytes_total >> 20, loads, stores); }
+void images_print(void) { say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers", images.size(), made, bytes_total >> 20, loads, stores, depths_resized); }

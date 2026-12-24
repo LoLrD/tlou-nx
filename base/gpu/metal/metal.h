@@ -126,6 +126,7 @@ void meta_copy(u64 to, u64 from, u64 size);
 bool meta_take(u64 at, u32 slice);
 u32 meta_waiting(u64 at, u32 slices);
 void image_touch(Image *image);
+void layers_empty(Image *image);
 void image_save(id<MTLTexture> texture, bool reversed, const char *path, bool panels = false);
 CGImageRef panels_over(CGImageRef picture, CGColorSpaceRef space);
 MTLPixelFormat color_format(AmdGpu::DataFormat data, AmdGpu::NumberFormat number);

@@ -21,7 +21,7 @@ std::unordered_multimap<u64, Place> smaller;
 std::unordered_map<u64, Meta> metas;
 std::unordered_map<u64, id<MTLSamplerState>> samplers;
 id<MTLTexture> nothing[3];
-u64 loads, stores, made, bytes_total, longest, cleaned;
+u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned;
 u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120;
@@ -201,24 +201,26 @@ bool fits(const Image *image, const Surface &wanted, const Level &level, bool de
 
 void resize(Image *image, const Surface &wanted) {
     Surface surface = image->surface;
+    u32 layers = surface.layers;
     surface.width = wanted.width;
     surface.height = wanted.height;
-    surface.layers = MAX(surface.layers, wanted.layers);
+    surface.layers = MAX(layers, wanted.layers);
     id<MTLTexture> texture = create(surface, image->format, image->is_depth);
     id<MTLTexture> from = image->texture;
+    image->texture = texture;
+    image->surface = surface;
+    image->views.clear();
+    if (image->is_depth) layers_empty(image);
     for (u32 k = 0; k < surface.levels; ++k)
-        for (u32 s = 0; s < image->surface.layers; ++s) {
+        for (u32 s = 0; s < layers; ++s) {
             u32 width = MIN(from.width >> k, texture.width >> k), height = MIN(from.height >> k, texture.height >> k);
             [blit_encoder() copyFromTexture:from sourceSlice:s sourceLevel:k sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(width ? width : 1, height ? height : 1, 1)
                                   toTexture:texture destinationSlice:s destinationLevel:k destinationOrigin:MTLOriginMake(0, 0, 0)];
         }
-    image->texture = texture;
-    image->surface = surface;
     bytes_total -= image->bytes;
     image->bytes = surface_layout(&surface, image->levels);
     bytes_total += image->bytes;
     longest = MAX(longest, image->bytes);
-    image->views.clear();
     image->print = fingerprint(image->address, image->bytes);
 }
 
@@ -364,6 +366,12 @@ id<MTLTexture> image_null(const gcn_image_binding &binding) {
     return nothing[type == MTLTextureType2D ? 0 : type == MTLTextureType2DArray ? 1 : 2];
 }
 
+static void depth_resize(Image *image, const Surface &wanted) {
+    Level levels[MAX_LEVELS];
+    surface_layout(&wanted, levels);
+    if (levels[0].height == image->levels[0].height) resize(image, wanted), ++depths_resized;
+}
+
 static Place image_search(const u32 *words, bool written, bool *kept) {
     AmdGpu::Image about;
     memcpy(&about, words, 32);
@@ -387,7 +395,10 @@ static Place image_search(const u32 *words, bool written, bool *kept) {
     Image *newest = nullptr;
     for (auto at = range.first; at != range.second; ++at)
         if (at->second->on_gpu && (!newest || at->second->order > newest->order)) newest = at->second;
-    if (newest && newest->is_depth && !written && newest->surface.pitch == surface.pitch && newest->surface.bits == surface.bits && !newest->stale) return newest->used = frame_number, Place{newest, 0};
+    if (newest && newest->is_depth && !written && newest->surface.pitch == surface.pitch && newest->surface.bits == surface.bits && !newest->stale) {
+        if (newest->surface.width != surface.width || newest->surface.height != surface.height) depth_resize(newest, surface);
+        return newest->used = frame_number, Place{newest, 0};
+    }
     Image *owner = nullptr;
     if (surface.bits == 8)
         for (auto &[start, image] : images)
@@ -643,7 +654,7 @@ void images_filled(u64 at, u64 size, u32 value) {
 }
 
 void images_print(void) {
-    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back", images.size(), made, bytes_total >> 20, loads, stores);
+    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers", images.size(), made, bytes_total >> 20, loads, stores, depths_resized);
     u64 kinds[3] = {}, top = 0;
     for (auto &[at, image] : images) {
         kinds[image->on_gpu ? 0 : compressed(image->format) ? 1 : 2] += image->bytes;
