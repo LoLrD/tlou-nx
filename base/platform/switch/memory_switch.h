@@ -21,6 +21,14 @@ bool switch_memory_committed(uint64_t at);
 uint32_t switch_memory_changes(void);
 const char *switch_shader_file(void);
 void switch_monitor_frame(uint32_t width, uint32_t height);
+
+typedef struct {
+    uint32_t handle;
+    char name[32];
+} SwitchThread;
+
+uint32_t switch_threads(SwitchThread *out, uint32_t room);
+void switch_profile_start(uint32_t seconds);
 void switch_memory_describe(char *out, size_t size);
 
 #ifdef __cplusplus

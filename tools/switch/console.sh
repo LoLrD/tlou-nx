@@ -15,7 +15,7 @@ case "${1:-}" in
     TO="$ROOT/out/console/$(date '+%m%d-%H%M%S')"
     mkdir -p "$TO"
     present="$(names "$HOME_FOLDER")"
-    for name in log.txt log-before.txt; do
+    for name in log.txt log-before.txt profile.bin; do
       if grep -qx "$name" <<< "$present"; then ftp --max-time 100 "$CARD$HOME_FOLDER/$name" -o "$TO/$name"; fi
     done
     last="$(names /atmosphere/crash_reports | grep '\.log$' | sort | tail -1 || true)"
@@ -28,6 +28,12 @@ case "${1:-}" in
     [ "$size" = "$(stat -f %z "$ROOT/out/switch/tlou-nx.nro")" ] || { echo "the console holds $size bytes"; exit 1; }
     echo "tlou-nx.nro is on the console, $size bytes"
     ;;
+  shaders)
+    TO="$ROOT/../data/user/export"
+    for name in $(names "$HOME_FOLDER/user/export" 2> /dev/null | grep "\.rec$" || true); do
+      [ -e "$TO/$name" ] || { ftp --max-time 30 "$CARD$HOME_FOLDER/user/export/$name" -o "$TO/$name" && echo "$name"; }
+    done
+    ;;
   put) ftp --max-time 600 -T "${2:?put FILE NAME}" "$CARD$HOME_FOLDER/${3:?put FILE NAME}" ;;
-  *) echo "console.sh list [FOLDER] | log | deploy | put FILE NAME"; exit 2 ;;
+  *) echo "console.sh list [FOLDER] | log | deploy | shaders | put FILE NAME"; exit 2 ;;
 esac

@@ -1813,6 +1813,8 @@ NVC0LoweringPass::loadResLength32(Value *ptr, uint32_t off, uint16_t base)
 inline Value *
 NVC0LoweringPass::loadBufInfo64(Value *ptr, uint32_t off)
 {
+   if (!ptr && off >= 16 * 16)
+      return bld.mkLoadv(TYPE_U64, bld.mkSymbol(FILE_MEMORY_CONST, 2, TYPE_U64, off - 16 * 16), NULL);
    return loadResInfo64(ptr, off, prog->driver->io.bufInfoBase);
 }
 

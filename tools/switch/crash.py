@@ -30,4 +30,5 @@ def main() -> None:
         print(f"  {line.strip().split()[0]:20} {known[at][1]}+{address - starts[at]:#x}")
 
 
-main()
+if __name__ == "__main__":
+    main()

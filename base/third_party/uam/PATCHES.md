@@ -203,3 +203,8 @@ PC-only test switches of the tool (environment; never read on the console): `UAM
 
 TLOU port: 32 storage blocks a stage instead of 16 (`source/glsl_frontend.cpp`): several blocks can share one binding, the
 bindings themselves are still 16.
+
+tlou: **Storage buffers 16 to 31** (`mesa-imported/codegen/nv50_ir_lowering_nvc0.cpp`, `loadBufInfo64`;
+`source/glsl_frontend.cpp`, 32 bindings): deko3d's driver constant buffer has room for 16 of them. The
+address of buffer 16 + k is read from uniform buffer 1 instead, 16 bytes each (address, size, padding);
+the renderer fills it. Only with a constant index. Shaders with 16 buffers or fewer do not change.

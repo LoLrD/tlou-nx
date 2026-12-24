@@ -47,8 +47,8 @@ void frame_end(const Screen *screen) {
     dkImageViewDefaults(&from, image->image);
     from.type = DkImageType_2D;
     from.layerCount = 1;
-    bool reversed = screen->format & 0x2200;
-    if (reversed && image->surface.bits == 32 && image->format != DkImageFormat_RGB10A2_Unorm) from.format = DkImageFormat_BGRA8_Unorm;
+    bool blue_first = !(screen->format & 0x2200);
+    if (blue_first && image->surface.bits == 32 && image->format != DkImageFormat_RGB10A2_Unorm) from.format = DkImageFormat_BGRA8_Unorm;
     DkImageRect source = {0, 0, 0, image->surface.width < screen->width ? image->surface.width : screen->width, image->surface.height < screen->height ? image->surface.height : screen->height, 1};
     put([=](DkCmdBuf list) {
         DkImageView to;

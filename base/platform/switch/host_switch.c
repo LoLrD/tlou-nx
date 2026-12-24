@@ -86,6 +86,7 @@ void host_start(void) {
     host_log(text, strlen(text));
     Result files = romfsInit();
     if (R_FAILED(files)) host_log(text, (size_t)snprintf(text, sizeof text, "the files inside the NRO did not open: %#x\n", files));
+    if (getenv("PROFILE_SECONDS")) switch_profile_start((uint32_t)atoi(getenv("PROFILE_SECONDS")));
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad);
     appletSetAutoSleepDisabled(true);
@@ -119,6 +120,18 @@ static void threads_collect(void) {
         threadClose(&started->thread);
         free(started);
     }
+}
+
+uint32_t switch_threads(SwitchThread *out, uint32_t room) {
+    uint32_t count = 0;
+    take(&threads_lock);
+    for (Started *started = running; started && count < room; started = started->next) {
+        if (__atomic_load_n(&started->over, __ATOMIC_ACQUIRE)) continue;
+        out[count].handle = started->thread.handle;
+        memcpy(out[count++].name, started->name, sizeof started->name);
+    }
+    give(&threads_lock);
+    return count;
 }
 
 bool host_thread_start(void (*run)(void *), void *argument, size_t stack, const char *name, uint32_t priority, uint64_t cores) {

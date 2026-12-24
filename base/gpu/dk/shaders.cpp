@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr u32 CODE_ROOM = 32 << 20, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
+constexpr u32 CODE_ROOM = 32 << 20, EXPORTS = 600, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
 
 struct Program {
     std::vector<Built *> variants;
@@ -147,7 +147,8 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
             return true;
         }
     }
-    if (!program.missed++ && missing++ < 200) say("missing shader %016llx stage %u, %zu variants known", hash, stage, program.variants.size());
+    if (program.missed++ < EXPORTS) shader_export(state, stage, out->code, out->user);
+    if (program.missed == 1 && missing++ < 200) say("missing shader %016llx stage %u, %zu variants known", hash, stage, program.variants.size());
     return false;
 }
 

@@ -1,0 +1,114 @@
+#include "host.h"
+#include "memory_switch.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <switch.h>
+
+#define FOLDER "sdmc:/switch/" GAME_NAME
+
+enum { THREADS = 96, SAMPLES = 1 << 14, PRIORITY = 0x2B, STACK = 0x8000, BUSY_PERCENT = 1 };
+
+typedef struct {
+    uint32_t thread, pc, link, caller;
+} Sample;
+
+typedef struct {
+    SwitchThread thread;
+    uint64_t ticks, spent;
+    bool busy;
+} Watched;
+
+extern char _start[];
+
+static Thread sampler;
+static alignas(0x1000) uint8_t stack[STACK];
+static Watched watched[THREADS];
+static uint32_t watched_count, samples_count, period;
+static Sample samples[SAMPLES];
+
+static uint64_t ticks_of(Handle handle) {
+    u64 ticks = 0;
+    svcGetInfo(&ticks, InfoType_ThreadTickCount, handle, -1);
+    return ticks;
+}
+
+static void threads_refresh(uint64_t passed) {
+    static SwitchThread now[THREADS];
+    static Watched before[THREADS];
+    uint32_t count = switch_threads(now, THREADS), old = watched_count;
+    memcpy(before, watched, sizeof before);
+    for (uint32_t k = 0; k < count; ++k) {
+        watched[k] = (Watched){now[k], ticks_of(now[k].handle), 0, false};
+        for (uint32_t n = 0; n < old; ++n) {
+            if (before[n].thread.handle != now[k].handle || strcmp(before[n].thread.name, now[k].name)) continue;
+            uint64_t more = watched[k].ticks - before[n].ticks;
+            watched[k].spent = before[n].spent + more;
+            watched[k].busy = more * 100 > passed * BUSY_PERCENT;
+            break;
+        }
+    }
+    watched_count = count;
+}
+
+static uint32_t place(uint64_t at) { return at - (uint64_t)_start < 0x10000000 ? (uint32_t)(at - (uint64_t)_start) : 0; }
+
+static void sample(void) {
+    static uint32_t turn;
+    for (uint32_t tries = 0; tries < watched_count; ++tries) {
+        const Watched *one = &watched[turn++ % watched_count];
+        if (!one->busy) continue;
+        if (R_FAILED(svcSetThreadActivity(one->thread.handle, ThreadActivity_Paused))) continue;
+        ThreadContext context;
+        uint64_t caller = 0;
+        if (R_SUCCEEDED(svcGetThreadContext3(&context, one->thread.handle)) && samples_count < SAMPLES) {
+            if (context.fp && !(context.fp & 15) && context.fp >= context.sp && host_readable(context.fp)) caller = ((const uint64_t *)context.fp)[1];
+            samples[samples_count++] = (Sample){one->thread.handle, place(context.pc.x), place(context.lr), place(caller)};
+        }
+        svcSetThreadActivity(one->thread.handle, ThreadActivity_Runnable);
+        return;
+    }
+}
+
+static void report(uint64_t passed) {
+    static uint32_t number;
+    char text[160];
+    FILE *file = fopen(FOLDER "/profile.bin", number++ ? "ab" : "wb");
+    if (!file) return;
+    for (uint32_t k = 0; k < watched_count; ++k) {
+        Watched *one = &watched[k];
+        uint32_t share = (uint32_t)(one->spent * 1000 / passed);
+        one->spent = 0;
+        if (!share) continue;
+        host_log(text, (size_t)snprintf(text, sizeof text, "profile %u: %3u.%u %% %s\n", number, share / 10, share % 10, one->thread.name));
+        fprintf(file, "T %u %u %u %s\n", number, one->thread.handle, share, one->thread.name);
+    }
+    fprintf(file, "S %u %u\n", number, samples_count);
+    fwrite(samples, sizeof *samples, samples_count, file);
+    fputc('\n', file);
+    fclose(file);
+    samples_count = 0;
+}
+
+static void run(void *unused) {
+    const uint64_t frequency = armGetSystemTickFreq();
+    uint64_t second = armGetSystemTick(), began = second;
+    for (;;) {
+        svcSleepThread(1000000);
+        uint64_t now = armGetSystemTick();
+        if (now - second >= frequency) {
+            threads_refresh(now - second);
+            second = now;
+        }
+        sample();
+        if (now - began < period * frequency) continue;
+        report(now - began);
+        began = armGetSystemTick();
+    }
+}
+
+void switch_profile_start(uint32_t seconds) {
+    if (!seconds) return;
+    period = seconds;
+    if (R_SUCCEEDED(threadCreate(&sampler, run, NULL, stack, sizeof stack, PRIORITY, -2))) threadStart(&sampler);
+}

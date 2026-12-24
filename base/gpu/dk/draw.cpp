@@ -194,7 +194,14 @@ void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
         default: break;
         }
     }
-    if (pack->buffer_count) put_list(extents, pack->buffer_count, [=](DkCmdBuf to, const DkBufExtents *list, u32 count) { dkCmdBufBindStorageBuffers(to, where, 0, list, count); });
+    u32 bound_count = std::min<u32>(pack->buffer_count, PACK_BOUND);
+    if (pack->buffer_count > PACK_BOUND) {
+        u64 rest[PACK_BUFFERS - PACK_BOUND][2] = {};
+        for (u32 slot = PACK_BOUND; slot < pack->buffer_count; ++slot) rest[slot - PACK_BOUND][0] = extents[slot].addr, rest[slot - PACK_BOUND][1] = extents[slot].size;
+        DkGpuAddr gpu = upload(rest, sizeof rest).gpu;
+        put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, 1, gpu, sizeof(u64[PACK_BUFFERS - PACK_BOUND][2])); });
+    }
+    if (bound_count) put_list(extents, bound_count, [=](DkCmdBuf to, const DkBufExtents *list, u32 count) { dkCmdBufBindStorageBuffers(to, where, 0, list, count); });
     if (pack->push) {
         DkGpuAddr gpu = upload(&push, sizeof push).gpu;
         put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, 0, gpu, (sizeof(PushData) + 255) & ~255u); });
