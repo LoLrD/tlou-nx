@@ -17,6 +17,8 @@ TRANSLATOR = [f"-I{path}" for path in (ROOT / "base" / "recomp", ROOT / "base" /
                                        LIBRARY / "externals" / "sirit" / "externals" / "SPIRV-Headers" / "include", LIBRARY / "externals" / "sirit" / "externals" / "SPIRV-Headers" / "include" / "spirv" / "unified1",
                                        ROOT / "out" / "shader", ROOT / "base" / "platform" / "switch")] + ["-w", "-DFMT_USE_NONTYPE_TEMPLATE_ARGS=0"]
 SAMPLED = "-fdebug-info-for-profiling"
+PROFILE = ROOT / "tools" / "switch" / "commands.prof"
+PROFILED = [ROOT / "base" / "gpu" / "dk", ROOT / "base" / "gpu" / "pm4", LIBRARY / "src" / "api" / "gcn_recompiler.cpp", LIBRARY / "src" / "shader_recompiler" / "ir" / "passes" / "flatten_extended_userdata_pass.cpp"]
 STRICT = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"]
 SWITCH = ["-target", "aarch64-none-elf", "-mcpu=cortex-a57+crc+crypto", "-mno-outline-atomics", "-O2", "-fPIE", "-ffunction-sections", "-fdata-sections", "-D__SWITCH__=1", "-DHOST_SWITCH=1", "-D_GNU_SOURCE", "-nostdlibinc"]
 SYSTEM = [f"-isystem {SYSROOT / path}" for path in ("devkitA64/aarch64-none-elf/include", "libnx/include")]
@@ -67,11 +69,11 @@ def main() -> int:
     lines = ["ninja_required_version = 1.10", f"flags = {' '.join(flags)}", "",
              "rule quiet", f"  command = {cache}clang $flags {' '.join(QUIET)} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
-             "rule strict", f"  command = {cache}clang $flags {' '.join(STRICT)}{' -Wno-format ' + SAMPLED + ' -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} -DGAME_NAME='\"{game.app}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
+             "rule strict", f"  command = {cache}clang $flags {' '.join(STRICT)}{' -Wno-format ' + SAMPLED + ' -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} $guided -DGAME_NAME='\"{game.app}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
              "rule metal", f"  command = {cache}clang++ -std=c++23 -target arm64-apple-macos15 -O2 -g -fobjc-arc -fno-strict-aliasing -DHOST_MAC=1 {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
              "  depfile = $out.d", "  deps = gcc", "  description = $in",
-             "rule cpp", f"  command = {cache}clang++ -std=c++23 {' '.join([*SWITCH, '-nostdinc++', *STANDARD, *SYSTEM])} -fno-strict-aliasing -fvisibility=hidden -DNDEBUG -g1 {SAMPLED} {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
+             "rule cpp", f"  command = {cache}clang++ -std=c++23 {' '.join([*SWITCH, '-nostdinc++', *STANDARD, *SYSTEM])} -fno-strict-aliasing -fvisibility=hidden -DNDEBUG -g1 {SAMPLED} $guided {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
              "  depfile = $out.d", "  deps = gcc", "  description = $in",
              "rule link", "  command = clang++ -target arm64-apple-macos15 -o $out @$out.rsp $libraries", "  rspfile = $out.rsp",
              "  rspfile_content = $in", "  description = link $out", ""]
@@ -81,7 +83,10 @@ def main() -> int:
     for rule, group in (("quiet", generated), ("quiet", borrowed), ("strict", own)):
         for source in group:
             target = folder / "obj" / source.relative_to(ROOT).with_suffix(source.suffix + ".o")
-            lines.append(f"build {escape(target)}: {'metal' if source.suffix == '.mm' else 'cpp' if source.suffix in ('.cpp', '.cc') else rule} {escape(source)}")
+            guided = args.target == "switch" and source.suffix != ".S" and any(path in (source, source.parent) for path in PROFILED)
+            lines.append(f"build {escape(target)}: {'metal' if source.suffix == '.mm' else 'cpp' if source.suffix in ('.cpp', '.cc') else rule} {escape(source)}{f' | {escape(PROFILE)}' if guided else ''}")
+            if guided:
+                lines.append(f"  guided = -fprofile-sample-use={escape(PROFILE)}")
             objects.append(target)
     (folder / "objects.txt").write_text("\n".join(str(o.relative_to(folder)) for o in objects) + "\n")
     lines.append(f"build code: phony {' '.join(escape(o) for o in objects[:len(generated)])}")
