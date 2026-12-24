@@ -58,6 +58,7 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 | `shader_edits` | single words of the game's shaders to change by hash, for the Mac and for `tools/shaders/pack.sh` |
 | `gpu_shader_copies`, `gpu_shader_fills` | shaders that only copy a buffer or fill it with one value |
 | `gpu_shader_skin` | shaders that bend meshes, which can wait until somebody draws the mesh (`LATE_SKINNING`) |
+| `gpu_shader_lone` | shaders with barriers that were checked for one group at a time; the journal says when the game asks for more |
 | `gpu_shader_far` | shaders of depth quads that may turn out to change nothing (`SKIP_FAR`) |
 | `gpu_effect_step`, `gpu_effect_empty` | the shaders of an effect, and whether its constants say it changes nothing (`SKIP_EMPTY_EFFECTS`) |
 

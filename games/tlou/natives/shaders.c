@@ -2,7 +2,7 @@
 #include "../../../base/gpu/shader/edit.h"
 
 enum { COPY_WORDS = 0x82C46B8B, COPY_FEW_WORDS = 0x3F8BAC22, COUNT = 6, FILL = 0x3F8640E, FILL_BYTES = 8, VALUE = 4 };
-enum { DEPTH_BLUR_FIRST = 0xE772672A, DEPTH_BLUR_ACROSS = 0x1C79578B, DEPTH_BLUR_DOWN = 0x0506B946 };
+enum { DEPTH_BLUR_FIRST = 0xE772672A, DEPTH_BLUR_ACROSS = 0x1C79578B, DEPTH_BLUR_DOWN = 0x0506B946, CLOTH_64 = 0x4DDCC090 };
 
 const ShaderEdit shader_edits[] = {{0x42CB16A5, 69, 0x00060010, 0x00060F10}};
 const u32 shader_edit_count = sizeof shader_edits / sizeof *shader_edits;
@@ -18,6 +18,8 @@ const SkinShader *gpu_shader_skin(u64 hash) {
         if (list[k].hash == hash) return &list[k];
     return NULL;
 }
+
+bool gpu_shader_lone(u64 hash) { return hash == CLOTH_64; }
 
 const FarShader *gpu_shader_far(u64 hash) {
     static const FarShader quad = {0x25E38E31, 0, 5, 2};
