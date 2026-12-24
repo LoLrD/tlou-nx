@@ -6,11 +6,11 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-WIDTH, HEIGHT, COLUMNS = 480, 270, 4
+WIDTH, HEIGHT, COLUMNS = 320, 180, 6
 
 
 def main() -> int:
-    folder = ROOT / "out" / "runs" / sys.argv[1] / "shots"
+    folder = ROOT / "out" / "runs" / sys.argv[1] / "shots" / (sys.argv[3] if len(sys.argv) > 3 else "")
     files = sorted(folder.glob("[0-9]*.png"))[-int(sys.argv[2]) if len(sys.argv) > 2 else 0:]
     rows = -(-len(files) // COLUMNS)
     sheet = np.zeros((rows * HEIGHT, COLUMNS * WIDTH, 3), np.uint8)

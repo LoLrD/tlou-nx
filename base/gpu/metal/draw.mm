@@ -299,8 +299,7 @@ void pass_save(void) {
 }
 
 void pass_begin(const Pass &pass) {
-    static u64 dumped = option("DUMP_FRAME", 0);
-    if (dumped && frame_number == dumped && encoder) pass_save();
+    if (watched_frame == frame_number && encoder) pass_save();
     MTLRenderPassDescriptor *about = [MTLRenderPassDescriptor new];
     for (u32 k = 0; k < 8; ++k) {
         attached[k] = pass.colors[k].texture;
@@ -321,6 +320,12 @@ void pass_begin(const Pass &pass) {
             about.stencilAttachment.loadAction = pass.depth.clear ? MTLLoadActionClear : MTLLoadActionLoad;
             about.stencilAttachment.clearStencil = pass.clear_stencil;
             about.stencilAttachment.storeAction = MTLStoreActionStore;
+        }
+    }
+    if (watched_frame == frame_number) {
+        for (u32 k = 0; k < 9; ++k) {
+            const Target &target = k == 8 ? pass.depth : pass.colors[k];
+            if (target.image) say("    target %u: %#llx %ux%u of %ux%u format %lu tile %u, clear %d, order %llu", k, target.image->address, pass.width, pass.height, target.image->surface.width, target.image->surface.height, (unsigned long)target.format, target.image->surface.tile_mode, target.clear, target.image->order);
         }
     }
     encoder = render_encoder(about);
@@ -538,6 +543,25 @@ bool rectangles(const GpuState *state, const Pass &pass, Stage *stages, const Dr
     return true;
 }
 
+void stage_trace(Stage &stage, const char *what, u32 count) {
+    if (watched_frame != frame_number || !stage.shader) return;
+    say("%s %u: shader %llu hash %#llx, workgroup %u %u %u", what, count, stage.shader->number, stage.shader->info.pgm_hash, stage.shader->info.workgroup_size[0], stage.shader->info.workgroup_size[1], stage.shader->info.workgroup_size[2]);
+    for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
+        u32 words[4];
+        gcn_buffer_desc about;
+        if (stage.shader->buffers[k].type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
+        gcn_decode_buffer(words, &about);
+        say("    buffer %zu %#llx+%#x stride %u read %d written %d", k, about.base_address, about.size_bytes, about.stride, stage.shader->buffers[k].is_read, stage.shader->buffers[k].is_written);
+    }
+    for (size_t k = 0; k < stage.shader->images.size(); ++k) {
+        u32 words[8];
+        gcn_image_desc about;
+        if (!gcn_shader_fetch_image_sharp(stage.shader->shader, (u32)k, stage.flat.data(), words)) continue;
+        gcn_decode_image(words, &about);
+        say("    image %zu %#llx %ux%ux%u pitch %u levels %u-%u of %u format %u/%u type %u tile %u select %u%u%u%u storage %d", k, about.base_address, about.width, about.height, about.depth, about.pitch, about.base_level, about.last_level, about.num_levels, about.data_format, about.num_format, about.type, about.tiling_index, about.dst_sel[0], about.dst_sel[1], about.dst_sel[2], about.dst_sel[3], stage.shader->images[k].is_storage);
+    }
+}
+
 bool buffer_copy(Stage &stage) {
     gcn_buffer_desc ends[2] = {};
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
@@ -552,7 +576,11 @@ bool buffer_copy(Stage &stage) {
 void clears_only(const Pass &pass) {
     bool any = pass.depth.clear;
     for (const Target &color : pass.colors) any |= color.clear;
-    if (any) pass_begin(pass);
+    if (!any) return;
+    pass_begin(pass);
+    for (const Target &color : pass.colors)
+        if (color.clear) image_touch(color.image);
+    if (pass.depth.clear) image_touch(pass.depth.image);
 }
 
 }
@@ -628,6 +656,8 @@ void render_draw(const GpuState *state, const Draw *draw) {
             }
         }
         ++drawn;
+        stage_trace(stages[0], "vertex", count);
+        stage_trace(stages[1], "pixel", count);
         for (const Target &color : pass.colors)
             if (color.image) image_touch(color.image);
         if (pass.depth.image && (pass.depth_write || pass.depth.clear || registers.depth_control.stencil_enable)) image_touch(pass.depth.image);
@@ -642,6 +672,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (groups && (!groups[0] || !groups[1] || !groups[2])) return;
         Stage stage = {};
         if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
+        shader_running = stage.shader->number;
         if (gpu_shader_copies(stage.shader->info.pgm_hash) && buffer_copy(stage)) return;
         Bound bound = {};
         textures_prepare(stage, bound);
@@ -654,6 +685,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
             if (binding.is_written && !stage.shader->info.has_bitwise_xor) meta_clear(about.base_address, about.size_bytes, 0);
             if (binding.is_read && about.size_bytes >= 65536 && about.size_bytes <= 64u << 20) images_flush(about.base_address, about.size_bytes);
         }
+        stage_trace(stage, "dispatch", groups ? groups[0] * groups[1] * groups[2] : 0);
         id<MTLComputeCommandEncoder> to = compute_encoder();
         [to memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
         [to setComputePipelineState:stage.shader->compute];
@@ -674,6 +706,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
             [to dispatchThreadgroupsWithIndirectBuffer:span.buffer indirectBufferOffset:span.offset threadsPerThreadgroup:local];
         }
         ++dispatched;
+        shader_running = 0;
         for (Image *image : bound.written) image_touch(image);
     }
 }
@@ -681,9 +714,11 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
 void render_present(const Screen *screen) {
     @autoreleasepool {
         static u64 every = option("SHOT_EVERY", 0);
+        static u64 second = option("WATCH_SECOND", 0), began = host_now();
         ++frame_number;
+        if (second && !watched_frame && host_now() - began > second * 1000000000ull) watched_frame = frame_number;
         render_submit();
-        if (!every || frame_number % every) return;
+        if (watched_frame != frame_number - 1 && (!every || frame_number % every)) return;
         Image *image = image_screen(screen);
         if (!image) return say("frame %llu: no picture at %#llx", frame_number, screen->address);
         static const char *chosen = getenv("SHOT_FOLDER");

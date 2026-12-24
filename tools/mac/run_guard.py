@@ -141,7 +141,7 @@ def main() -> int:
     folder.mkdir(parents=True, exist_ok=True)
     shots = folder / "shots"
     shots.mkdir(exist_ok=True)
-    for old in shots.glob("[0-9]*.png"):
+    for old in (*shots.glob("[0-9]*.png"), *shots.glob("frame/[0-9]*.png")):
         old.unlink()
     noisy = build_runs()
     before = unowned()

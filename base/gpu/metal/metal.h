@@ -29,7 +29,7 @@ struct View {
 };
 
 struct Image {
-    u64 address, bytes, print, checked, order, stored;
+    u64 address, bytes, print, checked, order, seen, stored;
     Surface surface;
     Level levels[MAX_LEVELS];
     MTLPixelFormat format;
@@ -70,7 +70,7 @@ struct Stage {
 };
 
 extern id<MTLDevice> device;
-extern u64 batch_number, frame_number, work_order;
+extern u64 watched_frame, shader_running, batch_number, frame_number, work_order;
 
 id<MTLRenderCommandEncoder> render_encoder(MTLRenderPassDescriptor *pass);
 id<MTLComputeCommandEncoder> compute_encoder(void);

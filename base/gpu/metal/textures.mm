@@ -59,6 +59,7 @@ std::map<std::string, u32> reasons;
 
 void reason(const char *what, const Image *image, const Image *other) {
     char text[200];
+    if (watched_frame == frame_number) say("    %s %#llx order %llu seen %llu, other %#llx order %llu", what, image->address, image->order, image->seen, other ? other->address : 0, other ? other->order : 0);
     int size = snprintf(text, sizeof text, "%s %#llx %ux%u bits %u levels %u format %lu tile %u", what, image->address, image->surface.width, image->surface.height, image->surface.bits, image->surface.levels, (unsigned long)image->format, image->surface.tile_mode);
     if (other) snprintf(text + size, sizeof text - (size_t)size, " <- %#llx %ux%u bits %u levels %u format %lu tile %u", other->address, other->surface.width, other->surface.height, other->surface.bits, other->surface.levels, (unsigned long)other->format, other->surface.tile_mode);
     ++reasons[text];
@@ -136,15 +137,14 @@ void clean(void) {
 
 void refresh(Image *image, Access access) {
     image->used = frame_number;
-    if (access == READ && touched_last(image->address, image->bytes) > image->order) {
+    if (access == READ && touched_last(image->address, image->bytes) > MAX(image->order, image->seen)) {
         Image *newest = nullptr;
         overlapping(image->address, image->bytes, [&](Image *other) {
             if (other != image && other->on_gpu && other->order > image->order && (!newest || other->order > newest->order)) newest = other;
         });
         bool whole = newest && newest->address <= image->address && newest->address + newest->bytes >= image->address + image->bytes;
-        if (newest && image->on_gpu && !whole) {
-            image->order = ++work_order;
-        } else if (newest) {
+        image->seen = work_order;
+        if (newest && (!image->on_gpu || whole)) {
             reason("read", image, newest);
             store(newest);
             return load(image);
