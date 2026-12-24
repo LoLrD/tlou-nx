@@ -138,9 +138,10 @@ After a change in the translator or the packer one command makes both again, and
 tools/shaders/pack.sh && tools/switch/console.sh library
 ```
 
-The console keeps only the list of programs in memory. The programs of a level, 3 to 9 MB, are read in the background as soon as the
-game reads past the first megabyte of the archive of that level; a program is unpacked when it is drawn first. The journal counts what
-had to be read from the card inside a frame, which should stay near zero.
+The console keeps in memory the list of programs and, for good, the programs no level names or at least half of the levels share. The
+other programs of a level, 2 to 8 MB, are read in the background as soon as the game reads past the first megabyte of the archive of
+that level; a program is unpacked when it is drawn first. The journal counts what had to be read from the card inside a frame, which
+should stay near zero.
 
 A state can also be bare: registers only, with what the shader's inputs are bound to where that is known. Then `foresee.cpp` makes up
 tables, images, samplers and buffers that fit what the code does with them. The kind of an image, the stride of a buffer and the order

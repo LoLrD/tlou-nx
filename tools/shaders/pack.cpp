@@ -963,6 +963,11 @@ std::vector<Piece> pieces_of(const std::filesystem::path &folder, uint32_t parts
     return pieces;
 }
 
+uint32_t kept_with(uint32_t mask, size_t levels) {
+    size_t users = (size_t)std::popcount(mask & ~PACK_RARE);
+    return users && users * 2 >= levels ? 0 : mask;
+}
+
 void write(const std::filesystem::path &path, std::vector<Piece> &pieces, const Levels &levels) {
     PackHead head = {PACK_MARK, sizeof(PackEntry), (uint32_t)pieces.size(), 0, 0, 0, {}, {}};
     Bytes dictionary = Phrases(pieces).best(PACK_DICTIONARY);
@@ -984,7 +989,11 @@ void write(const std::filesystem::path &path, std::vector<Piece> &pieces, const 
     head.bytes = at;
     std::ofstream file(path, std::ios::binary);
     file.write((const char *)&head, sizeof head);
-    for (const Piece &piece : pieces) file.write((const char *)&piece.about, sizeof piece.about);
+    for (const Piece &piece : pieces) {
+        PackProgram about = piece.about;
+        about.levels = kept_with(about.levels, levels.names.size());
+        file.write((const char *)&about, sizeof about);
+    }
     file.write((const char *)dictionary.data(), (std::streamsize)dictionary.size());
     for (const Piece &piece : pieces) file.write((const char *)piece.packed.data(), (std::streamsize)piece.packed.size());
     printf("%s: %zu of %llu shaders compiled, %zu programs, %llu KB\n", path.filename().c_str(), good, (unsigned long long)head.variants, pieces.size(), (unsigned long long)(at >> 10));
