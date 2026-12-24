@@ -56,8 +56,9 @@ image layout, waits and memory are different, so an error there shows only on th
 
 Everything heavy waits for its turn by itself: `tools/mac/queues.sh`. Runs have one queue, big builds, translation, shader
 packing and linking for the Switch another, both shared through `LOCKS` with other projects. Builds of up to 40 steps and runs
-with `SHORT=1` have a third, shared only by the copies of this repository, and never wait for the big ones. Give any other heavy
-command to `tools/mac/build_lane.sh <label> <command>`. A script that already holds a queue does not wait for another. The
+with `SHORT=1` have a third, shared only by the copies of this repository, and never wait for the big ones. A big build waits
+for the end of a run. All of it has a low priority. When memory is short a script waits for it up to 20 minutes, without holding
+a place; a run wants 30 % of it free. `JOBS` in `local.env` is the number of threads of a big build. Give any other heavy command to `tools/mac/build_lane.sh <label> <command>`. A script that already holds a queue does not wait for another. The
 place is freed when the script ends or is killed.
 
 ## Scratch copy

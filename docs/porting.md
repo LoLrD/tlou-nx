@@ -17,6 +17,7 @@ every line of it is optional:
 | Line | Meaning |
 | --- | --- |
 | `LOCKS` | folder of the queues for heavy work, `locks` next to the repository when absent |
+| `JOBS` | threads of a big build, 5 when absent |
 | `NEIGHBOURS` | names of other heavy programs, a pattern; memory numbers beside them are marked as rough |
 | `CONSOLE_ENV` | shell file with `SWITCH_IP` and, if needed, `FTP_PORT`, `FTP_USER`, `FTP_PASS` |
 | `FORWARDER_PYTHON` | Python that can run `tools/switch/build_forwarder.py` |

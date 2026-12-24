@@ -33,7 +33,7 @@ for old, new in edits:
 open(path, "w").write(text)
 PY
 
-docker run --rm --cpus 3 -v "$SOURCE:/w" -w /w devkitpro/devkita64:20260219 make -j4 > /dev/null
+docker run --rm --cpus 4 -v "$SOURCE:/w" -w /w devkitpro/devkita64:20260219 make -j4 > /dev/null
 "${FORWARDER_PYTHON:-$ROOT/../venv/bin/python}" "$ROOT/tools/switch/build_forwarder.py" \
   --loader "$SOURCE/hbl.nso" --nro "$ROOT/out/switch/$APP.nro" --output "$ROOT/out/nsp/$APP.nsp" \
   --process-name "$APP" --title-id "$PROGRAM" \

@@ -37,19 +37,35 @@ heavy_unlock() {
   if heavy_mine "$HEAVY_LOCK_DIR" && [ -f "$HEAVY_LOCK_DIR/stall" ]; then cat "$HEAVY_LOCK_DIR/stall" >&2; fi
   kill "$HEAVY_WATCH" 2> /dev/null || true
   while heavy_mine "$HEAVY_LOCK_DIR" && kill -0 "$HEAVY_WATCH" 2> /dev/null; do sleep 0.1 || true; done
-  if heavy_mine "$HEAVY_LOCK_DIR"; then rm -rf "$HEAVY_LOCK_DIR"; fi
-  if heavy_mine "$HEAVY_ROOT/solo.lock"; then rm -rf "$HEAVY_ROOT/solo.lock"; fi
+  heavy_release
   rm -f "$HEAVY_QUEUE_DIR/"*"-$$" "$HEAVY_ROOT/solo.queue/"*"-$$"
 }
 
-heavy_room() {
+heavy_short_of() {
   local swap free
-  case "$1" in "hold "*) return 0 ;; esac
+  case "$1" in "hold "*) return 1 ;; esac
   swap="$(LC_ALL=C sysctl -n vm.swapusage | awk '{for (i = 1; i < NF; ++i) if ($i == "used") printf "%d", $(i + 2)}')"
   free="$(memory_pressure -Q | awk '/percentage/ {printf "%d", $NF}')"
-  [ "$swap" -gt "${HEAVY_SWAP_MAX_MB:-8192}" ] || [ "$free" -lt "${HEAVY_FREE_MIN:-25}" ] || return 0
-  echo "NOT STARTED \"$1\": swap $swap MB used (limit ${HEAVY_SWAP_MAX_MB:-8192}), $free % of memory free (least ${HEAVY_FREE_MIN:-25}); tell the managing session that the Mac has no memory for heavy work until it is freed or restarted" >&2
-  return 1
+  [ "$swap" -gt "${HEAVY_SWAP_MAX_MB:-8192}" ] || [ "$free" -lt "${HEAVY_FREE_MIN:-25}" ] || return 1
+  echo "swap $swap MB used (limit ${HEAVY_SWAP_MAX_MB:-8192}), $free % of memory free (least ${HEAVY_FREE_MIN:-25})"
+}
+
+heavy_room() {
+  local short announced="" until=$((SECONDS + ${HEAVY_ROOM_SECONDS:-1200}))
+  while short="$(heavy_short_of "$1")"; do
+    if [ "$SECONDS" -ge "$until" ]; then
+      echo "NOT STARTED \"$1\": $short for $((${HEAVY_ROOM_SECONDS:-1200} / 60)) minutes; tell the managing session that the Mac has no memory for heavy work until it is freed or restarted" >&2
+      return 1
+    fi
+    [ -n "$announced" ] || echo "waiting for memory: $short" >&2
+    announced=1
+    sleep 5
+  done
+}
+
+heavy_release() {
+  if heavy_mine "$HEAVY_LOCK_DIR"; then rm -rf "$HEAVY_LOCK_DIR"; fi
+  if heavy_mine "$HEAVY_ROOT/solo.lock"; then rm -rf "$HEAVY_ROOT/solo.lock"; fi
 }
 
 heavy_alone() {
@@ -88,14 +104,11 @@ heavy_take() {
   rm -f "$queue/$ticket"
 }
 
-heavy_lock() {
-  [ -n "${HEAVY_LOCK_HELD:-}" ] && return 0
+heavy_enter() {
   local ticket
   heavy_room "$1" || exit 75
   ticket="$(perl -MTime::HiRes=time -e 'printf "%019.0f", time * 1e9')-$$"
   case " $1 " in *" port "*) ticket="0$ticket" ;; *) ticket="1$ticket" ;; esac
-  HEAVY_WATCH=""
-  trap heavy_unlock EXIT
   heavy_take "$HEAVY_LOCK_DIR" "$HEAVY_QUEUE_DIR" "$ticket" "$1"
   if heavy_alone "$1"; then
     touch "$HEAVY_LOCK_DIR/waiting"
@@ -103,8 +116,19 @@ heavy_lock() {
     while heavy_alone "$1" && heavy_other_runs; do sleep 2; done
     rm -f "$HEAVY_LOCK_DIR/waiting"
   fi
-  heavy_room "$1" || exit 75
-  export HEAVY_LOCK_HELD=1 HEAVY_JOB="$ticket" PATH="$HEAVY_TOOLS/heavy_docker:$PATH"
-  HEAVY_WATCH="$(python3 "$HEAVY_TOOLS/heavy_watch.py" "$$" "$HEAVY_LOCK_DIR" "$ticket" "$1" < /dev/null)"
+  HEAVY_JOB="$ticket"
+}
+
+heavy_lock() {
+  [ -n "${HEAVY_LOCK_HELD:-}" ] && return 0
+  HEAVY_WATCH=""
+  trap heavy_unlock EXIT
+  heavy_enter "$1"
+  while heavy_short_of "$1" > /dev/null; do
+    heavy_release
+    heavy_enter "$1"
+  done
+  export HEAVY_LOCK_HELD=1 HEAVY_JOB PATH="$HEAVY_TOOLS/heavy_docker:$PATH"
+  HEAVY_WATCH="$(python3 "$HEAVY_TOOLS/heavy_watch.py" "$$" "$HEAVY_LOCK_DIR" "$HEAVY_JOB" "$1" < /dev/null)"
   echo "watch $HEAVY_WATCH" >> "$HEAVY_LOCK_DIR/owner"
 }
