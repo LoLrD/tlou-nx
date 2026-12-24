@@ -589,7 +589,8 @@ id<MTLSamplerState> sampler_of(const u32 *words, bool compare) {
     made.magFilter = about.xy_mag_filter & 1 ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
     made.minFilter = about.xy_min_filter & 1 ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
     made.mipFilter = about.mip_filter == 2 ? MTLSamplerMipFilterLinear : about.mip_filter == 1 ? MTLSamplerMipFilterNearest : MTLSamplerMipFilterNotMipmapped;
-    made.maxAnisotropy = about.xy_min_filter >= 2 ? 1u << MIN(about.max_aniso, 4) : 1;
+    static const u32 most = MAX((u32)option(SET_ANISOTROPY), 1u);
+    made.maxAnisotropy = about.xy_min_filter >= 2 ? MIN(most, 1u << MIN(about.max_aniso, 4)) : 1;
     made.lodMinClamp = about.min_lod;
     made.lodMaxClamp = MAX(about.max_lod, about.min_lod);
     made.borderColor = about.border_color_type == 2 ? MTLSamplerBorderColorOpaqueWhite : about.border_color_type == 1 ? MTLSamplerBorderColorOpaqueBlack : MTLSamplerBorderColorTransparentBlack;

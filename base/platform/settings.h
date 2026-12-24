@@ -13,6 +13,7 @@ extern "C" {
     X(GAME, MENU, SWITCH, "1", "Settings over the game on L + R + Minus") \
     X(PICTURE, FRAME_LIMIT, NUMBER, "60", "Most frames a second on the screen: 60, 30, 20") \
     X(PICTURE, SHADOW_SIZE, NUMBER, "100", "Side of the shadow maps in percent of the size on the PS4, for games that can change it: 100, 75, 50") \
+    X(PICTURE, ANISOTROPY, NUMBER, "8", "Most samples along a texture seen at an angle: 1, 2, 4, 8") \
     X(PICTURE, FRAME_COUNTER, SWITCH, "0", "Frame rate in the corner of the screen") \
     X(SYSTEM, GAME_DATA, TEXT, "", "Folder with the game's files, its usual place when empty") \
     X(SYSTEM, GAME_USER, TEXT, "", "Folder for saves and caches, its usual place when empty") \

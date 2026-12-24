@@ -671,7 +671,8 @@ u32 sampler_of(const u32 *words, bool compare) {
     made.magFilter = about.xy_mag_filter & 1 ? DkFilter_Linear : DkFilter_Nearest;
     made.minFilter = about.xy_min_filter & 1 ? DkFilter_Linear : DkFilter_Nearest;
     made.mipFilter = about.mip_filter == 2 ? DkMipFilter_Linear : about.mip_filter == 1 ? DkMipFilter_Nearest : DkMipFilter_None;
-    made.maxAnisotropy = about.xy_min_filter >= 2 ? (float)(1u << std::min<u32>(about.max_aniso, 4)) : 1.0f;
+    static const float most = std::max(1.0f, (float)option(SET_ANISOTROPY));
+    made.maxAnisotropy = about.xy_min_filter >= 2 ? std::min(most, (float)(1u << std::min<u32>(about.max_aniso, 4))) : 1.0f;
     made.lodClampMin = about.min_lod;
     made.lodClampMax = std::max(about.max_lod, about.min_lod);
     made.lodBias = about.lod_bias;
