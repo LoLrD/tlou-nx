@@ -81,7 +81,7 @@ struct Stage {
     u64 code;
     u32 user[16];
     std::vector<u32> flat;
-    Held held[3];
+    Held held[HELD];
 };
 
 extern DkDevice device;

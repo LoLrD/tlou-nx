@@ -131,6 +131,12 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
             u32 size = found ? (u32)std::min<u64>(about.size_bytes, end - about.base_address) : 0;
             if (where != DkStage_Compute && (binding.is_read || !binding.is_written)) late.read(about.base_address, size);
             if (where != DkStage_Compute && binding.is_written) late.wrote(about.base_address, size, false);
+            const std::vector<u8> *held = found ? held_at(stage, about.base_address) : nullptr;
+            if (bytes && held) {
+                memset(constants.cpu + at, 0, bytes);
+                if (size > first) memcpy(constants.cpu + at, held->data() + first, std::min(size - first, bytes));
+                break;
+            }
             if (bytes) {
                 constants_fill(constants, at, found ? (about.base_address & ~3ull) + first : 0, size > first ? size - first : 0, bytes);
                 break;
@@ -140,7 +146,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
                 break;
             }
             if (!found) break;
-            if (const std::vector<u8> *held = held_at(stage, about.base_address)) {
+            if (held) {
                 extents[slot] = {upload(held->data(), size).gpu, size};
                 if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = size;
                 break;

@@ -8,7 +8,12 @@ const ShaderEdit shader_edits[] = {{0x42CB16A5, 69, 0x00060010, 0x00060F10}};
 const u32 shader_edit_count = sizeof shader_edits / sizeof *shader_edits;
 
 const SkinShader *gpu_shader_skin(u64 hash) {
-    static const SkinShader list[] = {{0x75B23A3E, 0, 1, 3, 4}, {0x68306621, 0, 1, 4, 5}};
+    static const SkinShader list[] = {
+        {0x75B23A3E, 0, 1, 3, 5, 1, 1, {4}},
+        {0x68306621, 0, 1, 4, 6, 1, 1, {5}},
+        {0x951B339E, 0, 1, 2, 4, 1, 1, {3}},
+        {0x45DF1F62, 0, 1, 5, 8, 2, 3, {6, 7, 4}},
+    };
     for (u32 k = 0; k < sizeof list / sizeof *list; ++k)
         if (list[k].hash == hash) return &list[k];
     return NULL;

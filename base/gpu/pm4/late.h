@@ -18,15 +18,16 @@ const void *guest_latest(u64 at, u64 size);
 
 template <typename Stage>
 class Late {
-    static constexpr u32 ALONE = 8, MOST_BONES = 32, BONE_SIZE = 48, BONE_SHIFT = 22, MANY = 65536;
+    static constexpr u32 ALONE = 8, MOST_BUFFERS = 10, MOST_BONES = 32, BONE_SIZE = 48, BONE_SHIFT = 22, MANY = 65536;
     static constexpr u64 KEEP = 60, LIFE = 1;
 
     struct Piece {
         Stage stage;
         u32 groups[4];
         LateRange counts, positions, weights, out;
-        std::vector<u8> numbers, loads, bones;
-        u64 key, frame, print, held_bones;
+        std::vector<u8> numbers, loads, moving[SKIN_MOVES];
+        u64 key, frame, print, moving_at[SKIN_MOVES];
+        u32 tables, moves;
         bool waits, called, dropped;
 
         u64 end(void) const { return out.at + out.size; }
@@ -54,7 +55,8 @@ class Late {
 
     static bool bones_fit(const Piece &piece) {
         const u32 *numbers = (const u32 *)piece.numbers.data(), *loads = (const u32 *)piece.loads.data();
-        u64 bones = piece.bones.size() / BONE_SIZE;
+        u64 bones = ~0ull;
+        for (u32 k = 0; k < piece.tables; ++k) bones = bones < piece.moving[k].size() / BONE_SIZE ? bones : piece.moving[k].size() / BONE_SIZE;
         for (u64 k = 0; k < piece.numbers.size() / 8; ++k) {
             u32 count = numbers[2 * k], from = numbers[2 * k + 1];
             if (count > MOST_BONES || from + 4ull * count > piece.loads.size()) return false;
@@ -71,8 +73,9 @@ class Late {
         copy(piece.counts, &piece.numbers);
         copy(piece.weights, &piece.loads);
         if (print_of(piece.numbers.data(), piece) != piece.print || !bones_fit(piece)) return false;
-        const Held held[] = {{piece.counts.at, &piece.numbers}, {piece.weights.at, &piece.loads}, {piece.held_bones, &piece.bones}};
-        memcpy(piece.stage.held, held, sizeof held);
+        piece.stage.held[0] = {piece.counts.at, &piece.numbers};
+        piece.stage.held[1] = {piece.weights.at, &piece.loads};
+        for (u32 k = 0; k < SKIN_MOVES; ++k) piece.stage.held[2 + k] = {piece.moving_at[k], k < piece.moves ? &piece.moving[k] : nullptr};
         return true;
     }
 
@@ -100,9 +103,15 @@ class Late {
             if (piece->waits && piece->frame == frame) ++made_together, call(piece);
     }
 
-    bool add(const Stage &stage, const u32 *groups, const SkinShader &skin, const LateRange *ranges, u32 count) {
-        LateRange out = ranges[count - 1], counts = ranges[skin.counts], positions = ranges[skin.positions], weights = ranges[skin.weights], bones = ranges[skin.bones];
-        const u8 *latest = (const u8 *)guest_latest(bones.at, bones.size);
+    bool add(const Stage &stage, const u32 *groups, const SkinShader &skin, const LateRange *ranges) {
+        LateRange out = ranges[skin.out], counts = ranges[skin.counts], positions = ranges[skin.positions], weights = ranges[skin.weights];
+        const u8 *latest[SKIN_MOVES];
+        bool readable = true;
+        for (u32 k = 0; k < skin.moves; ++k) {
+            const LateRange &range = ranges[skin.moving[k]];
+            latest[k] = (const u8 *)guest_latest(range.at, range.size);
+            readable = readable && latest[k];
+        }
         ++seen;
         if (spare.empty()) spare.push_back(new Piece());
         Piece *piece = spare.back();
@@ -111,7 +120,7 @@ class Late {
         piece->key = positions.at * 0x9E3779B97F4A7C15ull ^ copies[positions.at]++;
         piece->frame = now;
         auto last = drawn.try_emplace(piece->key, now).first;
-        piece->waits = last->second + KEEP < now && latest && is_calm(counts) && is_calm(positions) && is_calm(weights);
+        piece->waits = last->second + KEEP < now && readable && is_calm(counts) && is_calm(positions) && is_calm(weights);
         pieces[out.at] = piece;
         low = low < out.at ? low : out.at;
         high = high > piece->end() ? high : piece->end();
@@ -122,8 +131,12 @@ class Late {
         piece->counts = counts;
         piece->positions = positions;
         piece->weights = weights;
-        piece->bones.assign(latest, latest + bones.size);
-        piece->held_bones = bones.at;
+        piece->tables = skin.tables;
+        piece->moves = skin.moves;
+        for (u32 k = 0; k < skin.moves; ++k) {
+            piece->moving[k].assign(latest[k], latest[k] + ranges[skin.moving[k]].size);
+            piece->moving_at[k] = ranges[skin.moving[k]].at;
+        }
         piece->print = print_of((const void *)counts.at, *piece);
         return true;
     }
@@ -135,18 +148,18 @@ public:
         static const bool on = option(SET_LATE_SKINNING);
         const SkinShader *skin = on && groups ? gpu_shader_skin(stage.shader->info.pgm_hash) : nullptr;
         if (!skin) return false;
-        LateRange ranges[8];
+        LateRange ranges[MOST_BUFFERS];
         u32 count = 0;
         for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
             if (stage.shader->buffers[k].type != GCN_BUFFER_GUEST) continue;
             u32 words[4];
             gcn_buffer_desc about;
-            if (count == 8 || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) return false;
+            if (count == MOST_BUFFERS || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) return false;
             gcn_decode_buffer(words, &about);
             if (about.size_bytes < 8 || !guest_present(about.base_address, about.size_bytes)) return false;
             ranges[count++] = {about.base_address, about.size_bytes};
         }
-        return count == skin->bones + 2 && add(stage, groups, *skin, ranges, count);
+        return count == skin->out + 1 && add(stage, groups, *skin, ranges);
     }
 
     void read(u64 at, u64 size) {

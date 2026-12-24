@@ -27,9 +27,11 @@ typedef struct {
     u32 width, height, pitch, format, tiling;
 } Screen;
 
+enum { SKIN_MOVES = 3 };
+
 typedef struct {
     u64 hash;
-    u32 counts, positions, weights, bones;
+    u32 counts, positions, weights, out, tables, moves, moving[SKIN_MOVES];
 } SkinShader;
 
 typedef struct {
