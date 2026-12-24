@@ -11,6 +11,6 @@ typedef struct {
 
 typedef struct {
     u64 hash, blob_at, code_at;
-    u32 stage, variant, blob_size, code_size, push, flat, words, texture_count, storage_count, buffer_count;
+    u32 stage, variant, blob_size, code_size, push, flat, words, idle, texture_count, storage_count, buffer_count;
     u16 textures[PACK_TEXTURES][2], storage[PACK_STORAGE], buffers[PACK_BUFFERS], constants[PACK_BUFFERS][2];
 } PackEntry;

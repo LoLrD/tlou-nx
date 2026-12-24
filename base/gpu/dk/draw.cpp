@@ -620,6 +620,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
     bool pixels = registers.ps_program.Address<u64>() != 0;
     stages[1].shader = nullptr;
     if (!shader_prepare(state, GCN_HW_VS, &stages[0]) || (pixels && !shader_prepare(state, GCN_HW_PS, &stages[1]))) return clears_only(pass), void(++skipped[SKIP_SHADER]);
+    if (stages[1].shader && stages[1].shader->pack->idle) stages[1].shader = nullptr;
     for (u32 k = 0; k < 2; ++k) {
         bounds[k].written.clear();
         bounds[k].sampled.clear();

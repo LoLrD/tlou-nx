@@ -34,7 +34,7 @@ struct Made {
     std::vector<Combined> textures;
     std::vector<uint16_t> storage, buffers;
     std::vector<std::pair<uint16_t, uint16_t>> constants;
-    uint32_t push, flat, words;
+    uint32_t push, flat, words, idle;
 };
 
 Bytes read(const std::filesystem::path &path) {
@@ -277,6 +277,7 @@ Made translate(const gcn_shader *shader, const gcn_shader_info &info) {
     for (const auto &block : resources.push_constant_buffers) compiler.set_decoration(block.id, spv::DecorationBinding, 0), made.push = 1;
     made.glsl = adapt(compiler.compile());
     constants_place(made);
+    made.idle = std::regex_search(made.glsl, std::regex("void main\\(\\)\\s*\\{\\s*\\}"));
     return made;
 }
 
@@ -361,6 +362,7 @@ void add(Output &out, const Input &input, uint32_t variant, const gcn_shader *sh
     entry.push = made.push;
     entry.flat = made.flat;
     entry.words = made.words;
+    entry.idle = made.idle;
     for (size_t k = 0; k < made.constants.size(); ++k) entry.constants[k][0] = made.constants[k].first, entry.constants[k][1] = made.constants[k].second;
     entry.texture_count = (uint32_t)made.textures.size();
     entry.storage_count = (uint32_t)made.storage.size();
