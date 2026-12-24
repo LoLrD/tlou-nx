@@ -30,6 +30,10 @@ def escape(path: Path | str) -> str:
     return str(path).replace("$", "$$").replace(" ", "$ ").replace(":", "$:")
 
 
+def moved(text: str, folder: Path) -> str:
+    return text.replace(f"{folder}/", "").replace(f"{ROOT}/", "../../").replace(f"{ROOT.parent}/", "../../../")
+
+
 def sources(target: str, game: Game, renderer: str) -> tuple[list[Path], list[Path], list[Path]]:
     own = []
     for folder in (ROOT / "base" / "runtime", ROOT / "base" / "platform" / TARGETS[target]["platform"], ROOT / "base" / "gpu" / "pm4", ROOT / "base" / "gpu" / renderer, game.folder / "natives"):
@@ -82,12 +86,13 @@ def main() -> int:
     lines.append(f"build code: phony {' '.join(escape(o) for o in objects[:len(generated)])}")
     if args.target == "mac":
         program = folder / game.name
-        libraries = "-framework AudioToolbox -framework CoreFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo"
+        library, libraries = "", "-framework AudioToolbox -framework CoreFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo"
         if args.renderer == "metal":
+            library = f" | {escape(ROOT / 'out' / 'shader' / 'libgcn_recompiler.a')}"
             libraries += (f" {ROOT / 'out' / 'shader' / 'libgcn_recompiler.a'} -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO"
                           f" {' '.join(str(SDK / 'lib' / f'libspirv-cross-{part}.a') for part in ('msl', 'glsl', 'core'))}")
-        lines += [f"build {escape(program)}: link {' '.join(map(escape, objects))}", f"  libraries = {libraries}", f"default {escape(program)}"]
-    (folder / "build.ninja").write_text("\n".join(lines) + "\n")
+        lines += [f"build {escape(program)}: link {' '.join(map(escape, objects))}{library}", f"  libraries = {libraries}", f"default {escape(program)}"]
+    (folder / "build.ninja").write_text(moved("\n".join(lines) + "\n", folder))
     print(f"{len(generated)} generated and {len(own)} own sources for {args.target}")
     return 0
 

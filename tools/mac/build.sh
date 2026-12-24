@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
 TARGET="${1:-mac}"
 shift || true
 cd "$ROOT"
-export CCACHE_DIR="${CCACHE_DIR:-$ROOT/../ccache}" CCACHE_MAXSIZE=6G CCACHE_BASEDIR="$ROOT"
+export CCACHE_DIR="${CCACHE_DIR:-$ROOT/../ccache}" CCACHE_MAXSIZE=6G CCACHE_BASEDIR="$ROOT" CCACHE_NOHASHDIR=1
 export HEAVY_LOCK_DIR="$LOCKS/build.lock" HEAVY_QUEUE_DIR="$LOCKS/build.queue"
 source tools/mac/heavy_lock.sh
 SMALL=40
