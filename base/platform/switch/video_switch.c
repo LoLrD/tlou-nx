@@ -1,5 +1,6 @@
 #include "host.h"
 #include "host_video.h"
+#include "settings.h"
 
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext.h>
@@ -38,11 +39,12 @@ HostVideo *host_video_open(uint32_t width, uint32_t height) {
     video->plain = av_frame_alloc();
     video->codec->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
     video->codec->get_format = choose;
-    int problem = av_hwdevice_ctx_create(&video->device, AV_HWDEVICE_TYPE_NVTEGRA, NULL, NULL, 0);
+    int problem = option(SET_FAST_MOVIES) ? av_hwdevice_ctx_create(&video->device, AV_HWDEVICE_TYPE_NVTEGRA, NULL, NULL, 0) : AVERROR(ENOSYS);
     if (problem < 0) {
-        tell("no hardware decoder, using the processor:", problem);
+        tell("the processor decodes, no video unit:", problem);
         video->codec->thread_count = 3;
     } else {
+        tell("the video unit decodes", 0);
         video->codec->hw_device_ctx = av_buffer_ref(video->device);
         video->codec->thread_count = 1;
     }
