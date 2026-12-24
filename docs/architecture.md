@@ -77,6 +77,24 @@ the usual, and says whether it came from the file or the environment.
 A risky change goes in with a line in this list as its switch. When it has proved itself the switch is deleted; when it has
 lost, the code is.
 
+## Menu
+
+L + R + Minus opens the settings over the running game. The game sees a released pad until the menu is closed and every button
+is up. `menu = false` in the file turns the menu off.
+
+One entry is one record: page, setting, name and hint in two languages, choices, whether it waits for a restart, and a function
+to call after a change when the code does not read the setting every time. Common entries are in `base/menu/items.c`, those of a
+game in `games/<name>/natives/menu.c`:
+
+```c
+{PAGE_PICTURE, SET_NEW_THING, {"New thing", "Новое"}, {"What it does.", "Что оно делает."}, OFF_ON, false, NULL},
+```
+
+A choice goes to the file at once and changes one value there. Switches of risky changes are for the file only, not for the menu.
+
+The menu and the frame counter are drawn by the processor into panels (`base/menu/panel.h`), only when something changes. A
+renderer copies the shown panels over the finished picture and knows nothing else about them.
+
 ## Border
 
 `base` and `tools` never name a game, a function address or a shader hash of a game. `tools/check_base.py` looks for them

@@ -36,7 +36,7 @@ def moved(text: str, folder: Path) -> str:
 
 def sources(target: str, game: Game, renderer: str) -> tuple[list[Path], list[Path], list[Path]]:
     own = []
-    for folder in (ROOT / "base" / "runtime", ROOT / "base" / "platform" / TARGETS[target]["platform"], ROOT / "base" / "gpu" / "pm4", ROOT / "base" / "gpu" / renderer, game.folder / "natives"):
+    for folder in (ROOT / "base" / "runtime", ROOT / "base" / "menu", ROOT / "base" / "platform" / TARGETS[target]["platform"], ROOT / "base" / "gpu" / "pm4", ROOT / "base" / "gpu" / renderer, game.folder / "natives"):
         own += sorted(p for p in folder.glob("*") if p.suffix in (".c", ".S", ".mm", ".cpp"))
     generated = sorted((ROOT / "generated").glob("*.c")) + [ROOT / "generated" / "image.S"]
     return own, generated, sorted((ROOT / "base" / "third_party").glob("*/*.c"))

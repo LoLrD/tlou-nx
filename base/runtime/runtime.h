@@ -65,6 +65,7 @@ void queue_add(Queue *queue, u64 id, i16 filter, u64 user);
 void queue_remove(Queue *queue, u64 id, i16 filter);
 void queue_trigger(Queue *queue, u64 id, i16 filter, i64 data, const u64 *user);
 
+i32 system_language(void);
 void game_patch(u8 *image);
 void game_report(void);
 void memory_start(void);

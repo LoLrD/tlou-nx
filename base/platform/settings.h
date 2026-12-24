@@ -9,7 +9,9 @@ extern "C" {
 #define SETTINGS(X) \
     X(GAME, GAME_LANGUAGE, TEXT, "auto", "Language the game is told: auto takes the one of the console, or a PS4 number: 1 English, 8 Russian") \
     X(GAME, LOADING_MS, NUMBER, "0", "Milliseconds a frame may spend on loading behind a loading screen, for games that can use it; 0 one step a frame") \
+    X(GAME, MENU, SWITCH, "1", "Settings over the game on L + R + Minus") \
     X(PICTURE, FRAME_LIMIT, NUMBER, "60", "Most frames a second on the screen: 60, 30, 20") \
+    X(PICTURE, FRAME_COUNTER, SWITCH, "0", "Frame rate in the corner of the screen") \
     X(SYSTEM, GAME_DATA, TEXT, "", "Folder with the game's files, its usual place when empty") \
     X(SYSTEM, GAME_USER, TEXT, "", "Folder for saves and caches, its usual place when empty") \
     X(SYSTEM, DIRECT_MB, NUMBER, "4608", "Direct memory the game sees") \
@@ -59,6 +61,7 @@ extern const GameSetting game_settings[];
 extern const uint32_t game_setting_count;
 
 void settings_start(void);
+void setting_set(Setting setting, const char *value);
 uint64_t option(Setting setting);
 const char *option_text(Setting setting);
 

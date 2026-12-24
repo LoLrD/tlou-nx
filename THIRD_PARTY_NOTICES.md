@@ -9,5 +9,7 @@
 | `base/runtime/decoder.c`, `base/runtime/saves.c` | after the runtime of [tlou-remastered-pc](https://github.com/ravencaio/tlou-remastered-pc) and shadPS4 | GPL-2.0-or-later |
 | `base/third_party/gcn-recompiler` | shader translator of shadPS4 packed as a library by [TLOU-Remastered-Mac](https://github.com/Liawyer/TLOU-Remastered-Mac), with boost, fmt, magic_enum, sirit and SPIRV-Headers inside | GPL-2.0-or-later; BSL-1.0, MIT, BSD-3-Clause |
 | `base/third_party/lz4` | [LZ4](https://github.com/lz4/lz4), files of `lib`, Yann Collet | BSD-2-Clause |
+| `base/third_party/stb_truetype` | [stb_truetype](https://github.com/nothings/stb) 1.26 by Sean Barrett, with the compiler warning fixes of [Dear ImGui](https://github.com/ocornut/imgui); its notice is at the end of the file | MIT or public domain |
+| `base/third_party/roboto` | [Roboto](https://github.com/googlefonts/roboto) Medium, Google, the font of the settings menu | Apache-2.0 |
 | `games/tlou/config/patches.txt` | places of the 540p edits after [tlou-remastered-android](https://github.com/erickmendes22/tlou-remastered-android) | GPL-2.0 |
 | `tools/switch/build_forwarder.py`, `tools/switch/forwarder.sh` | from the lotrc-nx port, which follows the reNut ports; the loader is [nx-hbloader](https://github.com/switchbrew/nx-hbloader), built from its source | GPL-3.0; ISC |

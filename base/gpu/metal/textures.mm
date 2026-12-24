@@ -549,7 +549,7 @@ id<MTLSamplerState> sampler_of(const u32 *words, bool compare) {
     return have = [device newSamplerStateWithDescriptor:made];
 }
 
-void image_save(id<MTLTexture> texture, bool reversed, const char *path) {
+void image_save(id<MTLTexture> texture, bool reversed, const char *path, bool panels) {
     static id<MTLComputePipelineState> convert[3];
     u32 width = (u32)texture.width, height = (u32)texture.height;
     bool depth = texture.pixelFormat == MTLPixelFormatDepth32Float || texture.pixelFormat == MTLPixelFormatDepth16Unorm || texture.pixelFormat == MTLPixelFormatDepth32Float_Stencil8;
@@ -577,6 +577,7 @@ void image_save(id<MTLTexture> texture, bool reversed, const char *path) {
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, width * 4, space, kCGImageAlphaNoneSkipLast);
     CGImageRef picture = CGBitmapContextCreateImage(context);
+    if (panels) picture = panels_over(picture, space);
     NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
     CGImageDestinationRef file = CGImageDestinationCreateWithURL((__bridge CFURLRef)url, CFSTR("public.png"), 1, NULL);
     CGImageDestinationAddImage(file, picture, NULL);

@@ -30,19 +30,19 @@ static i32 disc_number(u32 which) {
     return 0;
 }
 
-static i32 language(void) {
-    bool console = !strcmp(option_text(SET_GAME_LANGUAGE), "auto");
-    i32 number = console ? host_language() : (i32)option(SET_GAME_LANGUAGE);
-    say("system language %d from the %s", number, console ? "console" : "settings");
-    return number;
-}
+static bool language_of_console(void) { return !strcmp(option_text(SET_GAME_LANGUAGE), "auto"); }
+
+i32 system_language(void) { return language_of_console() ? host_language() : (i32)option(SET_GAME_LANGUAGE); }
 
 i32 IMPORT(sceUserServiceInitialize)(const void *parameters) { return 0; }
 i32 IMPORT(sceUserServiceGetInitialUser)(i32 *out) { return *out = USER, 0; }
 
 i32 IMPORT(sceSystemServiceParamGetInt)(i32 id, i32 *out) {
     switch (id) {
-    case 1: *out = language(); break;
+    case 1:
+        *out = system_language();
+        say("system language %d from the %s", *out, language_of_console() ? "console" : "settings");
+        break;
     case 2: case 3: case 1000: *out = 1; break;
     case 4: *out = 300; break;
     default: *out = 0;

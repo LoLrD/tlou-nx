@@ -1,24 +1,35 @@
 #include "dk.h"
 
+#include <string.h>
+
+#include "../../menu/panel.h"
 #include "memory_switch.h"
 #include "system.h"
 
 namespace {
 
-constexpr u32 IMAGES = 3, WIDTH = 1280, HEIGHT = 720;
+constexpr u32 IMAGES = 3, COPIES = 3;
+
+struct Cover {
+    DkImage images[COPIES];
+    u64 used[COPIES];
+    u8 *pixels;
+    u32 size, version, turn;
+};
 
 DkSwapchain swapchain;
 DkImage images[IMAGES];
 u64 shown;
 int slot;
+Cover covers[PANELS];
 
 void start(void) {
     DkImageLayoutMaker about;
     dkImageLayoutMakerDefaults(&about, device);
     about.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_Usage2DEngine;
     about.format = DkImageFormat_RGBA8_Unorm;
-    about.dimensions[0] = WIDTH;
-    about.dimensions[1] = HEIGHT;
+    about.dimensions[0] = SCREEN_WIDTH;
+    about.dimensions[1] = SCREEN_HEIGHT;
     DkImageLayout layout;
     dkImageLayoutInitialize(&layout, &about);
     u32 align = dkImageLayoutGetAlignment(&layout), size = ((u32)dkImageLayoutGetSize(&layout) + align - 1) / align * align;
@@ -33,6 +44,46 @@ void start(void) {
     dkSwapchainMakerDefaults(&way, device, system_window(), list, IMAGES);
     swapchain = dkSwapchainCreate(&way);
     if (!swapchain) stop("no swapchain");
+}
+
+void cover_make(Cover &cover, const Panel *panel) {
+    DkImageLayoutMaker about;
+    dkImageLayoutMakerDefaults(&about, device);
+    about.flags = DkImageFlags_PitchLinear | DkImageFlags_Usage2DEngine;
+    about.format = DkImageFormat_RGBA8_Unorm;
+    about.dimensions[0] = panel->width;
+    about.dimensions[1] = panel->height;
+    about.pitchStride = panel->width * 4;
+    DkImageLayout layout;
+    dkImageLayoutInitialize(&layout, &about);
+    cover.size = panel->width * panel->height * 4;
+    DkMemBlockMaker memory;
+    dkMemBlockMakerDefaults(&memory, device, (cover.size * COPIES + 0xFFF) & ~0xFFFu);
+    memory.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
+    DkMemBlock block = dkMemBlockCreate(&memory);
+    if (!block) stop("no memory for a panel");
+    for (u32 k = 0; k < COPIES; ++k) dkImageInitialize(&cover.images[k], &layout, block, k * cover.size);
+    cover.pixels = (u8 *)dkMemBlockGetCpuAddr(block);
+}
+
+void cover_place(Cover &cover, const Panel *panel) {
+    if (!cover.pixels) cover_make(cover, panel);
+    for (u32 k = 0; k < COPIES && cover.version != panel->version; ++k) {
+        if (cover.used[k] > batch_done()) continue;
+        cover.turn = k;
+        cover.version = panel->version;
+        memcpy(cover.pixels + k * cover.size, panel->pixels, cover.size);
+    }
+    cover.used[cover.turn] = batch_number;
+    const DkImage *over = &cover.images[cover.turn];
+    DkImageRect source = {0, 0, 0, panel->width, panel->height, 1}, target = {panel->x, panel->y, 0, panel->width, panel->height, 1};
+    put([=](DkCmdBuf list) {
+        DkImageView from, to;
+        dkImageViewDefaults(&from, over);
+        dkImageViewDefaults(&to, &images[slot]);
+        dkCmdBufBarrier(list, DkBarrier_Full, DkInvalidateFlags_Image);
+        dkCmdBufBlitImage(list, &from, &source, &to, &target, DkBlitFlag_FilterNearest | DkBlitFlag_ModePremultBlend, 0xFFFFFFFF);
+    });
 }
 
 }
@@ -51,12 +102,14 @@ void frame_end(const Screen *screen) {
     DkImageRect source = {0, 0, 0, image->surface.width < screen->width ? image->surface.width : screen->width, image->surface.height < screen->height ? image->surface.height : screen->height, 1};
     put([=](DkCmdBuf list) {
         DkImageView to;
-        DkImageRect target = {0, 0, 0, WIDTH, HEIGHT, 1};
+        DkImageRect target = {0, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 1};
         slot = dkQueueAcquireImage(queue_main(), swapchain);
         dkImageViewDefaults(&to, &images[slot]);
         if (blue_first) to.format = DkImageFormat_BGRA8_Unorm;
         dkCmdBufBlitImage(list, &from, &source, &to, &target, DkBlitFlag_FilterLinear, 0);
     });
+    for (u32 k = 0; k < PANELS; ++k)
+        if (const Panel *panel = panel_shown(k)) cover_place(covers[k], panel);
     render_submit();
     u32 width = image->surface.width, height = image->surface.height;
     put([width, height](DkCmdBuf) {

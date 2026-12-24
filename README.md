@@ -16,6 +16,7 @@ Most of it knows nothing about this game, so that other PS4 games can use it lat
 | --- | --- |
 | `base/recomp` | x86-64 to C translator |
 | `base/runtime` | memory, threads, fibers, files, sound, controller, PS4 system functions |
+| `base/menu` | settings menu over the picture, frame counter |
 | `base/platform` | the only code that calls macOS or Horizon |
 | `base/gpu/pm4` | PS4 GPU command decoding, texture layouts |
 | `base/gpu/dk`, `base/gpu/metal` | output: deko3d for the Switch, Metal for the Mac |

@@ -1,4 +1,5 @@
 #include "../gpu/pm4/pm4.h"
+#include "../menu/menu.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -93,9 +94,15 @@ static void scripted(PadState *out) {
     }
 }
 
-static void neutral(PadState *out) {
-    memset(out, 0, sizeof *out);
+static void released(PadState *out) {
+    out->buttons = 0;
+    out->triggers[0] = out->triggers[1] = 0;
     out->left[0] = out->left[1] = out->right[0] = out->right[1] = 128;
+}
+
+static void pad_read(PadState *out) {
+    memset(out, 0, sizeof *out);
+    released(out);
     out->orientation[3] = 1;
     out->acceleration[1] = 1;
     out->connected = 1;
@@ -109,12 +116,13 @@ static void neutral(PadState *out) {
         memcpy(out->triggers, pad.triggers, sizeof pad.triggers);
     }
     scripted(out);
+    if (menu_takes(out->buttons, out->left)) released(out);
 }
 
 i32 IMPORT(scePadInit)(void) { return 0; }
 i32 IMPORT(scePadOpen)(i32 user, i32 type, i32 index, const void *parameters) { return HANDLE; }
-i32 IMPORT(scePadReadState)(i32 handle, PadState *out) { return neutral(out), 0; }
-i32 IMPORT(scePadRead)(i32 handle, PadState *out, i32 count) { return neutral(out), 1; }
+i32 IMPORT(scePadReadState)(i32 handle, PadState *out) { return pad_read(out), 0; }
+i32 IMPORT(scePadRead)(i32 handle, PadState *out, i32 count) { return pad_read(out), 1; }
 i32 IMPORT(scePadGetControllerInformation)(i32 handle, u8 *out) {
     memset(out, 0, 28);
     *(float *)out = 44.86f;

@@ -60,13 +60,17 @@ static char *file_text(const char *path) {
     char *text = toml_read(path);
     snprintf(fresh, sizeof fresh, "%s.new", path);
     if (!text && !rename(fresh, path)) text = toml_read(path);
-    return text ?: strdup("# Settings of " GAME_NAME ", read when it starts. Delete the file to get the usual ones back.\n");
+    return text ?: strdup("# Settings of " GAME_NAME ", read when it starts. Its menu changes only its own lines. Delete the file to get the usual ones back.\n");
+}
+
+static char *setting_add(char *text, Setting setting, const char *value) {
+    char key[KEY], line[VALUE];
+    return toml_add(text, sections[settings[setting].section], settings[setting].about, key_of(setting, key), written(setting, value, line));
 }
 
 static char *setting_read(char *text, Setting setting) {
     char key[KEY], value[VALUE];
-    if (!toml_find(text, key_of(setting, key), value, sizeof value))
-        return toml_add(text, sections[settings[setting].section], settings[setting].about, key, written(setting, setting_usual(setting), value));
+    if (!toml_find(text, key_of(setting, key), value, sizeof value)) return setting_add(text, setting, setting_usual(setting));
     if (!chosen[setting].from_environment) chosen[setting].value = strdup(value);
     return text;
 }
@@ -82,6 +86,18 @@ void settings_start(void) {
     for (Setting k = 0; k < SETTING_COUNT; ++k)
         if (settings[k].section < SECTIONS_HERE) text = setting_read(text, k);
     if (strlen(text) != before && !toml_write(path, text)) say("%s was not written", path);
+    free(text);
+}
+
+void setting_set(Setting setting, const char *value) {
+    char key[KEY], line[VALUE];
+    const char *path = host_settings_file();
+    __atomic_store_n(&chosen[setting].value, value, __ATOMIC_RELEASE);
+    char *text = file_text(path);
+    if (toml_find(text, key_of(setting, key), line, sizeof line)) text = toml_change(text, key, written(setting, value, line));
+    else text = setting_add(text, setting, value);
+    say("setting %s = %s from the menu", settings[setting].name, value);
+    if (!toml_write(path, text)) say("%s was not written", path);
     free(text);
 }
 

@@ -1,4 +1,5 @@
 #include "pm4.h"
+#include "../../menu/menu.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -299,6 +300,7 @@ static bool step(Line *line) {
         Job job = line->jobs[line->head % JOBS];
         if (job.kind == JOB_FLIP) {
             Screen screen;
+            menu_frame();
             if (rendering && video_screen(job.index, &screen)) render_present(&screen);
             video_submit(job.index, job.argument);
             watch_scene();
