@@ -80,8 +80,8 @@ static bool find_gap(const Extents *list, u64 low, u64 high, u64 size, u64 align
 }
 
 void memory_start(void) {
-    direct_size = option("DIRECT_MB", 4608) << 20;
-    flexible_size = option("FLEXIBLE_MB", 448) << 20;
+    direct_size = option(SET_DIRECT_MB) << 20;
+    flexible_size = option(SET_FLEXIBLE_MB) << 20;
     pool = host_pool_create(direct_size + flexible_size);
     if (!pool) stop("no memory for the game's pool");
     next_free = host_game_space() + FREE_AREAS;
@@ -201,7 +201,7 @@ static i32 map(u64 *slot, u64 size, i32 protection, i32 flags, i64 offset, u64 a
     publish();
     lock_give(&guard);
     *slot = at;
-    if (option("TRACE_MEMORY", 0)) say("map %s %llu KB at %#llx, offset %#llx, protection %#x, flags %#x", kind == KIND_DIRECT ? "direct" : "flexible", size >> 10, at, (u64)offset, protection, flags);
+    if (option(SET_TRACE_MEMORY)) say("map %s %llu KB at %#llx, offset %#llx, protection %#x, flags %#x", kind == KIND_DIRECT ? "direct" : "flexible", size >> 10, at, (u64)offset, protection, flags);
     return 0;
 }
 

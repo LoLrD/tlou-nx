@@ -237,7 +237,7 @@ Place find(u64 address, const Surface &wanted, MTLPixelFormat format, bool depth
     longest = MAX(longest, bytes);
     bytes_total += bytes;
     ++made;
-    if (option("TRACE_IMAGES", 0)) say("frame %llu: image %#llx %ux%ux%u pitch %u levels %u layers %u bits %u block %d tile %u format %lu depth %d, level 0 %ux%u macro %d, %llu KB", frame_number, address, wanted.width, wanted.height, wanted.depth, wanted.pitch, wanted.levels, wanted.layers, wanted.bits, wanted.block, wanted.tile_mode, (unsigned long)format, depth, levels[0].pitch, levels[0].height, levels[0].macro, bytes >> 10);
+    if (option(SET_TRACE_IMAGES)) say("frame %llu: image %#llx %ux%ux%u pitch %u levels %u layers %u bits %u block %d tile %u format %lu depth %d, level 0 %ux%u macro %d, %llu KB", frame_number, address, wanted.width, wanted.height, wanted.depth, wanted.pitch, wanted.levels, wanted.layers, wanted.bits, wanted.block, wanted.tile_mode, (unsigned long)format, depth, levels[0].pitch, levels[0].height, levels[0].macro, bytes >> 10);
     image->used = frame_number;
     if (access == READ || touched_last(address, bytes) == 0) load(image);
     else image->print = fingerprint(address, bytes), image->order = work_order, image->checked = frame_number;

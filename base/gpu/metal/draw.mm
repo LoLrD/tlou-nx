@@ -288,7 +288,7 @@ bool pass_continues(const Pass &pass, const Bound *bounds) {
 }
 
 void pass_save(void) {
-    static const char *chosen = getenv("SHOT_FOLDER");
+    static const char *chosen = option_text(SET_SHOT_FOLDER);
     static u32 number;
     if (!chosen) return;
     std::string folder = std::string(chosen) + "/frame";
@@ -304,7 +304,7 @@ void pass_save(void) {
 }
 
 void outputs_save(u64 hash, const Bound &bound) {
-    static const char *chosen = getenv("SHOT_FOLDER");
+    static const char *chosen = option_text(SET_SHOT_FOLDER);
     static u32 number;
     if (!chosen) return;
     std::string folder = std::string(chosen) + "/computed";
@@ -726,7 +726,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         for (Image *image : bound.sampled) hazards.image(image->marks, Use::Sample);
         for (Image *image : bound.written) hazards.image(image->marks, Use::Store);
         if (!groups) hazards.range(arguments, 12, false);
-        static const bool always = option("ALWAYS_WAIT", 0);
+        static const bool always = option(SET_ALWAYS_WAIT);
         if (hazards.take(false) || always) [to memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
         const u32 *size = stage.shader->info.workgroup_size;
         MTLSize local = MTLSizeMake(size[0], size[1], size[2]);
@@ -748,11 +748,11 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
 
 void render_present(const Screen *screen) {
     @autoreleasepool {
-        static u64 every = option("SHOT_EVERY", 0);
-        static u64 second = option("WATCH_SECOND", 0), began = host_now();
+        static u64 every = option(SET_SHOT_EVERY);
+        static u64 second = option(SET_WATCH_SECOND), began = host_now();
         ++frame_number;
         static u64 dispatches_before;
-        static bool scene = option("WATCH_SCENE", 0);
+        static bool scene = option(SET_WATCH_SCENE);
         if (second && !watched_frame && host_now() - began > second * 1000000000ull) watched_frame = frame_number;
         if (scene && !watched_frame && dispatched - dispatches_before > 300 && frame_number > scene_since + 40) watched_frame = frame_number;
         if (dispatched - dispatches_before <= 300) scene_since = frame_number;
@@ -761,7 +761,7 @@ void render_present(const Screen *screen) {
         if (watched_frame != frame_number - 1 && (!every || frame_number % every)) return;
         Image *image = image_screen(screen);
         if (!image) return say("frame %llu: no picture at %#llx", frame_number, screen->address);
-        static const char *chosen = getenv("SHOT_FOLDER");
+        static const char *chosen = option_text(SET_SHOT_FOLDER);
         std::string folder = chosen ? chosen : std::string(host_user_folder()) + "/shots";
         mkdir(folder.c_str(), 0755);
         char name[64];

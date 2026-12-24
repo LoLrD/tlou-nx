@@ -729,7 +729,7 @@ void render_present(const Screen *screen) {
     ++frame_number;
     frame_end(screen);
     gpu_watch();
-    static u64 every = option("PRINT_EVERY", 300);
+    static u64 every = option(SET_PRINT_EVERY);
     if (frame_number % every) return;
     say("frame %llu: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[SKIP_SHADER], skipped[SKIP_TARGET], skipped[SKIP_STAGES],
         skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE]);

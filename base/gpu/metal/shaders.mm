@@ -72,7 +72,7 @@ Built *build(const GpuState *state, gcn_hw_stage stage, const Stage &use, const 
     bool rectangle = registers_of(state).primitive_type == AmdGpu::PrimitiveType::RectList;
     char name[64];
     snprintf(name, sizeof name, "shader %llu at %#llx stage %u", shader->number, use.code, stage);
-    if (option("DUMP_SHADERS", 0)) {
+    if (option(SET_DUMP_SHADERS)) {
         say("%s: hash %#llx, %u bytes", name, shader->info.pgm_hash, shader->info.code_size);
         std::string path = std::string(host_user_folder()) + "/shaders";
         mkdir(path.c_str(), 0755);
@@ -131,9 +131,9 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     setup();
     out->shader = nullptr;
     if (!gcn_stage_from_regs(state->registers, REGISTERS, stage, &out->code, out->user) || !guest_present(out->code, 256)) return false;
-    static const u64 skipped = option("SKIP_SHADER", 0);
+    static const u64 skipped = option(SET_SKIP_SHADER);
     if (skipped && catalog_hash(out->code, guest_present) == skipped) return false;
-    static const bool exports = option("EXPORT_SHADERS", 0);
+    static const bool exports = option(SET_EXPORT_SHADERS);
     if (exports) shader_export(state, stage, out->code, out->user);
     Program &program = programs[program_hash(out->code)];
     if (program.failed) return false;
@@ -141,7 +141,7 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     gcn_runtime_info runtime;
     gcn_runtime_info_from_regs(state->registers, REGISTERS, stage, logical, &profile, &runtime);
     if (!program.variants.empty()) {
-        static const bool check = option("CHECK_CHOICE", 0);
+        static const bool check = option(SET_CHECK_CHOICE);
         const std::vector<const gcn_shader *> &list = program.list;
         flatten(program.variants[0], out);
         u64 key = program.simple ? catalog_key(list[0], &program.variants[0]->info, out->flat.data(), out->user, out->code, &runtime, guest_read) : 0;

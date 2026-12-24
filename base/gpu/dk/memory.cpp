@@ -513,7 +513,7 @@ bool render_start(void) {
     way.maxConcurrentComputeJobs = 1024;
     queue = dkQueueCreate(&way);
     if (!queue) return false;
-    stream_start(option("RENDER_THREADS", 2) > 1);
+    stream_start(option(SET_RENDER_THREADS) > 1);
     SwitchSpace space = switch_game_space();
     space_base = space.base;
     if (u32 problem = system_window_reserve(device, WINDOW + REACH, &space_gpu)) stop("no GPU addresses for the game's memory: %#x", problem);
@@ -574,7 +574,7 @@ void gpu_stamp(u64 hash, u32 stage, u32 width, u32 height) {
 }
 
 void gpu_watch(void) {
-    static const u64 every = option("GPU_WATCH", 240);
+    static const u64 every = option(SET_GPU_WATCH);
     if (watching) {
         watching = false;
         watch_last = batch_number;

@@ -11,13 +11,13 @@
 #include "../pm4/tiling.h"
 #include "../shader/pack.h"
 #include "gcn_recompiler.h"
+#include "settings.h"
 #include "video_core/amdgpu/regs.h"
 #include "video_core/amdgpu/resource.h"
 
 extern "C" {
 void say(const char *format, ...) __attribute__((format(printf, 1, 2)));
 _Noreturn void stop(const char *format, ...) __attribute__((format(printf, 1, 2)));
-u64 option(const char *name, u64 otherwise);
 }
 
 struct Span {

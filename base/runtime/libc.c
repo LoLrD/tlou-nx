@@ -118,7 +118,7 @@ const char *IMPORT(_ZSt13_Syserror_mapi)(i32 code) { return "system error"; }
 FILE *IMPORT(fopen)(const char *path, const char *mode) {
     char real[1024];
     if (!guest_path(path, real, sizeof real)) return NULL;
-    if (option("TRACE_FILES", 0)) say("fopen %s", path);
+    if (option(SET_TRACE_FILES)) say("fopen %s", path);
     return fopen(real, mode);
 }
 i32 IMPORT(fclose)(FILE *file) { return fclose(file); }

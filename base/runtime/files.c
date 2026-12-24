@@ -137,7 +137,7 @@ static i32 open_file(const char *path, i32 flags, bool posix) {
             }
         }
     }
-    if (option("TRACE_FILES", 0)) say("open %s flags %#x: %s", path, flags, host < 0 ? strerror(errno) : "ok");
+    if (option(SET_TRACE_FILES)) say("open %s flags %#x: %s", path, flags, host < 0 ? strerror(errno) : "ok");
     if (host < 0) return (i32)done(-1, posix);
     lock_take(&files_lock);
     i32 id = 3;
@@ -243,7 +243,7 @@ i32 IMPORT(sceKernelStat)(const char *path, GuestStat *out) {
     else if (guest_path(path, real, sizeof real)) problem = stat_file(real, sizeof real, &about);
     else errno = ENOENT;
     if (!problem) describe(&about, out);
-    if (option("TRACE_FILES", 0)) say("stat %s: %s", path, problem ? strerror(errno) : "ok");
+    if (option(SET_TRACE_FILES)) say("stat %s: %s", path, problem ? strerror(errno) : "ok");
     return (i32)done(problem, false);
 }
 i32 IMPORT(sceKernelFsync)(i32 id) { return (i32)done(fsync(host_file(id)), false); }

@@ -1,4 +1,5 @@
 #include "host.h"
+#include "settings.h"
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -151,14 +152,14 @@ bool host_pad(HostPad *out) {
 }
 bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool real) {
     static FILE *file;
-    const char *path = getenv("SOUND_FILE");
+    const char *path = option_text(SET_SOUND_FILE);
     if (path && !file) file = fopen(path, "wb");
     if (file) fwrite(samples, real ? 4 : 2, (size_t)count * channels, file);
     return false;
 }
 
-const char *host_data_folder(void) { return getenv("GAME_DATA") ? getenv("GAME_DATA") : "data"; }
-const char *host_user_folder(void) { return getenv("GAME_USER") ? getenv("GAME_USER") : "user"; }
+const char *host_data_folder(void) { return option_text(SET_GAME_DATA) ?: "data"; }
+const char *host_user_folder(void) { return option_text(SET_GAME_USER) ?: "user"; }
 
 void host_log(const char *text, size_t size) {
     while (size) {

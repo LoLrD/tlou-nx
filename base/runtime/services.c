@@ -9,7 +9,7 @@ i32 IMPORT(sceUserServiceGetInitialUser)(i32 *out) { return *out = USER, 0; }
 
 i32 IMPORT(sceSystemServiceParamGetInt)(i32 id, i32 *out) {
     switch (id) {
-    case 1: *out = (i32)option("GAME_LANGUAGE", 8); break;
+    case 1: *out = (i32)option(SET_GAME_LANGUAGE); break;
     case 2: case 3: case 1000: *out = 1; break;
     case 4: *out = 300; break;
     default: *out = 0;

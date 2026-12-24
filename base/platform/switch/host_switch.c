@@ -1,5 +1,6 @@
 #include "host.h"
 #include "memory_switch.h"
+#include "settings.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -78,7 +79,7 @@ void host_start(void) {
     svcGetInfo(&mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0);
     svcGetInfo(&program, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0);
     core_count = (uint32_t)__builtin_popcountll(mask);
-    if (getenv("CORES")) core_count = (uint32_t)atoi(getenv("CORES"));
+    if (option(SET_CORES)) core_count = (uint32_t)option(SET_CORES);
     char text[640];
     int length = snprintf(text, sizeof text, "process memory %llu MB, used %llu MB, cores %#llx, %u for the game, program %016llx\n", (unsigned long long)total >> 20, (unsigned long long)used >> 20, (unsigned long long)mask, core_count, (unsigned long long)program);
     switch_memory_describe(text + length, sizeof text - (size_t)length - 1);
@@ -86,7 +87,7 @@ void host_start(void) {
     host_log(text, strlen(text));
     Result files = romfsInit();
     if (R_FAILED(files)) host_log(text, (size_t)snprintf(text, sizeof text, "the files inside the NRO did not open: %#x\n", files));
-    if (getenv("PROFILE_SECONDS")) switch_profile_start((uint32_t)atoi(getenv("PROFILE_SECONDS")));
+    if (option(SET_PROFILE_SECONDS)) switch_profile_start((uint32_t)option(SET_PROFILE_SECONDS));
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad);
     appletSetAutoSleepDisabled(true);
@@ -204,8 +205,8 @@ bool host_pad(HostPad *out) {
 }
 
 const char *switch_shader_file(void) { return "romfs:/shaders.bin"; }
-const char *host_data_folder(void) { return getenv("GAME_DATA") ? getenv("GAME_DATA") : FOLDER "/game"; }
-const char *host_user_folder(void) { return getenv("GAME_USER") ? getenv("GAME_USER") : FOLDER "/user"; }
+const char *host_data_folder(void) { return option_text(SET_GAME_DATA) ?: FOLDER "/game"; }
+const char *host_user_folder(void) { return option_text(SET_GAME_USER) ?: FOLDER "/user"; }
 
 int64_t host_read_at(int file, void *out, uint64_t size, int64_t at) {
     host_memory_ready(out, size);

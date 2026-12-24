@@ -52,7 +52,7 @@ void input_event(const char *name) {
 
 void input_start(void) {
     event_at = host_now();
-    const char *at = getenv("INPUT");
+    const char *at = option_text(SET_INPUT);
     while (at && *at) {
         char *next, name[16];
         if (step_count == STEPS) stop("the input script is longer than %d steps", STEPS);

@@ -115,7 +115,7 @@ static void thread_run(void *argument) {
 void guest_int(Thread *c, u64 at, int number) {
     GuestThread *thread = c->host;
     say("int %#x at %#llx in %s", number, at, thread->name);
-    if (option("STOP_ON_INT", 1)) stop("the game stopped itself at %#llx", at);
+    if (option(SET_STOP_ON_INT)) stop("the game stopped itself at %#llx", at);
 }
 
 _Noreturn void guest_trap(Thread *c, u64 at) {

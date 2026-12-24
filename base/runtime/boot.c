@@ -1,7 +1,6 @@
 #include "runtime.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "image_start.h"
@@ -17,6 +16,7 @@
 extern u8 guest_image[];
 void gpu_print(void);
 u64 video_flips(void);
+void settings_print(void);
 static u64 begun;
 
 void say(const char *format, ...) {
@@ -40,11 +40,6 @@ void say_once(bool *said, const char *format, ...) {
     vsnprintf(text, sizeof text, format, list);
     va_end(list);
     say("%s", text);
-}
-
-u64 option(const char *name, u64 otherwise) {
-    const char *text = getenv(name);
-    return text && *text ? strtoull(text, NULL, 0) : otherwise;
 }
 
 static void print_frames(u64 pc, u64 link, u64 frame) {
@@ -116,7 +111,7 @@ static void load_image(const char *path) {
 static void on_exit_of_game(void) { say("exit handler called"); }
 
 static void run_game(void *unused) {
-    thread_adopt("main", option("MAIN_STACK_KB", 2048) << 10);
+    thread_adopt("main", option(SET_MAIN_STACK_KB) << 10);
     static struct {
         i32 count, pad;
         const char *arguments[4];
@@ -138,6 +133,7 @@ int main(int count, char **arguments) {
     host_start();
     begun = host_now();
     host_install_crash_report(report);
+    settings_print();
     const char *image = count > 1 ? arguments[1] : IMAGE_FILE;
     clock_start();
     memory_start();
@@ -148,6 +144,6 @@ int main(int count, char **arguments) {
     input_start();
     graphics_start();
     if (!host_thread_start(run_game, NULL, 4 << 20, "main", HOST_PRIORITY_WORKER, 1)) stop("cannot start the main thread");
-    heartbeat(option("HEARTBEAT_SECONDS", 5));
+    heartbeat(option(SET_HEARTBEAT_SECONDS));
     return 0;
 }

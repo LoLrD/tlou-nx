@@ -26,7 +26,7 @@ const u8 *game_image(void) { return game; }
 
 void game_patch(u8 *image) {
     game = image;
-    *(float *)(image + FRAME_LIMIT) = (float)option("FRAME_LIMIT", 60);
+    *(float *)(image + FRAME_LIMIT) = (float)option(SET_FRAME_LIMIT);
 }
 
 void game_report(void) {

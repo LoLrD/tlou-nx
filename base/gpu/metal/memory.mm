@@ -214,7 +214,7 @@ void use_guest_memory(id<MTLCommandEncoder> encoder, bool write) {
 }
 
 void guest_written(u64 at, u64 size) {
-    static u64 low = option("TRACE_WRITE", 0), high = low + option("TRACE_WRITE_SIZE", 16 << 20);
+    static u64 low = option(SET_TRACE_WRITE), high = low + option(SET_TRACE_WRITE_SIZE);
     static u32 told;
     if (low && at < high && at + size > low && told++ < 200) say("frame %llu: GPU writes %#llx+%#llx, shader %llu", frame_number, at, size, shader_running);
     for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) written[page % WRITTEN] = (u32)batch_number;
