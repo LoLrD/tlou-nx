@@ -154,7 +154,7 @@ takes the states of a list, its sources are in `THIRD_PARTY_NOTICES.md`. `games/
 shader from the archives alone:
 
 - `shader_files.py`, the shaders of the levels: the header before the code gives the registers, the vertex streams are those of the
-  shaders most like it, and the words the game changes at loading follow fixed rules;
+  shaders most like it and the usual ones for the numbers it reads, and the words the game changes at loading follow fixed rules;
 - `service_files.py`, the pixel and compute shaders of the engine: each has a file of its own that names every input, its register and
   its stride. The formats of the targets are not there, so the common ones are all made.
 

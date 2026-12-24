@@ -232,13 +232,14 @@ std::vector<State> laid_out(const gcn_shader *shader, const std::vector<Layout> 
     for (const Layout &layout : layouts) {
         std::vector<Stream> streams = streams_of(shader, layout, state);
         if (streams.empty()) continue;
-        bool four = std::any_of(streams.begin(), streams.end(), [](const Stream &stream) { return stream.four; });
         for (const Layout &other : layouts) {
-            if (&other == &layout || (four && !other.four)) continue;
+            if (&other == &layout) continue;
+            std::vector<Stream> bent;
+            std::copy_if(streams.begin(), streams.end(), std::back_inserter(bent), [&](const Stream &stream) { return !stream.four || other.four; });
             State made = state;
-            for (const Stream &stream : streams) {
+            for (const Stream &stream : bent) {
                 made.change(stream.sharp, 1, (stream.word & ~STRIDE) | (stream.four ? other.four : other.three) << 16);
-                if (&stream == &streams.front() || &stream == &streams.back()) states.push_back(made);
+                if (&stream == &bent.front() || &stream == &bent.back()) states.push_back(made);
             }
         }
     }

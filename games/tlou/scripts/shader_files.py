@@ -23,7 +23,7 @@ RSRC1, RSRC2, DEPTH_OUT, COLOR_OUT, INPUT_ENABLE, INPUT_ADDRESS, INPUTS, BARYCEN
 DISCARD, FRONT_FACE, FIRST_LABEL = 1 << 6, 1 << 24, 0x10
 RGBA8, RG16F, RGBA16F = (10, 0, (4, 5, 6, 7)), (5, 7, (4, 5, 0, 0)), (12, 7, (4, 5, 6, 7))
 TWO_TARGETS, SHADOW_BYTES = 0x44, 400
-THREE_FLOATS, FOUR_FLOATS, LAID_OUT = 0x2006F3AC, 0x20077FAC, {12, 16, 24, 36, 40, 52}
+TWO_FLOATS, THREE_FLOATS, FOUR_FLOATS, LAID_OUT = 0x2005F22C, 0x2006F3AC, 0x20077FAC, {12, 16, 24, 36, 40, 52}
 NEIGHBOURS, MOST_INPUTS = 8, 32
 
 
@@ -175,8 +175,8 @@ def table_words(code: bytes) -> list[int]:
     return sorted(used)
 
 
-def fetched(code: bytes) -> tuple[int, ...]:
-    words, tables, slots = words_of(code), {}, set()
+def loads_of(code: bytes) -> list[tuple[int, int]]:
+    words, tables, loads = words_of(code), {}, {}
     for at, _ in instructions(words):
         word = words[at]
         if word >> 27 == 0x18 and word >> 22 & 31 < 5:
@@ -184,8 +184,21 @@ def fetched(code: bytes) -> tuple[int, ...]:
             for k in range(0, count, 4):
                 tables[first + k] = (word & 0xFF) + k if own else None
         elif word >> 26 == 0x38 and tables.get(words[at + 1] >> 14 & 0x7C) is not None:
-            slots.add(tables[words[at + 1] >> 14 & 0x7C])
-    return tuple(sorted(slots))
+            loads[tables[words[at + 1] >> 14 & 0x7C]] = (word >> 18 & 3) + 1
+    return sorted(loads.items())
+
+
+def fetched(code: bytes) -> tuple[int, ...]:
+    return tuple(slot for slot, _ in loads_of(code))
+
+
+def usual(code: bytes) -> tuple[Stream, ...]:
+    streams, coordinates = [], True
+    for slot, count in loads_of(code):
+        coordinates &= count != 4
+        stride, form = (16, FOUR_FLOATS) if count == 4 else (8, TWO_FLOATS) if count == 2 and coordinates else (12, THREE_FLOATS)
+        streams.append(Stream(slot, stride << 16, form))
+    return tuple(streams)
 
 
 def streams_of(code: bytes, state: State) -> tuple[Stream, ...]:
@@ -224,7 +237,7 @@ class Vertices:
             return common / (size + one[1] - common)
 
         nearest = sorted(self.groups[fetched(code)], key=likeness, reverse=True)[:NEIGHBOURS]
-        return list({tuple(map(kind_of, streams)): streams for _, _, several in reversed(nearest) for streams in several}.values())
+        return list({tuple(map(kind_of, streams)): streams for several in ([usual(code)], *(several for _, _, several in reversed(nearest))) for streams in several}.values())
 
 
 def states_of(shader: Found, vertices: Vertices) -> list[State]:
