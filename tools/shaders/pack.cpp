@@ -33,7 +33,8 @@ struct Made {
     std::string glsl;
     std::vector<Combined> textures;
     std::vector<uint16_t> storage, buffers;
-    uint32_t push, flat;
+    std::vector<std::pair<uint16_t, uint16_t>> constants;
+    uint32_t push, flat, words;
 };
 
 Bytes read(const std::filesystem::path &path) {
@@ -124,20 +125,104 @@ std::string adapt(const std::string &source) {
     return out;
 }
 
-void flat_to_constants(std::string &text) {
-    std::regex read("\\bsrt_flatbuf_1\\.data\\[(\\d+)u\\]"), block("layout\\(binding = \\d+, std430\\) readonly buffer srt_flatbuf\\s*\\{\\s*uint data\\[\\];\\s*\\}");
-    std::string out;
-    uint32_t most = 0;
-    size_t from = 0;
-    for (std::sregex_iterator at(text.begin(), text.end(), read), end; at != end; ++at) {
-        uint32_t word = (uint32_t)std::stoul((*at)[1]);
-        most = std::max(most, word);
-        out.append(text, from, (size_t)at->position() - from);
-        out += "srt_flatbuf_1.data[" + std::to_string(word / 4) + "u]." + "xyzw"[word % 4];
-        from = (size_t)(at->position() + at->length());
+struct Block {
+    size_t from, size;
+    uint32_t slot;
+    bool readonly;
+    std::string kind, name;
+};
+
+struct Read {
+    size_t from, size;
+    uint32_t word;
+    std::string kind;
+};
+
+std::vector<Block> blocks_of(const std::string &text) {
+    static const std::regex shape("layout\\(binding = (\\d+), std430\\)([a-z ]*) buffer (\\w+)\\s*\\{\\s*(\\w+) data\\[\\];\\s*\\} (\\w+);");
+    std::vector<Block> out;
+    for (std::sregex_iterator at(text.begin(), text.end(), shape), end; at != end; ++at) {
+        bool flat = (*at)[3].str().starts_with("srt_flatbuf");
+        if (!flat && !(*at)[3].str().starts_with("ssbo_")) continue;
+        out.push_back({(size_t)at->position(), (size_t)at->length(), flat ? UINT32_MAX : (uint32_t)std::stoul((*at)[1]), (*at)[2].str().find("readonly") != std::string::npos, (*at)[4], (*at)[5]});
     }
-    out.append(text, from);
-    text = std::regex_replace(out, block, "layout(binding = " + std::to_string(PACK_FLAT) + ", std140) uniform srt_flatbuf\n{\n    uvec4 data[" + std::to_string(most / 4 + 1) + "];\n}");
+    return out;
+}
+
+bool reads_of(const std::string &text, const Block &block, std::vector<Read> &out) {
+    static const std::regex literal("(\\d+)u?\\]");
+    std::string start = block.name + ".data[";
+    if (!block.readonly || (block.kind != "uint" && block.kind != "float" && block.kind != "int")) return false;
+    for (size_t at = block.from + block.size; (at = text.find(block.name, at)) != std::string::npos;) {
+        std::smatch word;
+        bool whole = !isalnum((uint8_t)text[at - 1]) && text[at - 1] != '_';
+        char after = text[at + block.name.size()];
+        if (!whole || isalnum((uint8_t)after) || after == '_') {
+            at += block.name.size();
+            continue;
+        }
+        std::string rest = text.substr(at, start.size() + 16);
+        if (!rest.starts_with(start)) return false;
+        std::string index = rest.substr(start.size());
+        if (!std::regex_search(index, word, literal, std::regex_constants::match_continuous) || word[1].length() > 5) return false;
+        size_t size = start.size() + (size_t)word.length();
+        out.push_back({at, size, (uint32_t)std::stoul(word[1]), block.kind});
+        at += size;
+    }
+    return true;
+}
+
+void constants_place(Made &made) {
+    constexpr uint32_t MOST = 1024, ALL = 16384;
+    std::vector<Block> blocks = blocks_of(made.glsl);
+    std::map<uint32_t, std::vector<Read>> reads;
+    std::map<uint32_t, bool> fits;
+    for (const Block &block : blocks) {
+        bool fine = reads_of(made.glsl, block, reads[block.slot]);
+        fits[block.slot] = fine && (fits.contains(block.slot) ? fits[block.slot] : true);
+    }
+    struct Change {
+        size_t from, size;
+        std::string text;
+    };
+    std::vector<Change> changes;
+    uint32_t words = 0;
+    made.constants.assign(made.buffers.size(), {0, 0});
+    auto place = [&](uint32_t slot) {
+        uint32_t first = UINT32_MAX, last = 0;
+        for (const Read &read : reads[slot]) first = std::min(first, read.word), last = std::max(last, read.word);
+        first = slot == UINT32_MAX ? 0 : first & ~3u;
+        uint32_t count = (last - first + 4) & ~3u;
+        if (slot != UINT32_MAX && (reads[slot].empty() || count > MOST || last > UINT16_MAX || words + count > ALL)) return;
+        for (const Read &read : reads[slot]) {
+            uint32_t word = words + read.word - first;
+            std::string value = "constants_1.data[" + std::to_string(word / 4) + "u]." + "xyzw"[word % 4];
+            changes.push_back({read.from, read.size, read.kind == "uint" ? value : read.kind == "int" ? "int(" + value + ")" : "uintBitsToFloat(" + value + ")"});
+        }
+        for (const Block &block : blocks)
+            if (block.slot == slot) changes.push_back({block.from, block.size, ""});
+        if (slot == UINT32_MAX) made.flat = count;
+        else made.constants[slot] = {(uint16_t)first, (uint16_t)count};
+        words += count;
+    };
+    if (made.flat && !fits[UINT32_MAX]) throw spirv_cross::CompilerError("the flat buffer is read by a variable index");
+    if (made.flat) place(UINT32_MAX);
+    for (const auto &[slot, fine] : fits)
+        if (fine && slot != UINT32_MAX) place(slot);
+    made.words = words;
+    if (!words) return;
+    size_t head = blocks.front().from;
+    changes.push_back({head, 0, "layout(binding = " + std::to_string(PACK_FLAT) + ", std140) uniform constants\n{\n    uvec4 data[" + std::to_string(words / 4) + "];\n} constants_1;\n\n"});
+    std::stable_sort(changes.begin(), changes.end(), [](const Change &a, const Change &b) { return std::tie(a.from, a.size) < std::tie(b.from, b.size); });
+    std::string out;
+    size_t from = 0;
+    for (const Change &change : changes) {
+        out.append(made.glsl, from, change.from - from);
+        out += change.text;
+        from = change.from + change.size;
+    }
+    out.append(made.glsl, from);
+    made.glsl = out;
 }
 
 Made translate(const gcn_shader *shader, const gcn_shader_info &info) {
@@ -191,7 +276,7 @@ Made translate(const gcn_shader *shader, const gcn_shader_info &info) {
     }
     for (const auto &block : resources.push_constant_buffers) compiler.set_decoration(block.id, spv::DecorationBinding, 0), made.push = 1;
     made.glsl = adapt(compiler.compile());
-    if (made.flat) flat_to_constants(made.glsl);
+    constants_place(made);
     return made;
 }
 
@@ -275,6 +360,8 @@ void add(Output &out, const Input &input, uint32_t variant, const gcn_shader *sh
     entry.variant = variant;
     entry.push = made.push;
     entry.flat = made.flat;
+    entry.words = made.words;
+    for (size_t k = 0; k < made.constants.size(); ++k) entry.constants[k][0] = made.constants[k].first, entry.constants[k][1] = made.constants[k].second;
     entry.texture_count = (uint32_t)made.textures.size();
     entry.storage_count = (uint32_t)made.storage.size();
     entry.buffer_count = (uint32_t)made.buffers.size();

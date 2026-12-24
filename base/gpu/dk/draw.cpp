@@ -154,6 +154,24 @@ struct PushData {
     u32 object_id, pad[2];
 };
 
+u64 constants_copied;
+
+void constants_fill(Span block, u32 at, u64 from, u64 room, u32 bytes) {
+    u32 inside = (u32)std::min<u64>(room, bytes);
+    if (inside < bytes) memset(block.cpu + at + inside, 0, bytes - inside);
+    if (!inside) return;
+    if (!guest_pending(from, inside)) {
+        memcpy(block.cpu + at, (const void *)from, inside);
+        return;
+    }
+    DkGpuAddr source = guest_gpu(from, inside, false);
+    barrier_wanted();
+    barrier_place();
+    put([=](DkCmdBuf to) { dkCmdBufCopyBuffer(to, source, block.gpu + at, inside); });
+    barrier_wanted();
+    ++constants_copied;
+}
+
 void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where) {
     Built *shader = stage.shader;
     const PackEntry *pack = shader->pack;
@@ -166,18 +184,34 @@ void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
     push.yscale = registers.viewport_control.yscale_enable ? port.yscale : 1;
     push.point_size = 1;
     DkBufExtents extents[PACK_BUFFERS] = {};
+    Span constants = {};
+    u32 filled = pack->flat * 4;
+    if (pack->words) {
+        u8 *data;
+        constants = upload_room(pack->words * 4, &data);
+        u32 size = std::min<u32>((u32)stage.flat.size() * 4, filled);
+        memcpy(data, stage.flat.data(), size);
+        memset(data + size, 0, filled - size);
+    }
     for (u32 slot = 0; slot < pack->buffer_count; ++slot) {
         const gcn_buffer_binding &binding = shader->buffers[pack->buffers[slot]];
         extents[slot] = {global_store.gpu, 256};
+        u32 first = pack->constants[slot][0] * 4u, bytes = pack->constants[slot][1] * 4u, at = filled;
+        filled += bytes;
         switch (binding.type) {
         case GCN_BUFFER_GUEST: {
             u32 words[4];
             gcn_buffer_desc about;
-            if (!gcn_shader_fetch_buffer_sharp(shader->shader, pack->buffers[slot], stage.flat.data(), stage.code, words)) break;
-            gcn_decode_buffer(words, &about);
             u64 start, end;
-            if (!about.size_bytes || !guest_mapping(about.base_address, &start, &end)) break;
-            u32 size = (u32)std::min<u64>(about.size_bytes, end - about.base_address);
+            bool found = gcn_shader_fetch_buffer_sharp(shader->shader, pack->buffers[slot], stage.flat.data(), stage.code, words);
+            if (found) gcn_decode_buffer(words, &about);
+            found = found && about.size_bytes && guest_mapping(about.base_address, &start, &end);
+            u32 size = found ? (u32)std::min<u64>(about.size_bytes, end - about.base_address) : 0;
+            if (bytes) {
+                constants_fill(constants, at, found ? (about.base_address & ~3ull) + first : 0, size > first ? size - first : 0, bytes);
+                break;
+            }
+            if (!found) break;
             DkGpuAddr gpu = guest_gpu(about.base_address, size, binding.is_written);
             if (gpu == DK_GPU_ADDR_INVALID) break;
             extents[slot] = {gpu & ~3ull, (u32)(size + (gpu & 3))};
@@ -201,10 +235,10 @@ void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
         put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, PACK_REST, gpu, sizeof(u64[PACK_BUFFERS - PACK_BOUND][2])); });
     }
     if (bound_count) put_list(extents, bound_count, [=](DkCmdBuf to, const DkBufExtents *list, u32 count) { dkCmdBufBindStorageBuffers(to, where, 0, list, count); });
-    if (pack->flat) {
-        u32 size = (u32)stage.flat.size() * 4;
-        DkGpuAddr gpu = upload(stage.flat.data(), size).gpu;
-        put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, PACK_FLAT, gpu, (size + 255) & ~255u); });
+    if (pack->words) {
+        DkGpuAddr gpu = constants.gpu;
+        u32 size = (pack->words * 4 + 255) & ~255u;
+        put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, PACK_FLAT, gpu, size); });
     }
     if (pack->push) {
         DkGpuAddr gpu = upload(&push, sizeof push).gpu;
@@ -698,6 +732,6 @@ void render_present(const Screen *screen) {
     if (frame_number % every) return;
     say("frame %llu: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[SKIP_SHADER], skipped[SKIP_TARGET], skipped[SKIP_STAGES],
         skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE]);
-    say("waits: %llu of %llu calls had to wait; %llu states kept, %llu waits for the recorder", hazards.placed, hazards.asked, states_kept, stream_waits());
+    say("waits: %llu of %llu calls had to wait; %llu states kept, %llu waits for the recorder, %llu constants copied by the GPU", hazards.placed, hazards.asked, states_kept, stream_waits(), constants_copied);
     render_print();
 }

@@ -30,6 +30,10 @@ struct Range {
     u64 at, size;
 };
 
+struct Write {
+    u64 at, size, batch;
+};
+
 struct Block {
     DkMemBlock memory;
     DkGpuAddr gpu;
@@ -64,6 +68,7 @@ Batch *current;
 std::vector<Batch *> idle;
 std::vector<Block> spare;
 std::deque<Batch *> sent;
+std::deque<Write> writes;
 u32 guard, sent_count, wants_barrier = 1;
 u64 gpu_busy, gpu_last;
 u64 completed, arena_used = ARENA, space_base, space_gpu, space_seen;
@@ -124,6 +129,7 @@ void batch_begin(void) {
     give(&guard);
     if (!current) current = batch_make();
     current->number = batch_number;
+    while (!writes.empty() && writes.front().batch <= batch_done()) writes.pop_front();
     batch_began = host_now();
     ++flush_round;
     put([batch = current](DkCmdBuf) {
@@ -210,6 +216,12 @@ void chunk_ready(u64 at, bool write) {
     if (problem) stop("the GPU refused game memory at %#llx: %#x", space_base + offset, problem);
     mapped[slot] = 1;
     ++mapped_chunks;
+}
+
+u64 written_last(u64 at, u64 size) {
+    u32 last = 0;
+    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) last = std::max(last, written[page % TRACK]);
+    return last;
 }
 
 void cache_ready(u64 at, u64 size) {
@@ -374,12 +386,18 @@ void guest_written(u64 at, u64 size) {
     batch_open();
     for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) written[page % TRACK] = (u32)batch_number;
     current->written.push_back({at, size});
+    writes.push_back({at, size, batch_number});
     images_written(at, size);
 }
 
+bool guest_pending(u64 at, u64 size) {
+    u64 done = batch_done();
+    if (written_last(at, size) <= done) return false;
+    return std::any_of(writes.rbegin(), writes.rend(), [=](const Write &write) { return write.batch > done && at < write.at + write.size && at + size > write.at; });
+}
+
 void guest_wait(u64 at, u64 size) {
-    u32 last = 0;
-    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) last = std::max(last, written[page % TRACK]);
+    u64 last = written_last(at, size);
     if (last <= batch_done()) return;
     if (last == batch_number) render_submit();
     wait_batch(last);

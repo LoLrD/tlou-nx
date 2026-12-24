@@ -98,6 +98,7 @@ DkGpuAddr guest_window(u32 index);
 void guest_window_ready(void);
 void guest_written(u64 at, u64 size);
 void guest_wait(u64 at, u64 size);
+bool guest_pending(u64 at, u64 size);
 bool guest_present(u64 at, u64 size);
 bool guest_read(void *context, u64 at, void *out, u64 size);
 u64 batch_done(void);
