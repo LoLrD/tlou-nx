@@ -19,6 +19,7 @@ const void *guest_latest(u64 at, u64 size);
 template <typename Stage>
 class Late {
     static constexpr u32 ALONE = 8, MOST_BUFFERS = 10, MOST_BONES = 32, BONE_SIZE = 48, BONE_SHIFT = 22, MANY = 65536, SHELVES = 40;
+    static constexpr u32 PAGE = 12, PAGES = 1 << 14, HITS = 256, FEW_PAGES = 16;
     static constexpr u64 KEEP = 60, LIFE = 1;
 
     struct Piece {
@@ -26,18 +27,28 @@ class Late {
         u32 groups[4];
         LateRange counts, positions, weights, out;
         std::vector<u8> moving[SKIN_MOVES];
-        u64 key, frame, print, moving_at[SKIN_MOVES];
+        u64 key, frame, print, moving_at[SKIN_MOVES], *drawn;
         u32 tables, moves, shelf;
-        bool waits, called, dropped;
+        bool waits, called, dropped, placed;
 
         u64 end(void) const { return out.at + out.size; }
     };
 
-    std::map<u64, Piece *> pieces;
+    struct Copies {
+        u64 frame;
+        u32 count;
+    };
+
+    using Pieces = std::map<u64, Piece *>;
+    Pieces pieces;
+    std::vector<typename Pieces::node_type> nodes;
     std::vector<Piece *> spare[SHELVES], called;
+    std::vector<LateRange> writing;
     std::unordered_map<u64, u64> drawn;
-    std::unordered_map<u64, u32> copies;
+    std::unordered_map<u64, Copies> copies;
+    std::vector<u16> pages = std::vector<u16>(PAGES);
     std::vector<u8> numbers, loads;
+    Piece *hits[HITS] = {};
     u64 now = 1, low = ~0ull, high = 0;
     u32 alone = 0, made = 0;
 
@@ -52,7 +63,7 @@ class Late {
 
     static void copy(const LateRange &range, std::vector<u8> *out) { out->assign((const u8 *)range.at, (const u8 *)range.at + range.size); }
 
-    void put(Piece *piece) { spare[piece->shelf].push_back(piece); }
+    void shelve(Piece *piece) { spare[piece->shelf].push_back(piece); }
 
     Piece *take(u64 size) {
         u32 shelf = size ? 64 - (u32)__builtin_clzll(size) : 0;
@@ -95,16 +106,54 @@ class Late {
         return true;
     }
 
-    typename std::map<u64, Piece *>::iterator first(u64 at) {
+    void place(const Piece &piece, u16 more) {
+        for (u64 page = piece.out.at >> PAGE; page <= (piece.end() - 1) >> PAGE; ++page) pages[page % PAGES] += more;
+    }
+
+    bool is_near(u64 at, u64 size) const {
+        if (at >= high || at + size <= low) return false;
+        u64 from = at >> PAGE, to = (at + size - 1) >> PAGE;
+        bool near = to - from >= FEW_PAGES;
+        for (u64 page = from; page <= to && !near; ++page) near = pages[page % PAGES];
+        return near;
+    }
+
+    typename Pieces::iterator first(u64 at) {
         auto k = pieces.upper_bound(at);
         if (k != pieces.begin() && std::prev(k)->second->end() > at) --k;
         return k;
     }
 
-    typename std::map<u64, Piece *>::iterator drop(typename std::map<u64, Piece *>::iterator k) {
-        if (k->second->called) k->second->dropped = true;
-        else put(k->second);
-        return pieces.erase(k);
+    typename Pieces::iterator drop(typename Pieces::iterator k) {
+        Piece *piece = k->second;
+        place(*piece, (u16)-1);
+        piece->placed = false;
+        if (piece->called) piece->dropped = true;
+        else shelve(piece);
+        auto next = std::next(k);
+        nodes.push_back(pieces.extract(k));
+        return next;
+    }
+
+    void put(Piece *piece) {
+        if (auto old = pieces.find(piece->out.at); old != pieces.end()) drop(old);
+        if (nodes.empty()) {
+            pieces.emplace(piece->out.at, piece);
+        } else {
+            nodes.back().key() = piece->out.at;
+            nodes.back().mapped() = piece;
+            pieces.insert(std::move(nodes.back()));
+            nodes.pop_back();
+        }
+        place(*piece, 1);
+        piece->placed = true;
+    }
+
+    void seen_drawn(Piece *piece) {
+        *piece->drawn = now;
+        if (!piece->waits) return;
+        if (alone == ALONE) call_all(piece->frame);
+        else ++alone, ++made_alone, call(piece);
     }
 
     void call(Piece *piece) {
@@ -131,15 +180,17 @@ class Late {
             moving += range.size;
         }
         ++seen;
-        u64 key = positions.at * 0x9E3779B97F4A7C15ull ^ copies[positions.at]++;
-        auto last = drawn.try_emplace(key, now).first;
-        bool waits = last->second + KEEP < now && readable && is_calm(counts) && is_calm(positions) && is_calm(weights);
+        Copies &copy = copies[positions.at];
+        if (copy.frame != now) copy = {now, 0};
+        u64 key = positions.at * 0x9E3779B97F4A7C15ull ^ copy.count++, *last = &drawn.try_emplace(key, now).first->second;
+        bool waits = *last + KEEP < now && readable && is_calm(counts) && is_calm(positions) && is_calm(weights);
         Piece *piece = take(waits ? moving : 0);
         piece->out = out;
         piece->key = key;
         piece->frame = now;
+        piece->drawn = last;
         piece->waits = waits;
-        pieces[out.at] = piece;
+        put(piece);
         low = low < out.at ? low : out.at;
         high = high > piece->end() ? high : piece->end();
         if (!piece->waits) return false;
@@ -182,17 +233,14 @@ public:
 
     void read(u64 at, u64 size) {
         if (!size || at >= high || at + size <= low) return;
-        for (auto k = first(at); k != pieces.end() && k->first < at + size; ++k) {
-            Piece *piece = k->second;
-            drawn[piece->key] = now;
-            if (!piece->waits) continue;
-            if (alone == ALONE) call_all(piece->frame);
-            else ++alone, ++made_alone, call(piece);
-        }
+        Piece *&hit = hits[(at >> PAGE) % HITS];
+        if (hit && hit->placed && at >= hit->out.at && at + size <= hit->end()) return seen_drawn(hit);
+        if (!is_near(at, size)) return;
+        for (auto k = first(at); k != pieces.end() && k->first < at + size; ++k) seen_drawn(hit = k->second);
     }
 
     void wrote(u64 at, u64 size, bool whole) {
-        if (!size || at >= high || at + size <= low) return;
+        if (!size || !is_near(at, size)) return;
         for (auto k = first(at); k != pieces.end() && k->first < at + size;) {
             Piece *piece = k->second;
             bool covered = whole && at <= piece->out.at && at + size >= piece->end();
@@ -203,17 +251,17 @@ public:
 
     void uses(const Stage &stage, bool whole) {
         if (!stage.shader || !high) return;
-        for (bool writes : {false, true})
-            for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
-                const gcn_buffer_binding &binding = stage.shader->buffers[k];
-                u32 words[4];
-                gcn_buffer_desc about;
-                if (binding.type != GCN_BUFFER_GUEST || !(writes ? binding.is_written : binding.is_read || !binding.is_written)) continue;
-                if (!gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
-                gcn_decode_buffer(words, &about);
-                if (writes) wrote(about.base_address, about.size_bytes, whole);
-                else read(about.base_address, about.size_bytes);
-            }
+        writing.clear();
+        for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
+            const gcn_buffer_binding &binding = stage.shader->buffers[k];
+            u32 words[4];
+            gcn_buffer_desc about;
+            if (binding.type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
+            gcn_decode_buffer(words, &about);
+            if (binding.is_written) writing.push_back({about.base_address, about.size_bytes});
+            if (binding.is_read || !binding.is_written) read(about.base_address, about.size_bytes);
+        }
+        for (const LateRange &range : writing) wrote(range.at, range.size, whole);
     }
 
     bool wanted(void) const { return !called.empty(); }
@@ -226,7 +274,7 @@ public:
             if (hold(*piece)) send(piece->stage, piece->groups);
             else ++thrown;
             piece->called = false;
-            if (piece->dropped) put(piece);
+            if (piece->dropped) shelve(piece);
             piece->dropped = false;
         }
     }
@@ -249,8 +297,9 @@ public:
     void frame(u64 number) {
         now = number;
         alone = 0;
-        copies.clear();
-        if (drawn.size() > MANY) drawn.clear();
+        if (copies.size() > MANY) copies.clear();
+        bool forgets = drawn.size() > MANY;
+        if (forgets) drawn.clear();
         low = ~0ull, high = 0;
         for (auto k = pieces.begin(); k != pieces.end();) {
             Piece *piece = k->second;
@@ -260,6 +309,7 @@ public:
             }
             low = low < piece->out.at ? low : piece->out.at;
             high = high > piece->end() ? high : piece->end();
+            if (forgets) piece->drawn = &drawn.try_emplace(piece->key, now).first->second;
             ++k;
         }
     }
