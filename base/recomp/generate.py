@@ -1,0 +1,126 @@
+import argparse
+import json
+import re
+import sys
+import time
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import flow
+import image as images
+from emit import Emitter
+from world import REGION, World
+
+BUCKET = 15
+WORLD: World | None = None
+REFERENCE = re.compile(r"\b(f_[0-9a-f]{7}|imp_\w+|f_missing_\w+)\b")
+HEAD = '#include "guest.h"\n#include "regions.h"\n\n'
+
+
+def write(path: Path, text: str) -> bool:
+    if path.exists() and path.read_text() == text:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return True
+
+
+def prepare(executable: Path, names: Path) -> None:
+    global WORLD
+    WORLD = World(images.load(executable), names)
+
+
+def translate(start: int) -> str:
+    world = WORLD
+    world.setters = {}
+    function = flow.discover(world.memory, start, start + world.functions[start], world.endless)
+    return Emitter(function, world).run()
+
+
+def bucket(job: tuple[int, list[int], Path]) -> dict:
+    number, starts, folder = job
+    WORLD.unsupported = defaultdict(list)
+    WORLD.missing = set()
+    texts = [translate(start) for start in starts]
+    body = "\n".join(texts)
+    own = {WORLD.name(start) for start in starts}
+    needed = sorted(set(REFERENCE.findall(body)) - own)
+    declared = "".join(f"GuestFn {name};\n" for name in (*sorted(own), *needed))
+    changed = write(folder / f"code_{number:03x}.c", HEAD + declared + "\n" + body)
+    return {"changed": changed, "unsupported": {k: v for k, v in WORLD.unsupported.items()}, "missing": sorted(WORLD.missing)}
+
+
+def regions(world: World, folder: Path) -> None:
+    count = (len(world.memory) >> REGION) + 1
+    lines = ["#pragma once\n", '#include "guest.h"\n']
+    lines += [f'extern u8 G_{k:02x}[] __attribute__((visibility("hidden")));' for k in range(count)]
+    lines.append(f"\n#define GUEST_IMAGE_SIZE {len(world.memory):#x}\n")
+    write(folder / "regions.h", "\n".join(lines))
+    apple = [f".globl _G_{k:02x}\n.private_extern _G_{k:02x}\n.set _G_{k:02x}, _guest_image + {k << REGION:#x}" for k in range(count)]
+    other = [f".globl G_{k:02x}\n.hidden G_{k:02x}\n.set G_{k:02x}, guest_image + {k << REGION:#x}" for k in range(count)]
+    size = (len(world.memory) + 0x3FFF) & ~0x3FFF
+    text = "#ifdef __APPLE__\n.zerofill __DATA,__guest,_guest_image,%#x,14\n.globl _guest_image\n%s\n#else\n" % (size, "\n".join(apple))
+    text += ".bss\n.balign 0x4000\n.globl guest_image\nguest_image:\n.space %#x\n%s\n#endif\n" % (size, "\n".join(other))
+    write(folder / "image.S", text)
+
+
+def tables(world: World, folder: Path) -> None:
+    image = world.image
+    pointers = sorted((at, value) for at, value in image.relative if value in world.functions)
+    plain = sorted((at, value) for at, value in image.relative if value not in world.functions)
+    imports = sorted((at, world.imports[index], addend) for at, index, addend in image.imported)
+    lines = ['#include "guest.h"', '#include "tables.h"', ""]
+    lines += [f"GuestFn {name};" for name in sorted({world.name(value) for _, value in pointers} | {world.name(image.entry), world.name(image.tags[images.DT_INIT])})]
+    lines += [f"extern char imp_{name}[];" for name in sorted({name for _, name, _ in imports})]
+    lines.append(f"\nconst GuestCode guest_code[{len(pointers)}] = {{")
+    lines += [f"{{{at:#x}, {world.name(value)}}}," for at, value in pointers]
+    lines.append(f"}};\nconst GuestData guest_data[{len(plain)}] = {{")
+    lines += [f"{{{at:#x}, {value:#x}}}," for at, value in plain]
+    lines.append(f"}};\nconst GuestImport guest_imports[{len(imports)}] = {{")
+    lines += [f"{{{at:#x}, imp_{name} + {addend}, \"{name}\"}}," for at, name, addend in imports]
+    lines.append("};")
+    lines.append(f"const u32 guest_code_count = {len(pointers)}, guest_data_count = {len(plain)}, guest_import_count = {len(imports)};")
+    lines.append(f"GuestFn *const guest_entry = {world.name(image.entry)};")
+    lines.append(f"GuestFn *const guest_init = {world.name(image.tags[images.DT_INIT])};")
+    write(folder / "tables.c", "\n".join(lines) + "\n")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--names", type=Path, default=Path(__file__).resolve().parent.parent / "runtime" / "names.txt")
+    parser.add_argument("--replaced", type=Path)
+    parser.add_argument("--jobs", type=int, default=6)
+    args = parser.parse_args()
+    begin = time.time()
+    prepare(args.executable, args.names)
+    replaced = {int(line.split()[0], 16) for line in args.replaced.read_text().splitlines() if line.strip()} if args.replaced else set()
+    buckets = defaultdict(list)
+    for start in sorted(WORLD.functions):
+        if start not in replaced:
+            buckets[start >> BUCKET].append(start)
+    folder = args.output
+    folder.mkdir(parents=True, exist_ok=True)
+    regions(WORLD, folder)
+    tables(WORLD, folder)
+    jobs = [(number, starts, folder) for number, starts in sorted(buckets.items(), key=lambda item: -len(item[1]))]
+    unsupported, missing, changed = defaultdict(list), set(), 0
+    with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(args.executable, args.names)) as pool:
+        for result in pool.map(bucket, jobs, chunksize=2):
+            changed += result["changed"]
+            missing.update(result["missing"])
+            for kind, places in result["unsupported"].items():
+                unsupported[kind] += places
+    report = {"functions": len(WORLD.functions), "loose": [hex(a) for a in WORLD.loose], "missing": [hex(a) for a in sorted(missing)],
+              "imports": sorted(WORLD.imports.values()),
+              "unsupported": {k: [hex(a) for a in v] for k, v in sorted(unsupported.items(), key=lambda item: -len(item[1]))}}
+    (folder / "report.json").write_text(json.dumps(report, indent=1) + "\n")
+    print(f"{len(WORLD.functions)} functions in {len(buckets)} files, {changed} changed, {time.time() - begin:.0f} s")
+    print(f"unsupported: { {k: len(v) for k, v in report['unsupported'].items()} }; missing targets: {len(missing)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
