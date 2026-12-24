@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FROM="$ROOT/../data/CUSA00557/build/ps4/main/movie1"
 TO="$ROOT/../data/packed/build/ps4/main/movie1"
-SHARE=37
+SHARE="${SHARE:-37}"
 LEAST="0.96"
 LOOK_AT=2400
 export HEAVY_LOCK_DIR="$HOME/work/gtav/build.lock" HEAVY_QUEUE_DIR="$HOME/work/gtav/build.queue"
