@@ -855,8 +855,10 @@ static u32 ConvertF32BitsToU32(u32 bits) {
     return static_cast<u32>(std::bit_cast<float>(bits));
 }
 
-bool RunSrtProgram(std::span<const u32> program, const u32* user_data, u32* flat_dst,
-                   SrtReadFn read, void* read_ctx, SrtObserveReadFn observe, void* observe_ctx) {
+template <bool Joins>
+static bool WalkSrt(std::span<const u32> program, const u32* user_data, u32* flat_dst,
+                    SrtReadFn read, void* read_ctx, SrtObserveReadFn observe, void* observe_ctx,
+                    std::vector<u32>* joined) {
     constexpr u64 AddrMask = 0xFFFFFFFFFFFFULL;
     u32 stack[64];
     u32 sp = 0;
@@ -895,10 +897,16 @@ bool RunSrtProgram(std::span<const u32> program, const u32* user_data, u32* flat
         }
     };
     size_t pc = 0;
+    size_t begin = 0;
     while (pc < program.size()) {
+        if constexpr (Joins) {
+            joined->insert(joined->end(), program.begin() + begin, program.begin() + pc);
+            begin = pc;
+        }
         const auto op = static_cast<SrtOp>(program[pc++]);
         switch (op) {
         case SrtOp::End:
+            if constexpr (Joins) joined->push_back(static_cast<u32>(op));
             return ok;
         case SrtOp::PushPtrUd: {
             const u32 sgpr = program[pc++];
@@ -935,8 +943,18 @@ bool RunSrtProgram(std::span<const u32> program, const u32* user_data, u32* flat
                 ++count;
             }
             read_words(cur + u64(src) * 4, &flat_dst[dst], count);
+            if constexpr (Joins) {
+                if (count > 1) {
+                    joined->insert(joined->end(), {static_cast<u32>(SrtOp::CopyRun), src, dst, count});
+                    begin = pc;
+                }
+            }
             break;
         }
+        case SrtOp::CopyRun:
+            read_words(cur + u64(program[pc]) * 4, &flat_dst[program[pc + 1]], program[pc + 2]);
+            pc += 3;
+            break;
         case SrtOp::CopyDyn: {
             const u32 dst = program[pc++];
             const u32 src = pop();
@@ -1345,7 +1363,24 @@ bool RunSrtProgram(std::span<const u32> program, const u32* user_data, u32* flat
         }
         }
     }
+    if constexpr (Joins) joined->insert(joined->end(), program.begin() + begin, program.end());
     return ok;
+}
+
+bool RunSrtProgram(std::span<const u32> program, const u32* user_data, u32* flat_dst,
+                   SrtReadFn read, void* read_ctx, SrtObserveReadFn observe, void* observe_ctx) {
+    return WalkSrt<false>(program, user_data, flat_dst, read, read_ctx, observe, observe_ctx, nullptr);
+}
+
+std::vector<u32> JoinSrtCopies(std::span<const u32> program, u32 flat_size) {
+    const u32 user_data[NUM_USER_DATA_REGS] = {};
+    std::vector<u32> flat(flat_size), joined;
+    const auto nothing = [](void*, u64, void* out, u64 size) {
+        std::memset(out, 0, size);
+        return true;
+    };
+    WalkSrt<true>(program, user_data, flat.data(), nothing, nullptr, nullptr, nullptr, &joined);
+    return joined;
 }
 
 } // namespace Shader

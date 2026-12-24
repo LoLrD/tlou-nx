@@ -997,6 +997,7 @@ GCN_API gcn_status gcn_compile(const gcn_compile_desc* desc, gcn_shader** out, c
             status = GCN_ERR_MSL;
         }
     }
+    sh->srt_joined = Shader::JoinSrtCopies(sh->info.srt_info.program, sh->info.srt_info.flattened_bufsize_dw);
     *out = sh.release();
     return status;
 }
@@ -1354,7 +1355,7 @@ GCN_API bool gcn_shader_build_flatbuf_tracked(const gcn_shader* s, const uint32_
     if (s->info.srt_info.program.empty()) {
         return true;
     }
-    return RunSrtProgram(s->info.srt_info.program, user_data, out, read, ctx, observe, observe_ctx);
+    return RunSrtProgram(observe ? s->info.srt_info.program : s->srt_joined, user_data, out, read, ctx, observe, observe_ctx);
 }
 
 GCN_API bool gcn_shader_fetch_buffer_sharp(const gcn_shader* s, uint32_t index,

@@ -111,6 +111,8 @@ enum class SrtOp : u32 {
     // than entry 0 is a placeholder (or not an entry any more). It gets entry 0's T#, so that the
     // specialization stays the same, and flat[cmp + k] = ~0u, an offset no read of the table has.
     CopyOpenTable,
+    // src_off_dw, dst, count: CopyImm for count dwords in a row. Only in programs JoinSrtCopies made.
+    CopyRun,
 };
 
 // SelectImageVariant flags: how the image instructions read the T#.
@@ -206,6 +208,9 @@ using SrtObserveReadFn = void (*)(void* ctx, u64 addr, u64 size);
 bool RunSrtProgram(std::span<const u32> program, const u32* user_data, u32* flat_dst,
                    SrtReadFn read, void* read_ctx, SrtObserveReadFn observe = nullptr,
                    void* observe_ctx = nullptr);
+
+// The same program with every row of CopyImm as one CopyRun, for RunSrtProgram alone.
+std::vector<u32> JoinSrtCopies(std::span<const u32> program, u32 flat_size);
 
 struct PersistentSrtInfo {
     // Special case when fetch shader uses step rates.

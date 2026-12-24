@@ -23,7 +23,7 @@ struct Program {
 };
 
 struct Kept {
-    u64 code, frame;
+    u64 code, frame, look, footer;
     u32 stage;
     Program *program;
 };
@@ -124,6 +124,10 @@ Program *program_of(u64 code, u32 stage) {
     Kept &last = kept[(code >> 8 ^ stage) % KEPT];
     if (last.code == code && last.stage == stage && last.frame == frame_number) return last.program;
     if (!guest_present(code, 256)) return nullptr;
+    if (last.code == code && last.stage == stage && last.look == CatalogPlaces::signed_look(CatalogPlaces::start(code, stage), last.footer, guest_read)) {
+        last.frame = frame_number;
+        return last.program;
+    }
     auto found = programs.find(looks.look(code, stage, guest_read));
     if (found == programs.end()) {
         CatalogName name = looks.learn(code, stage, guest_read);
@@ -134,7 +138,7 @@ Program *program_of(u64 code, u32 stage) {
         if (fresh && known) fill(place->second, known, code);
         found = place;
     }
-    last = {code, frame_number, stage, &found->second};
+    last = {code, frame_number, found->first, looks.footer_of(code, stage), stage, &found->second};
     return &found->second;
 }
 
@@ -161,7 +165,7 @@ void shaders_start(void) {
     library_start();
 }
 
-static bool choose(Program &program, gcn_runtime_info runtime, Stage *out) {
+static bool choose(Program &program, gcn_runtime_info &runtime, Stage *out) {
     if (program.variants.empty()) return false;
     if (!program.rated) runtime.vs_sw.step_rate_0 = runtime.vs_sw.step_rate_1 = 1;
     const std::vector<const gcn_shader *> &list = program.list;
@@ -182,7 +186,7 @@ static bool choose(Program &program, gcn_runtime_info runtime, Stage *out) {
     return true;
 }
 
-static bool choose_similar(Program &program, const gcn_runtime_info &runtime, u32 stage, Stage *out) {
+static bool choose_similar(Program &program, gcn_runtime_info &runtime, u32 stage, Stage *out) {
     if (stage != GCN_HW_PS || !choose(similar_of(program, out->code, stage), runtime, out) || !out->shader->code) return false;
     if (!program.drawn_similar++ && similar_programs++ < 200) say("shader %016llx (%016llx) is not known, drawn with the similar %016llx variant %u", program.name.name, program.name.whole, out->shader->pack->whole, out->shader->pack->variant);
     ++similar_draws;
@@ -196,7 +200,9 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     if (!program) return false;
     gcn_runtime_info runtime;
     gcn_runtime_info_from_regs(state->registers, REGISTERS, stage, catalog_stage(stage), &profile, &runtime);
+    const auto rates = runtime.vs_sw;
     if (choose(*program, runtime, out)) return out->shader->code;
+    runtime.vs_sw = rates;
     if (program->missed++ < EXPORTS) shader_export(state, stage, program->name, out->code, out->user);
     if (choose_similar(*program, runtime, stage, out)) return true;
     out->shader = nullptr;

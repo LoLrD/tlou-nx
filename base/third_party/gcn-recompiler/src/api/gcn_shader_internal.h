@@ -21,6 +21,7 @@
 struct gcn_shader {
     std::array<u32, 16> user_data{};
     Shader::Info info;
+    std::vector<u32> srt_joined; // srt_info.program for the plain flatbuf walk
     Shader::RuntimeInfo runtime{};
     Shader::Profile profile{};
     Shader::StageSpecialization spec;
