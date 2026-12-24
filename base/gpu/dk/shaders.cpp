@@ -10,14 +10,14 @@
 
 namespace {
 
-constexpr u32 KEPT = 512, CODE_BLOCK = 4 << 20, EXPORTS = 600, SIMILAR = 16, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
+constexpr u32 KEPT = 512, CODE_BLOCK = 4 << 20, SIMILAR = 16, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
 
 struct Program {
     std::vector<Built *> variants;
     std::vector<const gcn_shader *> list;
     std::unordered_map<u64, u32> chosen;
     bool simple, rated;
-    u32 missed, drawn_similar, left_out;
+    u32 drawn_similar, left_out;
     CatalogName name;
     Program *similar;
 };
@@ -203,7 +203,7 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     const auto rates = runtime.vs_sw;
     if (choose(*program, runtime, out)) return out->shader->code;
     runtime.vs_sw = rates;
-    if (program->missed++ < EXPORTS) shader_export(state, stage, program->name, out->code, out->user);
+    shader_export(state, stage, program->name, out->code, out->user);
     if (choose_similar(*program, runtime, stage, out)) return true;
     out->shader = nullptr;
     if (!program->left_out++ && missing++ < 200) say("missing shader %016llx (%016llx) stage %u, %zu variants known", program->name.name, program->name.whole, stage, program->variants.size());

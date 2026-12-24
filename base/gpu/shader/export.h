@@ -9,6 +9,8 @@
 #include "profile.h"
 #include "record.h"
 
+extern const u64 export_pause;
+
 namespace {
 
 std::unordered_map<u64, std::vector<gcn_shader *>> exported;
@@ -38,6 +40,8 @@ void save(size_t number, const RecordHead &head, u64 whole) {
 }
 
 void shader_export(const GpuState *state, gcn_hw_stage stage, const CatalogName &name, u64 code, const u32 *user) {
+    static u64 allowed;
+    if (host_now() < allowed) return;
     static const gcn_profile profile = profile_switch();
     std::vector<gcn_shader *> &list = exported[name.whole];
     gcn_runtime_info runtime;
@@ -58,7 +62,9 @@ void shader_export(const GpuState *state, gcn_hw_stage stage, const CatalogName 
     about.pool_count = (u32)list.size();
     char problem[512] = "";
     gcn_shader *made = nullptr;
-    if (gcn_compile(&about, &made, problem, sizeof problem) != GCN_OK) {
+    gcn_status result = gcn_compile(&about, &made, problem, sizeof problem);
+    allowed = host_now() + export_pause;
+    if (result != GCN_OK) {
         say("export: shader %016llx, stage %u: %s", name.name, stage, problem);
         if (made) gcn_shader_destroy(made);
         ++refused[name.whole];
