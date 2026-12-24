@@ -1,6 +1,6 @@
 #include "runtime.h"
 
-enum { NEXT_AREA = 0x153D928, JOB_SYSTEM = 0x1AA4780 };
+enum { NEXT_AREA = 0x153D928, JOB_SYSTEM = 0x1AA4780, FRAME_LIMIT = 0x1177810 };
 
 static const u8 *game;
 
@@ -9,6 +9,7 @@ const u8 *game_image(void) { return game; }
 void game_patch(u8 *image) {
     game = image;
     *(u64 *)(image + NEXT_AREA) = GAME_AREAS;
+    *(float *)(image + FRAME_LIMIT) = (float)option("FRAME_LIMIT", 60);
 }
 
 void game_report(void) {

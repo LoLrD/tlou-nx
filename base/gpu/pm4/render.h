@@ -1,7 +1,6 @@
 #pragma once
 
-#include "guest.h"
-#include "host.h"
+#include "numbers.h"
 
 #ifdef __cplusplus
 extern "C" {

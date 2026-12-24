@@ -1,0 +1,162 @@
+#include "metal.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <string>
+#include <sys/stat.h>
+#include <unordered_map>
+
+namespace {
+
+struct Program {
+    std::vector<Built *> variants;
+    bool failed;
+};
+
+gcn_profile profile;
+gcn_msl_options options;
+std::unordered_map<u64, Program> programs;
+u64 shader_count, failures;
+
+u64 mix(u64 hash, const void *data, size_t size) {
+    for (size_t k = 0; k < size; ++k) hash = (hash ^ ((const u8 *)data)[k]) * 0x100000001B3ull;
+    return hash;
+}
+
+u64 program_hash(u64 code) {
+    const u32 *words = (const u32 *)code;
+    if (words[0] == 0xBEEB03FF) {
+        const u8 *footer = (const u8 *)(words + (words[1] + 1) * 2);
+        if (guest_present((u64)footer, 32) && !memcmp(footer, "OrbShdr", 7)) return *(const u64 *)(footer + 16) ^ code * 0x9E3779B97F4A7C15ull;
+    }
+    return mix(0xCBF29CE484222325ull, words, 256) ^ code;
+}
+
+id<MTLFunction> build_function(const char *source, const char *what) {
+    NSError *error = nil;
+    MTLCompileOptions *how = [MTLCompileOptions new];
+    how.languageVersion = MTLLanguageVersion3_1;
+    how.mathMode = MTLMathModeSafe;
+    id<MTLLibrary> library = [device newLibraryWithSource:[NSString stringWithUTF8String:source] options:how error:&error];
+    if (!library) {
+        if (failures++ < 10) say("Metal refused %s: %.600s", what, error.localizedDescription.UTF8String);
+        return nil;
+    }
+    return [library newFunctionWithName:@"main0"];
+}
+
+Built *build(const GpuState *state, gcn_hw_stage stage, const Stage &use, const gcn_runtime_info &runtime, Program &program) {
+    std::vector<const gcn_shader *> pool;
+    for (Built *shader : program.variants) pool.push_back(shader->shader);
+    gcn_compile_desc about = {};
+    about.hw_stage = stage;
+    about.sw_stage = runtime.sw_stage;
+    about.code_addr = use.code;
+    memcpy(about.user_data, use.user, sizeof about.user_data);
+    about.runtime = &runtime;
+    about.profile = &profile;
+    about.read_guest = guest_read;
+    about.flags = GCN_COMPILE_EMIT_MSL;
+    about.msl = &options;
+    about.pool = pool.data();
+    about.pool_count = (u32)pool.size();
+    char problem[512] = "";
+    gcn_shader *made = nullptr;
+    gcn_status status = gcn_compile(&about, &made, problem, sizeof problem);
+    if (status != GCN_OK) {
+        if (failures++ < 20) say("shader at %#llx, stage %u is not translated: %s", use.code, stage, problem);
+        if (made) gcn_shader_destroy(made);
+        return nullptr;
+    }
+    Built *shader = new Built();
+    shader->shader = made;
+    shader->number = ++shader_count;
+    gcn_shader_get_info(made, &shader->info);
+    shader->buffers.resize(shader->info.num_buffers);
+    shader->images.resize(shader->info.num_images);
+    shader->samplers.resize(shader->info.num_samplers);
+    for (u32 k = 0; k < shader->info.num_buffers; ++k) gcn_shader_get_buffer(made, k, &shader->buffers[k]);
+    for (u32 k = 0; k < shader->info.num_images; ++k) gcn_shader_get_image(made, k, &shader->images[k]);
+    for (u32 k = 0; k < shader->info.num_samplers; ++k) gcn_shader_get_sampler(made, k, &shader->samplers[k]);
+    char name[64];
+    snprintf(name, sizeof name, "shader %llu at %#llx stage %u", shader->number, use.code, stage);
+    if (option("DUMP_SHADERS", 0)) {
+        std::string path = std::string(host_user_folder()) + "/shaders";
+        mkdir(path.c_str(), 0755);
+        path += "/" + std::to_string(shader->number) + ".metal";
+        if (FILE *file = fopen(path.c_str(), "w")) fputs(gcn_shader_msl(made), file), fclose(file);
+    }
+    shader->function = build_function(gcn_shader_msl(made), name);
+    if (!shader->function) return delete shader, nullptr;
+    if (stage == GCN_HW_CS) {
+        shader->compute = compute_pipeline(shader->function, name);
+        if (!shader->compute) return delete shader, nullptr;
+    }
+    if (stage == GCN_HW_VS && gcn_shader_rectlist_msl(made, &options, &shader->rectangles, problem, sizeof problem) == GCN_OK) {
+        shader->capture = build_function(shader->rectangles.capture_msl, name);
+        shader->expand = build_function(shader->rectangles.expand_msl, name);
+    }
+    gcn_shader_release_code(made, 1);
+    return shader;
+}
+
+void setup(void) {
+    if (profile.supported_spirv) return;
+    gcn_profile_default_metal(&profile);
+    profile.emulate_absent_lanes = true;
+    profile.lower_lane_pointers = true;
+    profile.open_table_entries = 16;
+    gcn_msl_options_default(&options);
+    options.msl_version_major = 3;
+    options.msl_version_minor = 1;
+}
+
+}
+
+id<MTLComputePipelineState> compute_pipeline(id<MTLFunction> function, const char *what) {
+    NSError *error = nil;
+    id<MTLComputePipelineState> made = [device newComputePipelineStateWithFunction:function error:&error];
+    if (!made && failures++ < 20) say("Metal refused the pipeline of %s: %.300s", what, error.localizedDescription.UTF8String);
+    return made;
+}
+
+const AmdGpu::Regs &registers_of(const GpuState *state) { return *reinterpret_cast<const AmdGpu::Regs *>(state->registers); }
+
+static void observe(void *context, u64 at, u64 size) { guest_wait(at, size); }
+
+static void flatten(const Built *shader, Stage *out) {
+    out->flat.resize(shader->info.flatbuf_size_dw > 16 ? shader->info.flatbuf_size_dw : 16);
+    gcn_shader_build_flatbuf_tracked(shader->shader, out->user, guest_read, nullptr, out->flat.data(), out->flat.size(), observe, nullptr);
+}
+
+bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
+    setup();
+    out->shader = nullptr;
+    if (!gcn_stage_from_regs(state->registers, REGISTERS, stage, &out->code, out->user) || !guest_present(out->code, 256)) return false;
+    Program &program = programs[program_hash(out->code)];
+    if (program.failed) return false;
+    gcn_sw_stage logical = stage == GCN_HW_CS ? GCN_SW_COMPUTE : stage == GCN_HW_PS ? GCN_SW_FRAGMENT : GCN_SW_VERTEX;
+    gcn_runtime_info runtime;
+    gcn_runtime_info_from_regs(state->registers, REGISTERS, stage, logical, &profile, &runtime);
+    if (!program.variants.empty()) {
+        std::vector<const gcn_shader *> list;
+        for (Built *shader : program.variants) list.push_back(shader->shader);
+        flatten(program.variants[0], out);
+        int found = gcn_shader_find_compatible_flat(list.data(), (u32)list.size(), out->user, out->flat.data(), out->flat.size(), &runtime, guest_read, nullptr);
+        if (found >= 0) {
+            out->shader = program.variants[(size_t)found];
+            if (found && !gcn_shader_same_srt(list[0], list[(size_t)found])) flatten(out->shader, out);
+            return true;
+        }
+    }
+    out->shader = build(state, stage, *out, runtime, program);
+    if (!out->shader) {
+        program.failed = program.variants.empty();
+        return false;
+    }
+    program.variants.push_back(out->shader);
+    flatten(out->shader, out);
+    return true;
+}
+
+void render_print(void) { say("shaders: %llu made for %zu programs, %llu problems", shader_count, programs.size(), failures); }

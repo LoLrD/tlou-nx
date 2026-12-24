@@ -8,6 +8,7 @@
 #include "../pm4/tiling.h"
 #include "gcn_recompiler.h"
 #include "video_core/amdgpu/regs.h"
+#include "video_core/amdgpu/resource.h"
 
 extern "C" {
 void say(const char *format, ...) __attribute__((format(printf, 1, 2)));
@@ -20,18 +21,30 @@ struct Span {
     u64 offset, room;
 };
 
+struct View {
+    MTLPixelFormat format;
+    MTLTextureType type;
+    u32 level, levels, layer, layers, swizzle;
+    id<MTLTexture> texture;
+};
+
 struct Image {
-    u64 address, bytes, print, checked, loaded;
+    u64 address, bytes, print, checked, order, stored;
     Surface surface;
     Level levels[MAX_LEVELS];
     MTLPixelFormat format;
     id<MTLTexture> texture;
-    bool on_gpu, is_depth, cleared;
-    u64 stencil_address, meta_address, used;
-    float clear[4];
+    std::vector<View> views;
+    bool on_gpu, is_depth, fresh;
+    u64 stencil;
 };
 
-struct Shader {
+struct Meta {
+    u32 value;
+    bool cleared;
+};
+
+struct Built {
     gcn_shader *shader;
     gcn_shader_info info;
     std::vector<gcn_buffer_binding> buffers;
@@ -45,14 +58,14 @@ struct Shader {
 };
 
 struct Stage {
-    Shader *shader;
+    Built *shader;
     u64 code;
     u32 user[16];
     std::vector<u32> flat;
 };
 
 extern id<MTLDevice> device;
-extern u64 batch_number, frame_number;
+extern u64 batch_number, frame_number, work_order;
 
 id<MTLRenderCommandEncoder> render_encoder(MTLRenderPassDescriptor *pass);
 id<MTLComputeCommandEncoder> compute_encoder(void);
@@ -65,7 +78,7 @@ Span upload(const void *data, u64 size);
 void use_guest_memory(id<MTLCommandEncoder> encoder, bool write);
 Span guest_pages(void);
 void guest_written(u64 at, u64 size);
-u64 guest_write_batch(u64 at, u64 size);
+u64 guest_write_order(u64 at, u64 size);
 void guest_wait(u64 at, u64 size);
 bool guest_read(void *context, u64 at, void *out, u64 size);
 bool guest_present(u64 at, u64 size);
@@ -74,12 +87,19 @@ const AmdGpu::Regs &registers_of(const GpuState *state);
 bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out);
 id<MTLComputePipelineState> compute_pipeline(id<MTLFunction> function, const char *what);
 void images_start(void);
-id<MTLTexture> image_sampled(const gcn_image_desc &about, const gcn_image_binding &binding, u32 level);
+Image *image_of(const u32 *words, bool store);
+id<MTLTexture> image_view(Image *image, const u32 *words, const gcn_image_binding &binding, u32 level);
+id<MTLTexture> image_null(const gcn_image_binding &binding);
+void images_flush(u64 at, u64 size);
 id<MTLSamplerState> sampler_of(const u32 *words, bool compare);
-Image *image_color(const AmdGpu::ColorBuffer &target);
-Image *image_depth(const AmdGpu::Regs &registers);
+Image *image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height);
+Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height);
 Image *image_screen(const Screen *screen);
-bool image_meta_clear(u64 at, u64 size, u32 value);
+id<MTLTexture> target_view(Image *image, MTLPixelFormat format, u32 layer);
+void meta_register(u64 at);
+bool meta_clear(u64 at, u64 size, u32 value);
+bool meta_take(u64 at);
 void image_touch(Image *image);
 void image_save(id<MTLTexture> texture, const char *path);
-MTLPixelFormat color_format(u32 data_format, u32 number_format);
+MTLPixelFormat color_format(AmdGpu::DataFormat data, AmdGpu::NumberFormat number);
+void images_print(void);
