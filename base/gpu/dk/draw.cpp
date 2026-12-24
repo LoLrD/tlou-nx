@@ -71,6 +71,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
     if (draw->indexed) hazards.range(index_at, index_size, false);
     if (draw->indirect) hazards.range(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20), false);
     hazards_place(draw->indirect || draw->indexed);
+    gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
     state_set(registers, pass);
     const DkShader *vertex = &stages[0].shader->code, *fragment = stages[1].shader ? &stages[1].shader->code : NULL;
     DkPrimitive shape = primitive(registers.primitive_type);
@@ -95,7 +96,6 @@ void render_draw(const GpuState *state, const Draw *draw) {
             else dkCmdBufDraw(to, shape, count, instances, 0, 0);
         });
     }
-    gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
     ++drawn;
     for (const Target &color : pass.colors)
         if (color.image) image_touch(color.image);
@@ -128,6 +128,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     stage_bind(state, stage, bound, DkStage_Compute);
     if (!groups) hazards.range(arguments, 12, false);
     hazards_place(!groups);
+    gpu_stamp(stage.shader->pack->hash, 6, 0, 0);
     const DkShader *code = &stage.shader->code;
     const u32 *size = stage.shader->info.workgroup_size;
     u32 counts[3] = {};
@@ -138,7 +139,6 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (x) dkCmdBufDispatchCompute(to, x, y, z);
         else dkCmdBufDispatchComputeIndirect(to, indirect);
     });
-    gpu_stamp(stage.shader->pack->hash, 6, x * size[0], y * size[1]);
     ++dispatched;
     for (Image *image : bound.written) image_touch(image);
 }

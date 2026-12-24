@@ -535,47 +535,62 @@ namespace {
 constexpr u32 WATCHED = 8192, SHOWN = 32;
 struct Mark {
     u64 hash;
-    u32 stage, width, height;
+    u32 stage, width, height, calls;
+};
+struct Spent {
+    u64 time;
+    u32 calls, runs;
 };
 Block watch_block;
 std::vector<Mark> marks;
-u64 watch_last;
-bool watching;
+u64 watch_last, watch_placed;
+bool watching, watching_together;
 
 void watch_report(void) {
-    std::map<std::tuple<u64, u32, u32, u32>, std::pair<u64, u32>> spent;
+    if (marks.size() < 3) return;
+    std::map<std::tuple<u64, u32, u32, u32>, Spent> spent;
     const volatile Stamp *stamps = (const volatile Stamp *)watch_block.cpu;
-    u64 whole = 0;
-    for (size_t k = 1; k < marks.size(); ++k) {
-        u64 now = stamps[k].time, before = stamps[k - 1].time, time = now > before ? now - before : 0;
+    u64 whole = 0, calls = 0;
+    for (size_t k = 1; k + 1 < marks.size(); ++k) {
+        u64 now = stamps[k + 1].time, before = stamps[k].time, time = now > before ? now - before : 0;
         const Mark &mark = marks[k];
-        auto &[sum, count] = spent[{mark.hash, mark.stage, mark.stage == 6 ? 0 : mark.width, mark.stage == 6 ? 0 : mark.height}];
-        sum += time, ++count, whole += time;
+        Spent &sum = spent[{mark.hash, mark.stage, mark.stage == 6 ? 0 : mark.width, mark.stage == 6 ? 0 : mark.height}];
+        sum.time += time, sum.calls += mark.calls, ++sum.runs;
+        whole += time, calls += mark.calls;
     }
     std::vector<std::pair<u64, std::string>> lines;
     char text[160];
     for (const auto &[key, value] : spent) {
-        snprintf(text, sizeof text, "%7.3f ms %5u times, shader %016llx stage %u %ux%u", (double)dkTimestampToNs(value.first) / 1e6, value.second, std::get<0>(key), std::get<1>(key), std::get<2>(key), std::get<3>(key));
-        lines.push_back({value.first, text});
+        snprintf(text, sizeof text, "%7.3f ms %5u times in %4u runs, shader %016llx stage %u %ux%u", (double)dkTimestampToNs(value.time) / 1e6, value.calls, value.runs, std::get<0>(key), std::get<1>(key), std::get<2>(key), std::get<3>(key));
+        lines.push_back({value.time, text});
     }
     std::sort(lines.rbegin(), lines.rend());
-    say("GPU frame: %.2f ms in %zu calls", (double)dkTimestampToNs(whole) / 1e6, marks.size() - 1);
+    say("GPU frame: %.2f ms in %llu calls and %zu runs, %s", (double)dkTimestampToNs(whole) / 1e6, calls, marks.size() - 2, watching_together ? "compute that ran together under its first shader" : "every shader apart");
     for (size_t k = 0; k < lines.size() && k < SHOWN; ++k) say("  %s", lines[k].second.c_str());
 }
 
 }
 
 void gpu_stamp(u64 hash, u32 stage, u32 width, u32 height) {
-    if (!watching || marks.size() == WATCHED) return;
+    if (!watching) return;
+    bool waited = hazards.placed != watch_placed;
+    watch_placed = hazards.placed;
+    if (!marks.empty()) {
+        Mark &last = marks.back();
+        bool same = last.hash == hash && last.stage == stage && last.width == width && last.height == height;
+        if (same || (watching_together && !waited && stage == 6 && last.stage == 6)) return void(++last.calls);
+    }
+    if (marks.size() == WATCHED) return;
     batch_open();
     DkGpuAddr at = watch_block.gpu + marks.size() * sizeof(Stamp);
-    marks.push_back({hash, stage, width, height});
+    marks.push_back({hash, stage, width, height, 1});
     put([=](DkCmdBuf to) { dkCmdBufReportCounter(to, DkCounter_Timestamp, at); });
 }
 
 void gpu_watch(void) {
     static const u64 every = option(SET_GPU_WATCH);
     if (watching) {
+        gpu_stamp(0, 0, 0, 0);
         watching = false;
         watch_last = batch_number;
         return;
@@ -589,6 +604,7 @@ void gpu_watch(void) {
     if (!watch_block.memory) watch_block = block_make(WATCHED * sizeof(Stamp), SHARED);
     marks.clear();
     watching = true;
+    watching_together = !watching_together;
     gpu_stamp(0, 0, 0, 0);
 }
 
