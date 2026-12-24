@@ -34,6 +34,7 @@ id<MTLBlitCommandEncoder> copying;
 id<MTLFence> fence;
 std::vector<Label> labels;
 std::vector<id<MTLBuffer>> arenas, spare;
+id<MTLBuffer> arena;
 u64 arena_used = ARENA, mappings_seen;
 std::unordered_map<u64, Chunk> chunks;
 id<MTLBuffer> pages;
@@ -108,7 +109,6 @@ void render_submit(void) {
         list.swap(labels);
         std::vector<id<MTLBuffer>> used;
         used.swap(arenas);
-        arena_used = ARENA;
         u64 number = batch_number++;
         pending.finished(completed.load());
         [commands addCompletedHandler:^(id<MTLCommandBuffer> buffer) { completed_batch(buffer, number, list, used); }];
@@ -144,11 +144,12 @@ Span upload_room(u64 size, u8 **data) {
     if (arena_used + size > ARENA) {
         std::lock_guard<std::mutex> hold(guard);
         if (spare.empty()) spare.push_back([device newBufferWithLength:ARENA options:MTLResourceStorageModeShared]);
-        arenas.push_back(spare.back());
+        if (arena) arenas.push_back(arena);
+        arena = spare.back();
         spare.pop_back();
         arena_used = 0;
     }
-    Span span = {arenas.back(), arena_used, size};
+    Span span = {arena, arena_used, size};
     *data = (u8 *)span.buffer.contents + span.offset;
     arena_used += size;
     return span;

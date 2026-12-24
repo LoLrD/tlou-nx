@@ -64,6 +64,7 @@ DkQueue queue;
 Batch *current;
 std::vector<Batch *> idle;
 std::vector<Block> spare;
+Block arena;
 std::deque<Batch *> sent;
 Pending pending;
 u32 guard, sent_count, wants_barrier = 1;
@@ -76,7 +77,7 @@ std::vector<u32> descriptors_free, descriptors_new;
 u32 descriptor_next = 1, sampler_next;
 u32 *flushed, flush_round;
 u64 batch_began;
-constexpr u64 PACE_NS = 1000000;
+constexpr u64 PACE_NS = 1000000, FLYING = 64;
 u8 *mapped;
 SystemMap *maps;
 u64 mapped_chunks, image_bytes, arena_count;
@@ -120,7 +121,16 @@ Batch *batch_make(void) {
     return batch;
 }
 
+void wait_batch(u64 number) {
+    for (;;) {
+        u32 seen = __atomic_load_n(&finished_word, __ATOMIC_SEQ_CST);
+        if (__atomic_load_n(&completed, __ATOMIC_ACQUIRE) >= number) return;
+        host_wait(&finished_word, seen, HOST_FOREVER);
+    }
+}
+
 void batch_begin(void) {
+    if (batch_number > FLYING) wait_batch(batch_number - FLYING);
     take(&guard);
     if (!idle.empty()) current = idle.back(), idle.pop_back();
     give(&guard);
@@ -192,14 +202,6 @@ void finisher(void *unused) {
         sent.pop_front();
         give(&guard);
         batch_finish(batch);
-    }
-}
-
-void wait_batch(u64 number) {
-    for (;;) {
-        u32 seen = __atomic_load_n(&finished_word, __ATOMIC_SEQ_CST);
-        if (__atomic_load_n(&completed, __ATOMIC_ACQUIRE) >= number) return;
-        host_wait(&finished_word, seen, HOST_FOREVER);
     }
 }
 
@@ -276,7 +278,6 @@ void render_submit(void) {
     if (!current) return;
     Batch *batch = current;
     current = nullptr;
-    arena_used = ARENA;
     ++batch_number;
     put([=](DkCmdBuf to) {
         dkCmdBufReportCounter(to, DkCounter_Timestamp, batch->stamps.gpu + sizeof(Stamp));
@@ -323,10 +324,10 @@ Span upload_room(u64 size, u8 **data) {
         if (!spare.empty()) next = spare.back(), spare.pop_back();
         give(&guard);
         if (!next.memory) next = block_make(ARENA, SHARED), ++arena_count;
-        current->arenas.push_back(next);
+        if (arena.memory) current->arenas.push_back(arena);
+        arena = next;
         arena_used = 0;
     }
-    const Block &arena = current->arenas.back();
     Span span = {arena.gpu + arena_used, arena.cpu + arena_used, size};
     *data = span.cpu;
     arena_used += size;
