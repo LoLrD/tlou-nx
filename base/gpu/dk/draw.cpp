@@ -94,7 +94,8 @@ void render_draw(const GpuState *state, const Draw *draw) {
     if (pass.depth.image) hazards.image(pass.depth.image->marks, pass.depth_write || registers.depth_control.stencil_enable ? Use::Draw : Use::Sample);
     if (draw->indexed) hazards.range(index_at, index_size, false);
     if (draw->indirect) hazards.range(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20), false);
-    hazards_place(draw->indirect);
+    static const bool light = option(SET_LIGHT_WAITS);
+    hazards_place(draw->indirect || (draw->indexed && !light));
     gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
     state_set(registers, pass);
     programs_set(stages[0].shader->code, stages[1].shader ? stages[1].shader->code : nullptr);
