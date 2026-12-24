@@ -16,8 +16,8 @@ run_queue() {
   queue "$LOCKS" heavy "$1"
 }
 short_run_queue() {
-  HEAVY_FREE_MIN="${RUN_FREE_MIN:-30}"
-  small_queue "$1"
+  HEAVY_SHORT=1
+  run_queue "$1"
 }
 build_queue() {
   [ -z "${HEAVY_LOCK_HELD:-}" ] || return 0

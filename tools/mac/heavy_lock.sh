@@ -33,7 +33,26 @@ heavy_mine() {
   [ "$pid" = "pid $$" ]
 }
 
+heavy_owe() {
+  local ticket owed=""
+  for ticket in $(ls "$HEAVY_QUEUE_DIR" 2> /dev/null | sort); do
+    case "$ticket" in 00*) continue ;; esac
+    kill -0 "${ticket##*-}" 2> /dev/null || continue
+    owed="$ticket"
+    break
+  done
+  printf '%s\n' "$owed" > "$HEAVY_ROOT/short.owed.$$"
+  mv -f "$HEAVY_ROOT/short.owed.$$" "$HEAVY_ROOT/short.owed"
+}
+
+heavy_owed() {
+  local ticket=""
+  read -r ticket 2> /dev/null < "$HEAVY_ROOT/short.owed" || true
+  [ -n "$ticket" ] && [ -e "$HEAVY_QUEUE_DIR/$ticket" ] && kill -0 "${ticket##*-}" 2> /dev/null
+}
+
 heavy_unlock() {
+  if [ -n "${HEAVY_SHORT:-}" ] && heavy_mine "$HEAVY_LOCK_DIR"; then heavy_owe; fi
   if heavy_mine "$HEAVY_LOCK_DIR" && [ -f "$HEAVY_LOCK_DIR/stall" ]; then cat "$HEAVY_LOCK_DIR/stall" >&2; fi
   kill "$HEAVY_WATCH" 2> /dev/null || true
   while heavy_mine "$HEAVY_LOCK_DIR" && kill -0 "$HEAVY_WATCH" 2> /dev/null; do sleep 0.1 || true; done
@@ -79,12 +98,22 @@ heavy_other_runs() {
 }
 
 heavy_take() {
-  local lock="$1" queue="$2" ticket="$3" label="$4" announced=""
+  local lock="$1" queue="$2" ticket="$3" label="$4" announced="" short=""
+  [ "$lock" != "$HEAVY_LOCK_DIR" ] || short="${HEAVY_SHORT:-}"
   mkdir -p "$queue"
   printf '%s\n' "$label" > "$queue/$ticket"
   while :; do
+    if [ -n "$short" ] && heavy_owed; then
+      rm -f "$queue/$ticket"
+    elif [ -n "$short" ] && [ ! -e "$queue/$ticket" ]; then
+      printf '%s\n' "$label" > "$queue/$ticket"
+    fi
     if heavy_first_in_queue "$queue" "$ticket"; then
-      if mkdir "$lock" 2> /dev/null; then break; fi
+      if mkdir "$lock" 2> /dev/null; then
+        if [ -z "$short" ] || ! heavy_owed; then break; fi
+        rmdir "$lock"
+        continue
+      fi
       if heavy_dead "$lock"; then
         rm -rf "$lock"
         continue
@@ -102,13 +131,18 @@ heavy_take() {
   done
   printf '%s\npid %s\nsince %s\n' "$label" "$$" "$(date '+%m-%d %H:%M')" > "$lock/owner"
   rm -f "$queue/$ticket"
+  [ -z "$short" ] || heavy_owe
 }
 
 heavy_enter() {
   local ticket
   heavy_room "$1" || exit 75
   ticket="$(perl -MTime::HiRes=time -e 'printf "%019.0f", time * 1e9')-$$"
-  case " $1 " in *" port "*) ticket="0$ticket" ;; *) ticket="1$ticket" ;; esac
+  if [ -n "${HEAVY_SHORT:-}" ]; then
+    ticket="00$ticket"
+  else
+    case " $1 " in *" port "*) ticket="0$ticket" ;; *) ticket="1$ticket" ;; esac
+  fi
   heavy_take "$HEAVY_LOCK_DIR" "$HEAVY_QUEUE_DIR" "$ticket" "$1"
   if heavy_alone "$1"; then
     touch "$HEAVY_LOCK_DIR/waiting"

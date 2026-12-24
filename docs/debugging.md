@@ -173,11 +173,15 @@ image layout, waits and memory are different, so an error there shows only on th
 ## Queues
 
 Everything heavy waits for its turn by itself: `tools/mac/queues.sh`. Runs have one queue, big builds, translation, shader
-packing and linking for the Switch another, both shared through `LOCKS` with other projects. Builds of up to 40 steps and runs
-with `SHORT=1` have a third, shared only by the copies of this repository, and never wait for the big ones. A big build waits
-for the end of a run. All of it has a low priority. When memory is short a script waits for it up to 20 minutes, without holding
-a place; a run wants 30 % of it free. `JOBS` in `local.env` is the number of threads of a big build. Give any other heavy command to `tools/mac/build_lane.sh <label> <command>`. A script that already holds a queue does not wait for another. The
-place is freed when the script ends or is killed.
+packing and linking for the Switch another, both shared through `LOCKS` with other projects. Builds of up to 40 steps have a
+third, shared only by the copies of this repository, and never wait for the big ones. A big build waits for the end of a run.
+A run with `SHORT=1` and `--seconds` up to 20 goes to the head of the queue of runs: it waits only for the run on the screen,
+then lets one big run pass before the next short one. A longer run with `SHORT=1` waits like the others.
+
+All of it has a low priority. When memory is short a script waits for it up to 20 minutes, without holding a place; a run wants
+30 % of it free. `JOBS` in `local.env` is the number of threads of a big build. Give any other heavy command to
+`tools/mac/build_lane.sh <label> <command>`. A script that already holds a queue does not wait for another. The place is freed
+when the script ends or is killed.
 
 ## Scratch copy
 
