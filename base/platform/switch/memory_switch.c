@@ -1,7 +1,6 @@
 #include "memory_switch.h"
 #include "host.h"
 
-#include <errno.h>
 #include <malloc.h>
 #include <reent.h>
 #include <stdio.h>
@@ -17,6 +16,7 @@ typedef struct {
 } Area;
 
 extern char *fake_heap_start, *fake_heap_end;
+_Noreturn void stop(const char *format, ...);
 
 static char *heap_break, *heap_top;
 static uint32_t heap_lock, chunk_lock, changes, area_count, spare_count, last_result, faults;
@@ -46,9 +46,8 @@ void *__wrap__sbrk_r(struct _reent *state, ptrdiff_t more) {
     bool fits = heap_break + more <= heap_top;
     if (fits) heap_break += more;
     give(&heap_lock);
-    if (fits) return old;
-    state->_errno = ENOMEM;
-    return (void *)-1;
+    if (!fits) stop("out of memory: the heap asks for %lld KB more", (long long)more >> 10);
+    return old;
 }
 
 static void *chunk_take(void) {
@@ -105,21 +104,17 @@ static bool wanted(uint64_t start, uint64_t end) {
     return false;
 }
 
-static bool chunk_map(uint64_t at, uint64_t slot) {
+static void chunk_map(uint64_t at, uint64_t slot) {
     void *source = chunk_take();
-    if (!source) {
-        last_result = MAKERESULT(Module_Libnx, LibnxError_OutOfMemory);
-        return false;
-    }
+    if (!source) stop("out of memory: nothing left for the game at %#llx", (unsigned long long)at);
     memset(source, 0, SWITCH_CHUNK);
     last_result = svcMapProcessCodeMemory(process, at, (uint64_t)source, SWITCH_CHUNK);
     if (R_SUCCEEDED(last_result)) last_result = svcSetProcessMemoryPermission(process, at, SWITCH_CHUNK, Perm_Rw);
-    if (R_FAILED(last_result)) return false;
+    if (R_FAILED(last_result)) stop("the system refused memory for the game at %#llx: %#x", (unsigned long long)at, last_result);
     sources[slot] = source;
     __atomic_store_n(&states[slot], 1, __ATOMIC_RELEASE);
     __atomic_add_fetch(&changes, 1, __ATOMIC_RELEASE);
     ++chunks_used;
-    return true;
 }
 
 bool switch_memory_commit(uint64_t at) {
@@ -127,9 +122,10 @@ bool switch_memory_commit(uint64_t at) {
     uint64_t slot = (at - space.base) / SWITCH_CHUNK, start = space.base + slot * SWITCH_CHUNK;
     if (__atomic_load_n(&states[slot], __ATOMIC_ACQUIRE)) return true;
     take(&chunk_lock);
-    bool done = states[slot] || (wanted(start, start + SWITCH_CHUNK) && chunk_map(start, slot));
+    bool ready = states[slot] || wanted(start, start + SWITCH_CHUNK);
+    if (ready && !states[slot]) chunk_map(start, slot);
     give(&chunk_lock);
-    return done;
+    return ready;
 }
 
 int switch_fault(uint32_t kind, const uint64_t *frame) {
@@ -166,7 +162,11 @@ void *host_reserve(uint64_t size, uint64_t align) {
 }
 void host_release(void *at, uint64_t size) { free(at); }
 
-uint64_t host_memory_used(void) { return (uint64_t)chunks_used * SWITCH_CHUNK + (uint64_t)(heap_break - fake_heap_start); }
+void host_memory_describe(char *out, size_t size) {
+    uint64_t game = (uint64_t)chunks_used * SWITCH_CHUNK, heap = (uint64_t)(heap_break - fake_heap_start), idle = mallinfo().fordblks;
+    snprintf(out, size, "host footprint %llu MB: game %llu MB, heap %llu MB with %llu MB idle; %llu MB left", (unsigned long long)(game + heap) >> 20, (unsigned long long)game >> 20, (unsigned long long)heap >> 20,
+             (unsigned long long)idle >> 20, (unsigned long long)(heap_top - heap_break) >> 20);
+}
 
 void switch_memory_describe(char *out, size_t size) {
     snprintf(out, size, "game memory %u MB in %u chunks, %u faults; heap %llu MB used, %llu MB free between; space %#llx; last result %#x, process handle %#x", chunks_used * 2, chunks_used, faults,

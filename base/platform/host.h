@@ -35,7 +35,7 @@ void *host_reserve(uint64_t size, uint64_t align);
 uint64_t host_game_space(void);
 void host_memory_ready(const void *at, uint64_t size);
 void host_release(void *at, uint64_t size);
-uint64_t host_memory_used(void);
+void host_memory_describe(char *out, size_t size);
 
 int64_t host_read_at(int file, void *out, uint64_t size, int64_t at);
 int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at);

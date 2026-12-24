@@ -139,11 +139,11 @@ int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at) { r
 
 void host_release(void *at, uint64_t size) { mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)at, size); }
 
-uint64_t host_memory_used(void) {
-    task_vm_info_data_t info;
+void host_memory_describe(char *out, size_t size) {
+    task_vm_info_data_t info = {0};
     mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
-    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count)) return 0;
-    return info.phys_footprint;
+    task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count);
+    snprintf(out, size, "host footprint %llu MB", info.phys_footprint >> 20);
 }
 
 bool host_pad(HostPad *out) {
