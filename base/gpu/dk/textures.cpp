@@ -164,6 +164,7 @@ void store(Image *image) {
     }
     overlapping(image->address, image->bytes, [](Image *other) { other->print = fingerprint(other->address, other->bytes); });
     image->stored = image->order;
+    filled.wrote(image->address, image->bytes);
     ++stores;
 }
 

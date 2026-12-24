@@ -16,6 +16,7 @@
 DkDevice device;
 u64 batch_number = 1, frame_number = 1, work_order = 1, waited_time, waited_count, waits_full, cleaned_bytes;
 Hazards hazards;
+Filled filled;
 
 namespace {
 
@@ -504,6 +505,7 @@ void guest_written(u64 at, u64 size) {
     current->written.push_back({at, size});
     pending.write(at, size, batch_number);
     images_written(at, size);
+    filled.wrote(at, size);
 }
 
 const void *guest_latest(u64 at, u64 size) { return pending.latest(at, size, batch_done()); }

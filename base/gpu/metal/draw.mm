@@ -212,13 +212,23 @@ void waits_print(void) {
     time = waited_time, count = waited_count, frame = frame_number;
 }
 
-void images_fill(Stage &stage, const u32 *groups) {
+struct Fill {
+    u64 at, size;
+    u32 value;
+    bool whole;
+};
+
+Fill fill_of(const Stage &stage, const u32 *groups) {
     u32 value, words[4], bytes = gpu_shader_fills(stage.shader->info.pgm_hash, stage.user, &value);
     gcn_buffer_desc about;
-    if (!bytes || !groups || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, 0, stage.flat.data(), stage.code, words)) return;
+    if (!bytes || !groups || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, 0, stage.flat.data(), stage.code, words)) return {};
     gcn_decode_buffer(words, &about);
     u64 threads = groups[3] >> 5 & 1 ? groups[0] : (u64)groups[0] * stage.shader->info.workgroup_size[0];
-    images_filled(about.base_address, std::min<u64>(about.size_bytes, threads * bytes), value);
+    return {about.base_address, std::min<u64>(about.size_bytes, threads * bytes), value, threads * bytes >= about.size_bytes};
+}
+
+void images_fill(const Fill &fill) {
+    if (fill.size) images_filled(fill.at, fill.size, fill.value);
 }
 
 struct Copy {
@@ -256,7 +266,7 @@ bool dispatch_send(const GpuState *state, Stage &stage, Bound &bound, const u32 
     u32 counts[3] = {};
     for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
     buffers_bind(state, stage, to, true, counts[0] * counts[1] * counts[2], [&](id<MTLBuffer> buffer, u64 offset, u32 slot) { [to setBuffer:buffer offset:offset atIndex:slot]; });
-    images_fill(stage, groups);
+    images_fill(fill_of(stage, groups));
     for (u32 k = 0; k < stage.shader->info.msl_num_textures && k < 128; ++k)
         if (bound.textures[k]) [to setTexture:bound.textures[k] atIndex:k];
     for (size_t k = 0; k < stage.shader->samplers.size(); ++k)
@@ -418,7 +428,11 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         Bound bound = {};
         textures_prepare(stage, bound);
         layers_settle(bound);
-        late.uses(stage, copy.size || gpu_shader_skin(stage.shader->info.pgm_hash));
+        static const bool skips = option(SET_SKIP_FILLS);
+        Fill fill = fill_of(stage, groups);
+        bool tables = copy.size && filled.copied(copy.from, copy.size, &fill.value);
+        if (tables) fill.at = copy.to, fill.size = copy.size, fill.whole = true;
+        late.uses(stage, copy.size || fill.whole || gpu_shader_skin(stage.shader->info.pgm_hash));
         if (!groups) late.read(arguments, 12);
         for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
             const gcn_buffer_binding &binding = stage.shader->buffers[k];
@@ -426,13 +440,16 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
             gcn_buffer_desc about;
             if (binding.type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
             gcn_decode_buffer(words, &about);
-            if (binding.is_written && !copies && !stage.shader->info.has_bitwise_xor) meta_clear(about.base_address, about.size_bytes, 0);
+            if (binding.is_written && !copies && !stage.shader->info.has_bitwise_xor) tables |= meta_clear(about.base_address, about.size_bytes, 0);
             if (binding.is_read && about.size_bytes >= 65536 && about.size_bytes <= 64u << 20) images_flush(about.base_address, about.size_bytes);
         }
         if (late.wanted()) late_launch();
         if (late.put_off(stage, groups)) return noise(stage);
+        tables = tables && skips && fill.whole;
+        if (tables && filled.holds(fill.at, fill.size, fill.value)) return images_written(fill.at, fill.size), images_fill(fill);
         if (copy.size) guest_copying(copy.to, copy.from, copy.size);
         if (!dispatch_send(state, stage, bound, groups, arguments)) return void(++skipped[SKIP_KIND]);
+        if (tables) filled.add(fill.at, fill.size, fill.value);
         for (Image *image : bound.written) image_touch(image);
         if (watched_frame == frame_number) outputs_save(stage.shader->info.pgm_hash, bound);
     }
@@ -464,7 +481,7 @@ void render_present(const Screen *screen) {
         say("frame %llu saved: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, pipeline %llu, stages %llu, kind %llu, empty %llu, mode %llu, empty effects %llu", frame_number, drawn, dispatched, skipped[0], skipped[1],
             skipped[2], skipped[3], skipped[4], skipped[5], skipped[6], skipped[7]);
         say("waits: %llu of %llu calls had to wait", hazards.placed, hazards.asked);
-        say("far depth: %llu quads left out", far_away);
+        say("far depth: %llu quads left out; fills: %llu left out", far_away, filled.left_out);
         waits_print();
         reads_print();
         images_print();

@@ -5,6 +5,7 @@
 
 #include <vector>
 
+#include "../pm4/filled.h"
 #include "../pm4/hazards.h"
 #include "../pm4/render.h"
 #include "../pm4/tiling.h"
@@ -89,6 +90,7 @@ Span upload_room(u64 size, u8 **data);
 Span upload(const void *data, u64 size);
 void use_guest_memory(id<MTLCommandEncoder> encoder, bool write);
 Span guest_pages(void);
+extern Filled filled;
 void guest_written(u64 at, u64 size);
 void guest_wait(u64 at, u64 size);
 const void *guest_latest(u64 at, u64 size);

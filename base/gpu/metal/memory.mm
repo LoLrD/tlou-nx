@@ -10,6 +10,7 @@
 
 id<MTLDevice> device;
 u64 watched_frame, shader_running, batch_number = 1, frame_number = 1, work_order = 1, waited_time, waited_count, flying_most;
+Filled filled;
 
 namespace {
 
@@ -224,6 +225,7 @@ void guest_written(u64 at, u64 size) {
     if (low && at < high && at + size > low && told++ < 200) say("frame %llu: GPU writes %#llx+%#llx, shader %llu", frame_number, at, size, shader_running);
     pending.write(at, size, batch_number);
     images_written(at, size);
+    filled.wrote(at, size);
 }
 
 void guest_wait(u64 at, u64 size) {

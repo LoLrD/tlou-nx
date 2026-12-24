@@ -31,13 +31,23 @@ void waits_print(void) {
     time = waited_time, count = waited_count, bytes = cleaned_bytes, frame = frame_number;
 }
 
-void images_fill(Stage &stage, const u32 *groups) {
+struct Fill {
+    u64 at, size;
+    u32 value;
+    bool whole;
+};
+
+Fill fill_of(const Stage &stage, const u32 *groups) {
     u32 value, words[4], bytes = gpu_shader_fills(stage.shader->info.pgm_hash, stage.user, &value);
     gcn_buffer_desc about;
-    if (!bytes || !groups || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, 0, stage.flat.data(), stage.code, words)) return;
+    if (!bytes || !groups || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, 0, stage.flat.data(), stage.code, words)) return {};
     gcn_decode_buffer(words, &about);
     u64 threads = groups[3] >> 5 & 1 ? groups[0] : (u64)groups[0] * stage.shader->info.workgroup_size[0];
-    images_filled(about.base_address, std::min<u64>(about.size_bytes, threads * bytes), value);
+    return {about.base_address, std::min<u64>(about.size_bytes, threads * bytes), value, threads * bytes >= about.size_bytes};
+}
+
+void images_fill(const Fill &fill) {
+    if (fill.size) images_filled(fill.at, fill.size, fill.value);
 }
 
 struct Copy {
@@ -74,7 +84,7 @@ void dispatch_send(const GpuState *state, Stage &stage, const Bound &bound, cons
     u32 counts[3] = {};
     for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
     bool aligned = stage_bind(state, stage, bound, DkStage_Compute, counts[0] * counts[1] * counts[2]);
-    images_fill(stage, groups);
+    images_fill(fill_of(stage, groups));
     if (!groups) hazards.range(arguments, 12, false);
     hazards_place(!groups);
     gpu_stamp(stage.shader->pack->hash, 6, 0, 0);
@@ -218,7 +228,11 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     bound.sampled.clear();
     textures_prepare(stage, bound);
     layers_settle(bound);
-    late.uses(stage, copy.size || gpu_shader_skin(stage.shader->info.pgm_hash));
+    static const bool skips = option(SET_SKIP_FILLS);
+    Fill fill = fill_of(stage, groups);
+    bool tables = copy.size && filled.copied(copy.from, copy.size, &fill.value);
+    if (tables) fill.at = copy.to, fill.size = copy.size, fill.whole = true;
+    late.uses(stage, copy.size || fill.whole || gpu_shader_skin(stage.shader->info.pgm_hash));
     if (!groups) late.read(arguments, 12);
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
         const gcn_buffer_binding &binding = stage.shader->buffers[k];
@@ -226,15 +240,18 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         gcn_buffer_desc about;
         if (binding.type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
         gcn_decode_buffer(words, &about);
-        if (binding.is_written && !copies && !stage.shader->info.has_bitwise_xor) meta_clear(about.base_address, about.size_bytes, 0);
+        if (binding.is_written && !copies && !stage.shader->info.has_bitwise_xor) tables |= meta_clear(about.base_address, about.size_bytes, 0);
         if (binding.is_read && about.size_bytes >= 65536 && about.size_bytes <= 64u << 20) images_flush(about.base_address, about.size_bytes);
     }
     if (late.wanted()) late_launch();
     if (late.put_off(stage, groups)) return;
+    tables = tables && skips && fill.whole;
+    if (tables && filled.holds(fill.at, fill.size, fill.value)) return images_written(fill.at, fill.size), images_fill(fill);
     DkGpuAddr indirect = 0;
     if (!groups && (indirect = guest_gpu(arguments, 12, false)) == DK_GPU_ADDR_INVALID) return void(++skipped[SKIP_KIND]);
     if (copy.size) guest_copying(copy.to, copy.from, copy.size);
     dispatch_send(state, stage, bound, groups, arguments, indirect);
+    if (tables) filled.add(fill.at, fill.size, fill.value);
     for (Image *image : bound.written) image_touch(image);
 }
 
@@ -250,7 +267,7 @@ void render_present(const Screen *screen) {
         skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE], skipped[SKIP_EFFECT]);
     say("waits: %llu of %llu calls had to wait, %llu in full; %llu states and %llu programs kept, %llu waits for the recorder, %llu constants copied by the GPU", hazards.placed, hazards.asked, waits_full, states_kept, programs_kept, stream_waits(), constants_copied);
     say("fast compute: %llu of %llu dispatches, %llu kept from it by an address", dispatched_fast, dispatched, unaligned);
-    say("far depth: %llu quads left out", far_away);
+    say("far depth: %llu quads left out; fills: %llu left out", far_away, filled.left_out);
     waits_print();
     late.print();
     render_print();

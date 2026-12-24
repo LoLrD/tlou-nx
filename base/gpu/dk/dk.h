@@ -6,6 +6,7 @@
 
 #include "stream.h"
 
+#include "../pm4/filled.h"
 #include "../pm4/hazards.h"
 #include "../pm4/render.h"
 #include "../pm4/tiling.h"
@@ -86,6 +87,7 @@ struct Stage {
 extern DkDevice device;
 extern u64 batch_number, frame_number, work_order, waited_time, waited_count, waits_full, cleaned_bytes;
 extern Hazards hazards;
+extern Filled filled;
 
 void batch_open(void);
 void image_drop(DkImage *image);
