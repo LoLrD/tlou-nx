@@ -91,6 +91,7 @@ constexpr u64 PACE_NS = 1000000, FLYING = 64;
 u8 *mapped;
 SystemMap *maps;
 u64 mapped_chunks, image_bytes, arena_count;
+bool lists_known;
 
 void take(u32 *lock) {
     u32 seen = 0;
@@ -119,9 +120,28 @@ void command_room(void *data, DkCmdBuf commands, size_t least) {
     dkCmdBufAddMemory(commands, batch->extra.back().memory, 0, (size + 0xFFF) & ~0xFFFu);
 }
 
+bool lists_check(void) {
+    DkCmdBufMaker about;
+    dkCmdBufMakerDefaults(&about, device);
+    DkCmdBuf commands = dkCmdBufCreate(&about);
+    Block room = block_make(4096, SHARED);
+    const ListChunks *chunks = (const ListChunks *)commands;
+    bool fresh = !chunks->used && !chunks->free;
+    dkCmdBufAddMemory(commands, room.memory, 0, 4096);
+    dkCmdBufBarrier(commands, DkBarrier_Full, 0);
+    dkCmdBufFinishList(commands);
+    const ListChunk *first = chunks->used;
+    bool taken = first && !chunks->free;
+    dkCmdBufClear(commands);
+    bool given = !chunks->used && chunks->free == first;
+    dkCmdBufDestroy(commands);
+    dkMemBlockDestroy(room.memory);
+    return fresh && taken && given;
+}
+
 void commands_clear(DkCmdBuf commands) {
     ListChunks *chunks = (ListChunks *)commands;
-    while (chunks->used && chunks->used->next) {
+    while (lists_known && chunks->used && chunks->used->next) {
         ListChunk *chunk = chunks->used->next;
         chunks->used->next = chunk->next;
         chunk->next = chunks->free;
@@ -536,6 +556,8 @@ bool render_start(void) {
     way.maxConcurrentComputeJobs = 1024;
     queue = dkQueueCreate(&way);
     if (!queue) return false;
+    lists_known = lists_check();
+    say(lists_known ? "deko3d: command lists reuse their memory" : "deko3d: command lists have another layout and lose their memory");
     stream_start(option(SET_RENDER_THREADS) > 1);
     SwitchSpace space = switch_game_space();
     space_base = space.base;
