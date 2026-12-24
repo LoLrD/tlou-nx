@@ -21,7 +21,7 @@ STALL_SECONDS = float(os.environ.get("HEAVY_STALL_MIN", "15")) * 60
 EVERY = 30
 CPU_SHARE = 0.01
 GRACE = 10
-LABEL_KEY = "gtav.heavy"
+LABEL_KEY = "heavy.job"
 
 
 class RUsageInfoV2(ctypes.Structure):

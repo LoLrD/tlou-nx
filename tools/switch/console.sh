@@ -2,7 +2,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
-source "${CONSOLE_ENV:-$HOME/work/gtav/port/tools/mac/console.env}"
+source "${CONSOLE_ENV:?local.env must name the file with SWITCH_IP}"
 CARD="ftp://$SWITCH_IP:${FTP_PORT:-5000}"
 HOME_FOLDER="/switch/$APP"
 

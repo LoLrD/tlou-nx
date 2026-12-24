@@ -1,5 +1,7 @@
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GAME="${GAME:-$(cat "$ROOT/games/default.txt")}"
+[ ! -f "$ROOT/../local.env" ] || source "$ROOT/../local.env"
+export LOCKS="${LOCKS:-$ROOT/../locks}" NEIGHBOURS="${NEIGHBOURS:-}"
 GAME_FOLDER="$ROOT/games/$GAME"
 source "$GAME_FOLDER/game.env"
 DATA="$ROOT/../$DATA"

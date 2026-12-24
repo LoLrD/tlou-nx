@@ -7,7 +7,7 @@ TO="$PACKED/$MOVIES"
 SHARE="${SHARE:-37}"
 LEAST="0.96"
 LOOK_AT=2400
-export HEAVY_LOCK_DIR="$HOME/work/gtav/build.lock" HEAVY_QUEUE_DIR="$HOME/work/gtav/build.queue"
+export HEAVY_LOCK_DIR="$LOCKS/build.lock" HEAVY_QUEUE_DIR="$LOCKS/build.queue"
 
 frames() { ffprobe -v error -f h264 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$1" | head -1 | tr -d ','; }
 about() { ffprobe -v error -f h264 -show_entries "stream=$2" -of csv=p=0 "$1" | head -1 | tr -d ','; }

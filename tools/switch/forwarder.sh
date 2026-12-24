@@ -32,7 +32,7 @@ open(path, "w").write(text)
 PY
 
 docker run --rm -v "$SOURCE:/w" -w /w devkitpro/devkita64:20260219 make -j4 > /dev/null
-"${PYTHON:-$HOME/work/nier/port/out/venv/bin/python}" "$ROOT/tools/switch/build_forwarder.py" \
+"${FORWARDER_PYTHON:-$ROOT/../venv/bin/python}" "$ROOT/tools/switch/build_forwarder.py" \
   --loader "$SOURCE/hbl.nso" --nro "$ROOT/out/switch/$APP.nro" --output "$ROOT/out/nsp/$APP.nsp" \
   --process-name "$APP" --title-id "$PROGRAM" \
   --title AmericanEnglish "$TITLE" "$SYSTEM/$ICON" \

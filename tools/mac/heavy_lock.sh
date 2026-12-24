@@ -1,5 +1,5 @@
-HEAVY_LOCK_DIR="${HEAVY_LOCK_DIR:-$HOME/work/gtav/heavy.lock}"
-HEAVY_QUEUE_DIR="${HEAVY_QUEUE_DIR:-$HOME/work/gtav/heavy.queue}"
+HEAVY_LOCK_DIR="${HEAVY_LOCK_DIR:-$LOCKS/heavy.lock}"
+HEAVY_QUEUE_DIR="${HEAVY_QUEUE_DIR:-$LOCKS/heavy.queue}"
 HEAVY_TOOLS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HEAVY_ROOT="$(dirname "$HEAVY_LOCK_DIR")"
 case "$(basename "$HEAVY_LOCK_DIR")" in

@@ -19,7 +19,8 @@ UNITS = {"B": 1 / 1048576, "K": 1 / 1024, "M": 1, "G": 1024, "T": 1048576}
 MB = 1048576
 OUTLIVES_PROCESS = {"_shm_open", "_shmget", "_sem_open"}
 VIRTUAL_MACHINE = "OrbStack Helper"
-BUILD_LOCK = Path.home() / "work" / "gtav" / "build.lock" / "owner"
+BUILD_LOCK = Path(os.environ["LOCKS"]) / "build.lock" / "owner"
+BUSY = "|".join(filter(None, (r"OrbStack Helper|clang|cc1plus", os.environ["NEIGHBOURS"])))
 
 
 class RUsageInfoV2(ctypes.Structure):
@@ -71,7 +72,7 @@ def outliving_calls(program: str) -> set[str]:
 
 def busy_neighbours() -> bool:
     rows = re.findall(r"^\s*([\d.]+)\s+(.*)$", output("ps", "-Ao", "pcpu,comm"), re.M)
-    return any(float(cpu) > 25 and re.search(r"OrbStack Helper|/lotrc$|gtav|clang|cc1plus", name) for cpu, name in rows)
+    return any(float(cpu) > 25 and re.search(BUSY, name) for cpu, name in rows)
 
 
 def build_runs() -> bool:
