@@ -28,13 +28,18 @@ u64 *touched;
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
 enum Access { READ, WRITE };
 
-constexpr u32 RECENT = 2048;
+constexpr u32 RECENT = 2048, ALTERED = 4096;
 struct Recent {
     u32 words[8];
     Place place;
-    u64 page, frame, order, changes;
+    u64 page, frame, order;
+    u32 slot, altered;
 } recent[RECENT];
-u64 changes;
+u32 altered[ALTERED];
+std::vector<Image *> stencilled;
+
+u32 slot_of(u64 address) { return (u32)((address >> 8 ^ address >> 20) % ALTERED); }
+void alter(u64 address) { ++altered[slot_of(address)]; }
 
 u64 touched_last(u64 at, u64 size) {
     u64 last = 0;
@@ -77,7 +82,8 @@ void levels_remember(Image *image) {
 }
 
 void retire(Image *image) {
-    ++changes;
+    alter(image->address);
+    if (image->stencil) std::erase(stencilled, image);
     levels_forget(image);
     auto range = images.equal_range(image->address);
     for (auto at = range.first; at != range.second; ++at)
@@ -122,7 +128,7 @@ void load(Image *image) {
     image->checked = frame_number;
     image->on_gpu = false;
     image->stale = false;
-    ++changes;
+    alter(image->address);
     image->blank_slices = 0;
     image->filled = 0;
     ++loads;
@@ -238,7 +244,6 @@ void refresh(Image *image, Access access) {
 }
 
 id<MTLTexture> create(const Surface &surface, MTLPixelFormat format, bool depth) {
-    ++changes;
     MTLTextureDescriptor *about = [MTLTextureDescriptor new];
     about.textureType = surface.volume ? MTLTextureType3D : MTLTextureType2DArray;
     about.pixelFormat = format;
@@ -274,6 +279,7 @@ void resize(Image *image, const Surface &wanted) {
     surface.levels = MIN(surface.levels, levels_most(surface));
     levels_forget(image);
     id<MTLTexture> texture = create(surface, image->format, image->is_depth);
+    alter(image->address);
     id<MTLTexture> from = image->texture;
     image->texture = texture;
     image->surface = surface;
@@ -332,6 +338,7 @@ Place find(u64 address, const Surface &wanted, MTLPixelFormat format, bool depth
     image->is_depth = depth;
     image->fresh = true;
     image->texture = create(wanted, format, depth);
+    alter(address);
     images.emplace(address, image);
     levels_remember(image);
     longest = MAX(longest, bytes);
@@ -368,14 +375,21 @@ id<MTLTexture> view(Image *image, View wanted) {
     return wanted.texture;
 }
 
+void stencil_place(Image *image, u64 at) {
+    if (image->stencil == at) return;
+    if (!image->stencil) stencilled.push_back(image);
+    image->stencil = at;
+    alter(at);
+}
+
 bool stencil_copy(u64 to, u64 from) {
     Image *source = nullptr, *twin = nullptr;
-    for (auto &[start, image] : images)
+    for (Image *image : stencilled)
         if (image->is_depth && image->on_gpu && image->stencil == from && (!source || image->order > source->order)) source = image;
     if (!source) return false;
     for (auto &[start, image] : images)
         if (image->on_gpu && image->twin == source->order && (!twin || image->order > twin->order)) twin = image;
-    if (twin && twin->stencil != to) twin->stencil = to, ++changes;
+    if (twin) stencil_place(twin, to);
     return twin;
 }
 
@@ -470,7 +484,7 @@ static Place image_search(const u32 *words, bool written, bool *kept) {
     }
     Image *owner = nullptr;
     if (surface.bits == 8)
-        for (auto &[start, image] : images)
+        for (Image *image : stencilled)
             if (image->is_depth && image->stencil == address && (!owner || image->order > owner->order)) owner = image;
     *kept = !owner;
     if (owner && (!newest || owner->order > newest->order)) return owner->used = frame_number, Place{owner, 0};
@@ -481,20 +495,29 @@ static Place image_search(const u32 *words, bool written, bool *kept) {
 }
 
 Place image_of(const u32 *words, bool written) {
+    static const bool keeps = option(SET_KEEP_IMAGES);
     bool kept = true;
     if (written) return image_search(words, true, &kept);
     u64 hash = 0;
     for (u32 k = 0; k < 4; ++k) hash = (hash ^ ((const u64 *)words)[k]) * 0x9E3779B97F4A7C15ull, hash ^= hash >> 32;
     Recent &last = recent[hash % RECENT];
     const Image *image = last.place.image;
-    bool same = last.frame == frame_number && last.changes == changes && !memcmp(last.words, words, sizeof last.words) && !image->stale;
-    if (same && touched[last.page] <= last.order && touched_last(image->address, image->bytes) <= last.order) return last.place;
+    bool same = image && altered[last.slot] == last.altered && !memcmp(last.words, words, sizeof last.words) && !image->stale;
+    if (same && touched[last.page] <= last.order && touched_last(image->address, image->bytes) <= last.order) {
+        if (last.frame == frame_number) return last.place;
+        if (keeps && !image->is_depth) {
+            refresh(last.place.image, READ);
+            last.frame = frame_number, last.order = work_order, last.altered = altered[last.slot];
+            return last.place;
+        }
+    }
     Place place = image_search(words, false, &kept);
     if (!place.image || !kept) return place;
     AmdGpu::Image about;
     memcpy(&about, words, 32);
     memcpy(last.words, words, sizeof last.words);
-    last.page = (about.Address() >> 16) % PAGES, last.place = place, last.frame = frame_number, last.order = work_order, last.changes = changes;
+    last.page = (about.Address() >> 16) % PAGES, last.slot = slot_of(about.Address()), last.altered = altered[last.slot];
+    last.place = place, last.frame = frame_number, last.order = work_order;
     return place;
 }
 
@@ -568,7 +591,7 @@ Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height) {
         image = find(depth.DepthAddress(), surface, format, true, false, WRITE).image;
     }
     image->used = frame_number;
-    if (stencil && image->stencil != depth.StencilAddress()) image->stencil = depth.StencilAddress(), ++changes;
+    if (stencil) stencil_place(image, depth.StencilAddress());
     return image;
 }
 
@@ -588,7 +611,9 @@ void image_touch(Image *image) {
     image->order = ++work_order;
     image->fresh = false;
     image->twin = image->filled = 0;
-    for (u64 page = image->address >> 16; page <= (image->address + image->bytes - 1) >> 16; ++page) touched[page % PAGES] = work_order;
+    u64 first = image->address >> 16, count = ((image->address + image->bytes - 1) >> 16) - first + 1, before = std::min(count, PAGES - first % PAGES);
+    std::fill_n(touched + first % PAGES, before, work_order);
+    std::fill_n(touched, count - before, work_order);
 }
 
 void images_flush(u64 at, u64 size) {

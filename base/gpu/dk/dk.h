@@ -91,6 +91,7 @@ struct Stage {
 };
 
 extern DkDevice device;
+extern u64 images_altered;
 extern u64 batch_number, frame_number, work_order, waited_time, waited_count, waits_full, cleaned_bytes;
 extern Hazards hazards;
 extern Filled filled;

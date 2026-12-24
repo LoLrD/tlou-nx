@@ -14,6 +14,38 @@ struct Attached {
 };
 
 Attached attached[9], wished[9];
+
+struct Asked {
+    using Regs = AmdGpu::Regs;
+    static constexpr size_t FIRST = offsetof(Regs, depth_render_control), DEPTH = offsetof(Regs, depth_buffer) + sizeof(Regs::depth_buffer) - FIRST;
+
+    u8 depth[DEPTH], colors[sizeof(Regs::color_buffers)];
+    decltype(Regs::color_target_mask) target_mask;
+    decltype(Regs::color_shader_mask) shader_mask;
+    decltype(Regs::generic_scissor) scissor;
+    decltype(Regs::depth_control) depth_control;
+    decltype(Regs::color_control) color_control;
+    u64 frame, altered;
+    Pass pass;
+    bool any;
+
+    template <typename Each>
+    bool every(const Regs &registers, Each each) {
+        return each(&target_mask, &registers.color_target_mask, sizeof target_mask) && each(&shader_mask, &registers.color_shader_mask, sizeof shader_mask) && each(&scissor, &registers.generic_scissor, sizeof scissor) &&
+               each(&depth_control, &registers.depth_control, sizeof depth_control) && each(&color_control, &registers.color_control, sizeof color_control) && each(depth, (const u8 *)&registers + FIRST, DEPTH) &&
+               each(colors, &registers.color_buffers, sizeof colors);
+    }
+    bool holds(const Regs &registers) {
+        if (frame != frame_number || altered != images_altered || !every(registers, [](const void *a, const void *b, size_t size) { return !memcmp(a, b, size); })) return false;
+        return std::none_of(std::begin(pass.colors), std::end(pass.colors), [](const Target &color) { return color.image && color.image->stale; });
+    }
+    void keep(const Regs &registers, const Pass &found, bool some) {
+        every(registers, [](void *a, const void *b, size_t size) { return memcpy(a, b, size); });
+        frame = frame_number, altered = images_altered, pass = found, any = some;
+        for (Target &color : pass.colors) color.clear = false;
+        pass.depth.clear = pass.depth.image && registers.depth_render_control.depth_clear_enable && registers.depth_control.depth_enable && pass.depth_write;
+    }
+} asked;
 u64 attached_batch, attached_since;
 
 float half(u32 value) {
@@ -51,10 +83,7 @@ void clear_color(const AmdGpu::ColorBuffer &target, float *out) {
     }
 }
 
-}
-
-bool targets_find(const GpuState *state, Pass &pass) {
-    const AmdGpu::Regs &registers = registers_of(state);
+bool targets_search(const AmdGpu::Regs &registers, Pass &pass) {
     pass = {};
     memset(wished, 0, sizeof wished);
     u32 width = std::min<u32>(registers.screen_scissor.GetWidth(), registers.generic_scissor.GetWidth()), height = std::min<u32>(registers.screen_scissor.GetHeight(), registers.generic_scissor.GetHeight());
@@ -107,13 +136,23 @@ bool targets_find(const GpuState *state, Pass &pass) {
             }
             pass.depth.clear |= registers.depth_render_control.depth_clear_enable && registers.depth_control.depth_enable && pass.depth_write;
             image->empty = registers.depth_clear;
-            if (pass.depth_write || pass.depth.clear) image->blank_slices &= ~(1u << (registers.depth_view.slice_start & 31));
             pass.width = std::min(pass.width, image->surface.width);
             pass.height = std::min(pass.height, image->surface.height);
             any = true;
         }
     }
     return any;
+}
+
+}
+
+bool targets_find(const GpuState *state, Pass &pass) {
+    const AmdGpu::Regs &registers = registers_of(state);
+    static const bool keeps = option(SET_KEEP_IMAGES);
+    if (keeps && asked.holds(registers)) pass = asked.pass;
+    else asked.keep(registers, pass, targets_search(registers, pass));
+    if (pass.depth_write || pass.depth.clear) pass.depth.image->blank_slices &= ~(1u << (registers.depth_view.slice_start & 31));
+    return asked.any;
 }
 
 bool pass_continues(const Pass &pass, const Bound *bounds) {
