@@ -1,9 +1,12 @@
 # tlou-nx
 
-The Last of Us Remastered (PS4) on the Nintendo Switch, on a base meant to serve other PS4 games.
+The Last of Us Remastered, the PS4 version, running on the first Nintendo Switch.
 
-The game's x86-64 code is translated to C ahead of time, a runtime takes the place of the PS4 system libraries, and the
-game's GPU commands are translated straight to deko3d. A Mac build with a Metal output is there for development only.
+It is not an emulator. The game's code is translated to C once, on a computer, and compiled for the Switch like any other
+program. A small runtime does what the PS4 system did, and the game's drawing commands go straight to the Switch GPU through
+deko3d. The same code also runs on a Mac, only to make work on the port faster.
+
+Most of it knows nothing about this game, so that other PS4 games can use it later.
 
 **No game is included, and nothing made from it.** You need your own copy.
 

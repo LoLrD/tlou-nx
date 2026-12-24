@@ -11,6 +11,16 @@ A Mac with Apple silicon, clang, ninja, cmake, ccache, Docker, the Vulkan SDK in
 repository: `venv`, Python with `iced-x86` and `numpy`, and `sysroot`, the headers of devkitA64, libnx and the Switch
 portlibs. Linking for the Switch runs in the `devkitpro/devkita64` image. Rosetta is needed only for the x86 tests.
 
+What differs from one computer to another lives in `local.env` next to the repository, never in git. It is a shell file and
+every line of it is optional:
+
+| Line | Meaning |
+| --- | --- |
+| `LOCKS` | folder of the queues for heavy work, `locks` next to the repository when absent |
+| `NEIGHBOURS` | names of other heavy programs, a pattern; memory numbers beside them are marked as rough |
+| `CONSOLE_ENV` | shell file with `SWITCH_IP` and, if needed, `FTP_PORT`, `FTP_USER`, `FTP_PASS` |
+| `FORWARDER_PYTHON` | Python that can run `tools/switch/build_forwarder.py` |
+
 ## 1. Files
 
 Put your own dump next to the repository, in the folder `DATA` names: `../<DATA>/<DISC>/eboot.bin` and the rest of the disc
