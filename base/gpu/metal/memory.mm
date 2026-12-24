@@ -39,7 +39,6 @@ std::mutex guard;
 std::condition_variable finished;
 std::atomic<u64> completed;
 u32 *written;
-u64 *orders;
 
 void begin(void) {
     if (commands) return;
@@ -207,18 +206,13 @@ void use_guest_memory(id<MTLCommandEncoder> encoder, bool write) {
 }
 
 void guest_written(u64 at, u64 size) {
-    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) written[page % WRITTEN] = (u32)batch_number, orders[page % WRITTEN] = work_order;
+    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) written[page % WRITTEN] = (u32)batch_number;
+    images_written(at, size);
 }
 
 static u64 guest_write_batch(u64 at, u64 size) {
     u32 last = 0;
     for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) last = last > written[page % WRITTEN] ? last : written[page % WRITTEN];
-    return last;
-}
-
-u64 guest_write_order(u64 at, u64 size) {
-    u64 last = 0;
-    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) last = last > orders[page % WRITTEN] ? last : orders[page % WRITTEN];
     return last;
 }
 
@@ -279,7 +273,6 @@ bool render_start(void) {
     queue = [device newCommandQueueWithMaxCommandBufferCount:256];
     fence = [device newFence];
     written = (u32 *)calloc(WRITTEN, 4);
-    orders = (u64 *)calloc(WRITTEN, 8);
     images_start();
     say("Metal: %s, buffers up to %llu MB", device.name.UTF8String, (u64)device.maxBufferLength >> 20);
     return true;

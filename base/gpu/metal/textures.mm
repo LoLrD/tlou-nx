@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <string>
 #include <string.h>
 #include <unordered_map>
 
@@ -54,6 +55,15 @@ void retire(Image *image) {
     delete image;
 }
 
+std::map<std::string, u32> reasons;
+
+void reason(const char *what, const Image *image, const Image *other) {
+    char text[200];
+    int size = snprintf(text, sizeof text, "%s %#llx %ux%u bits %u levels %u format %lu tile %u", what, image->address, image->surface.width, image->surface.height, image->surface.bits, image->surface.levels, (unsigned long)image->format, image->surface.tile_mode);
+    if (other) snprintf(text + size, sizeof text - (size_t)size, " <- %#llx %ux%u bits %u levels %u format %lu tile %u", other->address, other->surface.width, other->surface.height, other->surface.bits, other->surface.levels, (unsigned long)other->format, other->surface.tile_mode);
+    ++reasons[text];
+}
+
 void load(Image *image) {
     guest_wait(image->address, image->bytes);
     const Surface &surface = image->surface;
@@ -74,7 +84,14 @@ void load(Image *image) {
     image->order = ++work_order;
     image->checked = frame_number;
     image->on_gpu = false;
+    image->stale = false;
     ++loads;
+}
+
+template <typename Each>
+void overlapping(u64 at, u64 size, Each each) {
+    for (auto k = images.lower_bound(at > longest ? at - longest : 0); k != images.end() && k->first < at + size; ++k)
+        if (k->first + k->second->bytes > at) each(k->second);
 }
 
 void store(Image *image) {
@@ -100,15 +117,9 @@ void store(Image *image) {
         const u8 *data = (const u8 *)spans[k].buffer.contents + spans[k].offset;
         for (u32 s = 0; s < level.slices; ++s) surface_write(&surface, &level, (u8 *)image->address, s, data + slice * s, row);
     }
-    image->print = fingerprint(image->address, image->bytes);
+    overlapping(image->address, image->bytes, [](Image *other) { other->print = fingerprint(other->address, other->bytes); });
     image->stored = image->order;
     ++stores;
-}
-
-template <typename Each>
-void overlapping(u64 at, u64 size, Each each) {
-    for (auto k = images.lower_bound(at > longest ? at - longest : 0); k != images.end() && k->first < at + size; ++k)
-        if (k->first + k->second->bytes > at) each(k->second);
 }
 
 void clean(void) {
@@ -134,14 +145,15 @@ void refresh(Image *image, Access access) {
         if (newest && image->on_gpu && !whole) {
             image->order = ++work_order;
         } else if (newest) {
+            reason("read", image, newest);
             store(newest);
             return load(image);
         }
     }
-    if (guest_write_order(image->address, image->bytes) > image->order) return load(image);
+    if (image->stale) return reason("GPU wrote", image, nullptr), load(image);
     if (image->checked == frame_number) return;
     image->checked = frame_number;
-    if (fingerprint(image->address, image->bytes) != image->print) load(image);
+    if (fingerprint(image->address, image->bytes) != image->print) reason("CPU wrote", image, nullptr), load(image);
 }
 
 id<MTLTexture> create(const Surface &surface, MTLPixelFormat format, bool depth) {
@@ -225,6 +237,7 @@ Place find(u64 address, const Surface &wanted, MTLPixelFormat format, bool depth
     longest = MAX(longest, bytes);
     bytes_total += bytes;
     ++made;
+    if (option("TRACE_IMAGES", 0)) say("frame %llu: image %#llx %ux%ux%u pitch %u levels %u layers %u bits %u block %d tile %u format %lu depth %d, level 0 %ux%u macro %d, %llu KB", frame_number, address, wanted.width, wanted.height, wanted.depth, wanted.pitch, wanted.levels, wanted.layers, wanted.bits, wanted.block, wanted.tile_mode, (unsigned long)format, depth, levels[0].pitch, levels[0].height, levels[0].macro, bytes >> 10);
     image->used = frame_number;
     if (access == READ || touched_last(address, bytes) == 0) load(image);
     else image->print = fingerprint(address, bytes), image->order = work_order, image->checked = frame_number;
@@ -331,10 +344,10 @@ Place image_of(const u32 *words, bool written) {
     surface.pow2 = about.pow2pad;
     u64 address = about.Address();
     auto range = images.equal_range(address);
-    for (auto at = range.first; at != range.second; ++at) {
-        Image *image = at->second;
-        if (image->is_depth && image->on_gpu && !written && image->surface.pitch == surface.pitch && image->order >= touched_last(address, 1)) return image->used = frame_number, Place{image, 0};
-    }
+    Image *newest = nullptr;
+    for (auto at = range.first; at != range.second; ++at)
+        if (at->second->on_gpu && (!newest || at->second->order > newest->order)) newest = at->second;
+    if (newest && newest->is_depth && !written && newest->surface.pitch == surface.pitch && newest->surface.bits == surface.bits && !newest->stale) return newest->used = frame_number, Place{newest, 0};
     for (auto &[start, image] : images)
         if (image->is_depth && image->stencil == address && surface.bits == 8) return image->used = frame_number, Place{image, 0};
     Access access = written ? WRITE : READ;
@@ -428,6 +441,7 @@ Image *image_screen(const Screen *screen) {
 
 void image_touch(Image *image) {
     image->on_gpu = true;
+    image->stale = false;
     image->order = ++work_order;
     image->fresh = false;
     for (u64 page = image->address >> 16; page <= (image->address + image->bytes - 1) >> 16; ++page) touched[page % PAGES] = work_order;
@@ -440,9 +454,7 @@ void images_flush(u64 at, u64 size) {
         if (image->on_gpu && image->stored != image->order) dirty.push_back(image);
     });
     std::sort(dirty.begin(), dirty.end(), [](Image *a, Image *b) { return a->order < b->order; });
-    for (Image *image : dirty) {
-        store(image);
-    }
+    for (Image *image : dirty) reason("buffer reads", image, nullptr), store(image);
 }
 
 bool images_copy(u64 to, u64 from, u64 size) {
@@ -498,18 +510,30 @@ id<MTLSamplerState> sampler_of(const u32 *words, bool compare) {
 }
 
 void image_save(id<MTLTexture> texture, bool reversed, const char *path) {
+    static id<MTLComputePipelineState> convert[3];
     u32 width = (u32)texture.width, height = (u32)texture.height;
-    bool ten = texture.pixelFormat == MTLPixelFormatRGB10A2Unorm;
+    bool depth = texture.pixelFormat == MTLPixelFormatDepth32Float || texture.pixelFormat == MTLPixelFormatDepth16Unorm || texture.pixelFormat == MTLPixelFormatDepth32Float_Stencil8;
+    bool whole = false;
+    for (MTLPixelFormat format : {MTLPixelFormatR8Uint, MTLPixelFormatR16Uint, MTLPixelFormatR32Uint, MTLPixelFormatRG8Uint, MTLPixelFormatRG16Uint, MTLPixelFormatRG32Uint, MTLPixelFormatRGBA8Uint, MTLPixelFormatRGBA16Uint, MTLPixelFormatRGBA32Uint, MTLPixelFormatRGB10A2Uint})
+        whole |= texture.pixelFormat == format;
+    u32 kind = whole ? 2 : depth ? 1 : 0;
+    if (!convert[kind]) {
+        std::string source = std::string("#include <metal_stdlib>\nusing namespace metal;\nkernel void main0(texture2d<") + (whole ? "uint" : "float") +
+                             "> from [[texture(0)]], device uint *to [[buffer(0)]], uint2 at [[thread_position_in_grid]]) { float4 c = float4(from.read(at))" + (whole ? " / 255" : "") + ";" +
+                             (depth ? " c = float4(c.r < 1 ? pow(1 - c.r, 0.4) : 0);" : "") + " c.a = 1; to[at.y * from.get_width() + at.x] = pack_float_to_unorm4x8(saturate(c)); }";
+        convert[kind] = compute_pipeline(function_of(source.c_str(), MTLFunctionTypeKernel, "image conversion"), "image conversion");
+    }
+    if (texture.textureType != MTLTextureType2D) texture = [texture newTextureViewWithPixelFormat:texture.pixelFormat textureType:MTLTextureType2D levels:NSMakeRange(0, 1) slices:NSMakeRange(0, 1)];
     id<MTLBuffer> buffer = [device newBufferWithLength:(u64)width * height * 4 options:MTLResourceStorageModeShared];
-    [blit_encoder() copyFromTexture:texture sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(width, height, 1) toBuffer:buffer destinationOffset:0 destinationBytesPerRow:width * 4
-           destinationBytesPerImage:(u64)width * height * 4];
+    id<MTLComputeCommandEncoder> to = compute_encoder();
+    [to memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
+    [to setComputePipelineState:convert[kind]];
+    [to setTexture:texture atIndex:0];
+    [to setBuffer:buffer offset:0 atIndex:0];
+    [to dispatchThreads:MTLSizeMake(width, height, 1) threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
     render_drain();
     u32 *pixels = (u32 *)buffer.contents;
-    for (u64 k = 0; k < (u64)width * height; ++k) {
-        u32 p = pixels[k];
-        p = ten ? (p >> 2 & 0xFF) | (p >> 12 & 0xFF) << 8 | (p >> 22 & 0xFF) << 16 : p & 0xFFFFFF;
-        pixels[k] = (reversed ? (p & 0xFF) << 16 | (p & 0xFF00) | p >> 16 : p) | 0xFF000000u;
-    }
+    for (u64 k = 0; reversed && k < (u64)width * height; ++k) pixels[k] = (pixels[k] & 0xFF) << 16 | (pixels[k] & 0xFF00FF00) | (pixels[k] >> 16 & 0xFF);
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, width * 4, space, kCGImageAlphaNoneSkipLast);
     CGImageRef picture = CGBitmapContextCreateImage(context);
@@ -523,4 +547,18 @@ void image_save(id<MTLTexture> texture, bool reversed, const char *path) {
     CGColorSpaceRelease(space);
 }
 
-void images_print(void) { say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back", images.size(), made, bytes_total >> 20, loads, stores); }
+void images_written(u64 at, u64 size) {
+    overlapping(at, size, [&](Image *image) {
+        u64 start = MAX(at, image->address), end = MIN(at + size, image->address + image->bytes);
+        if (!image->on_gpu || (end - start) * 8 >= image->bytes) image->stale = true;
+    });
+}
+
+void images_print(void) {
+    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back", images.size(), made, bytes_total >> 20, loads, stores);
+    std::vector<std::pair<u32, std::string>> list;
+    for (auto &[text, count] : reasons) list.push_back({count, text});
+    std::sort(list.rbegin(), list.rend());
+    for (size_t k = 0; k < list.size() && k < 14; ++k) say("  %u times: %s", list[k].first, list[k].second.c_str());
+    reasons.clear();
+}

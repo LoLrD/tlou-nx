@@ -78,6 +78,8 @@ void memory_start(void);
 void files_start(void);
 void clock_start(void);
 void video_start(void);
+void input_start(void);
+u64 video_flips(void);
 void graphics_start(void);
 bool save_path(const char *path, char *out, size_t size);
 bool guest_path(const char *path, char *out, size_t size);

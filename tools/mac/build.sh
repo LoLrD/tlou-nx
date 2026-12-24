@@ -8,7 +8,7 @@ cd "$ROOT"
 export CCACHE_DIR="${CCACHE_DIR:-$HOME/work/tlou/ccache}" CCACHE_MAXSIZE=6G CCACHE_BASEDIR="$ROOT"
 export HEAVY_LOCK_DIR="$HOME/work/gtav/build.lock" HEAVY_QUEUE_DIR="$HOME/work/gtav/build.queue"
 source tools/mac/heavy_lock.sh
-SMALL=12
+SMALL=40
 start="$(date +%s)"
 if [ -n "${GENERATE:-}" ]; then
   nice -n 5 ../venv/bin/python base/recomp/generate.py ../data/CUSA00557/eboot.bin generated \

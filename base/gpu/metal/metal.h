@@ -35,7 +35,7 @@ struct Image {
     MTLPixelFormat format;
     id<MTLTexture> texture;
     std::vector<View> views;
-    bool on_gpu, is_depth, fresh;
+    bool on_gpu, is_depth, fresh, stale;
     u64 stencil, used;
 };
 
@@ -83,7 +83,6 @@ Span upload(const void *data, u64 size);
 void use_guest_memory(id<MTLCommandEncoder> encoder, bool write);
 Span guest_pages(void);
 void guest_written(u64 at, u64 size);
-u64 guest_write_order(u64 at, u64 size);
 void guest_wait(u64 at, u64 size);
 bool guest_read(void *context, u64 at, void *out, u64 size);
 bool guest_present(u64 at, u64 size);
@@ -113,3 +112,4 @@ void image_touch(Image *image);
 void image_save(id<MTLTexture> texture, bool reversed, const char *path);
 MTLPixelFormat color_format(AmdGpu::DataFormat data, AmdGpu::NumberFormat number);
 void images_print(void);
+void images_written(u64 at, u64 size);

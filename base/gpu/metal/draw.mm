@@ -282,7 +282,25 @@ bool pass_continues(const Pass &pass, const Bound *bounds) {
     return true;
 }
 
+void pass_save(void) {
+    static const char *chosen = getenv("SHOT_FOLDER");
+    static u32 number;
+    if (!chosen) return;
+    std::string folder = std::string(chosen) + "/frame";
+    mkdir(folder.c_str(), 0755);
+    for (u32 k = 0; k < 9; ++k) {
+        if (!attached[k]) continue;
+        char name[128];
+        snprintf(name, sizeof name, "/%03u-%s%u-%lux%lu-f%lu.png", number, k == 8 ? "depth" : "color", k, (unsigned long)attached[k].width, (unsigned long)attached[k].height, (unsigned long)attached[k].pixelFormat);
+        image_save(attached[k], false, (folder + name).c_str());
+    }
+    say("pass %u ends, %llu draws so far", number, drawn);
+    ++number;
+}
+
 void pass_begin(const Pass &pass) {
+    static u64 dumped = option("DUMP_FRAME", 0);
+    if (dumped && frame_number == dumped && encoder) pass_save();
     MTLRenderPassDescriptor *about = [MTLRenderPassDescriptor new];
     for (u32 k = 0; k < 8; ++k) {
         attached[k] = pass.colors[k].texture;

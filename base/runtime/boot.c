@@ -140,6 +140,7 @@ int main(int count, char **arguments) {
     load_image(image);
     game_patch(guest_image);
     video_start();
+    input_start();
     graphics_start();
     HostThread *game = host_thread_start(run_game, NULL, 4 << 20, "main");
     if (!game) stop("cannot start the main thread");
