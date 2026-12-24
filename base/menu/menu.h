@@ -24,9 +24,11 @@ typedef struct {
 } MenuItem;
 
 #define CHOICES(...) (const Choice[]) { __VA_ARGS__, {0} }
+#define LANGUAGE_OF_CONSOLE {"auto", {"Same as the console", "Как в консоли"}}
 #define OFF_ON CHOICES({"0", {"Off", "Выкл."}}, {"1", {"On", "Вкл."}})
 
 extern const MenuItem base_items[], game_items[];
+extern const Choice game_languages[];
 extern const u32 base_item_count, game_item_count;
 
 void menu_frame(void);

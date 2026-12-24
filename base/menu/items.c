@@ -1,6 +1,9 @@
 #include "menu.h"
 
 const MenuItem base_items[] = {
+    {PAGE_GAME, SET_GAME_LANGUAGE, {"Language", "Язык"},
+     {"Text, subtitles and speech. Counts more than the language chosen in the settings of the game itself.", "Текст, субтитры и озвучка. Важнее языка, выбранного в настройках самой игры."},
+     game_languages, true, NULL},
     {PAGE_GAME, SET_BUTTONS, {"Buttons", "Кнопки"},
      {"Nintendo: A confirms, B goes back, hints show the buttons of the console. PS4: by place, the bottom button confirms, signs of the PS4.",
       "Nintendo: A подтверждает, B возвращает, в подсказках кнопки консоли. PS4: по месту, подтверждает нижняя, в подсказках знаки PS4."},
