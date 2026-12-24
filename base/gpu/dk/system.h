@@ -18,6 +18,7 @@ void system_cache_flush(const void *at, uint64_t size);
 void system_cache_clean(const void *at, uint64_t size);
 void *system_window(void);
 bool system_gpu_problem(char *text, size_t size);
+uint64_t system_build(void);
 
 #ifdef __cplusplus
 }

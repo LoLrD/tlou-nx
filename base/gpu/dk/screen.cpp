@@ -1,4 +1,4 @@
-#include "dk.h"
+#include "calls.h"
 
 #include <string.h>
 
@@ -83,7 +83,7 @@ void cover_place(Cover &cover, const Panel *panel) {
         dkImageViewDefaults(&to, &images[slot]);
         dkCmdBufBarrier(list, DkBarrier_Full, DkInvalidateFlags_Image);
         dkCmdBufBlitImage(list, &from, &source, &to, &target, DkBlitFlag_FilterNearest | DkBlitFlag_ModePremultBlend, 0xFFFFFFFF);
-    });
+    }, call_add({.kind = CALL_SCREEN, .width = panel->width, .height = panel->height}));
 }
 
 }
@@ -107,7 +107,7 @@ void frame_end(const Screen *screen) {
         dkImageViewDefaults(&to, &images[slot]);
         if (blue_first) to.format = DkImageFormat_BGRA8_Unorm;
         dkCmdBufBlitImage(list, &from, &source, &to, &target, DkBlitFlag_FilterLinear, 0);
-    });
+    }, call_add({.kind = CALL_SCREEN, .width = SCREEN_WIDTH, .height = SCREEN_HEIGHT}));
     for (u32 k = 0; k < PANELS; ++k)
         if (const Panel *panel = panel_shown(k)) cover_place(covers[k], panel);
     render_submit();

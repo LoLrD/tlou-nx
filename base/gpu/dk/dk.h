@@ -110,8 +110,6 @@ u64 batch_done(void);
 void late_read(u64 at, u64 size);
 void late_wrote(u64 at, u64 size);
 void gpu_stamp(u64 hash, u32 stage, u32 width, u32 height);
-constexpr u64 CALL_COMPUTE = 0, CALL_PASS = 1;
-void gpu_call(u64 hash, u64 vertex, u32 count, u32 width, u32 height);
 void gpu_watch(void);
 DkQueue queue_main(void);
 

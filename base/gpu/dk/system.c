@@ -25,8 +25,8 @@ void *system_window(void) { return nwindowGetDefault(); }
 
 static NvNotification notice;
 static NvError problem;
-static bool problem_known;
 static Result problem_result;
+static bool problem_known;
 
 Result __real_nvGpuChannelGetErrorNotification(NvGpuChannel *channel, NvNotification *out);
 Result __wrap_nvGpuChannelGetErrorNotification(NvGpuChannel *channel, NvNotification *out) {
@@ -42,12 +42,38 @@ Result __wrap_nvGpuChannelGetErrorNotification(NvGpuChannel *channel, NvNotifica
     return result;
 }
 
+static const char *notice_name(uint32_t number) {
+    switch (number) {
+    case NvNotificationType_FifoErrorIdleTimeout: return "it hung";
+    case NvNotificationType_GrErrorSwNotify: return "error inside the graphics unit, not a hang and not a bad address";
+    case NvNotificationType_GrSemaphoreTimeout: return "a semaphore was not released in time";
+    case NvNotificationType_GrIllegalNotify: return "illegal notify";
+    case NvNotificationType_FifoErrorMmuErrFlt: return "bad address";
+    case NvNotificationType_PbdmaError: return "broken command words";
+    case NvNotificationType_ResetChannelVerifError: return "the channel was reset";
+    default: return "unknown notice";
+    }
+}
+
 bool system_gpu_problem(char *text, size_t size) {
     static const char *const names[] = {"no details", "page fault", "wrong command", "command list refused", "timeout"};
-    if (!__atomic_load_n(&problem_known, __ATOMIC_ACQUIRE)) return false;
+    if (!__atomic_load_n(&problem_known, __ATOMIC_ACQUIRE)) return (void)snprintf(text, size, "nothing from the GPU"), false;
     const u32 *more = problem.info;
-    int length = snprintf(text, size, "%s, notice %u %u, details %#x", R_SUCCEEDED(problem_result) && problem.type < sizeof names / sizeof *names ? names[problem.type] : "unknown", notice.info32, notice.info16, problem_result);
-    if (R_SUCCEEDED(problem_result) && problem.type == 1) snprintf(text + length, size - (size_t)length, ", %s at %#x%08x, info %#x", more[3] == 2 ? "write" : "read", more[1], more[2], more[0]);
-    else snprintf(text + length, size - (size_t)length, ", type %u: %#x %#x %#x %#x %#x", problem.type, more[0], more[1], more[2], more[3], more[4]);
+    int length = snprintf(text, size, "%s (notice %u)", notice_name(notice.info32), notice.info32);
+    text += length, size -= (size_t)length;
+    if (R_FAILED(problem_result)) snprintf(text, size, ", the system gives no details: %#x", problem_result);
+    else if (problem.type == 1) snprintf(text, size, ", page fault: %s at %#x%08x, info %#x", more[3] == 2 ? "write" : "read", more[1], more[2], more[0]);
+    else if (problem.type == 2) snprintf(text, size, ", wrong command: class %#x method %#x data %#x %#x, interrupt %#x", more[4], more[1] & 0xFFFF, more[3], more[2], more[0]);
+    else snprintf(text, size, ", %s, type %u: %#x %#x %#x %#x %#x", problem.type < sizeof names / sizeof *names ? names[problem.type] : "unknown", problem.type, more[0], more[1], more[2], more[3], more[4]);
     return true;
+}
+
+uint64_t system_build(void) {
+    extern const char _start[];
+    MemoryInfo about;
+    u32 page;
+    uint64_t hash = 0xCBF29CE484222325;
+    if (R_FAILED(svcQueryMemory(&about, &page, (u64)_start))) return 0;
+    for (const uint64_t *at = (const uint64_t *)about.addr, *end = at + about.size / 8; at < end; ++at) hash = (hash ^ *at) * 0x100000001B3;
+    return hash;
 }

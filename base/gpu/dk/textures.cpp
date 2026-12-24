@@ -1,4 +1,4 @@
-#include "dk.h"
+#include "calls.h"
 
 #include <algorithm>
 #include <map>
@@ -113,7 +113,7 @@ void load(Image *image) {
                 DkImageView view = part(image, k, s);
                 DkImageRect rect = {0, 0, 0, shrink(surface.width, k), shrink(surface.height, k), surface.volume ? level.slices : 1};
                 DkCopyBuf source = {span.gpu + slice * s, (u32)row, (u32)slice};
-                put([=](DkCmdBuf to) { dkCmdBufCopyBufferToImage(to, &source, &view, &rect, 0); });
+                put([=](DkCmdBuf to) { dkCmdBufCopyBufferToImage(to, &source, &view, &rect, 0); }, call_add({.kind = CALL_PICTURE, .width = rect.width, .height = rect.height, .hash = image->address}));
             }
         }
         barrier_wanted();
@@ -151,7 +151,7 @@ void store(Image *image) {
             DkImageView view = part(image, k, s);
             DkImageRect rect = {0, 0, 0, shrink(surface.width, k), shrink(surface.height, k), surface.volume ? level.slices : 1};
             DkCopyBuf target = {span.gpu + slice * s, (u32)row, (u32)slice};
-            put([=](DkCmdBuf to) { dkCmdBufCopyImageToBuffer(to, &view, &rect, &target, 0); });
+            put([=](DkCmdBuf to) { dkCmdBufCopyImageToBuffer(to, &view, &rect, &target, 0); }, call_add({.kind = CALL_PICTURE, .width = rect.width, .height = rect.height, .hash = image->address}));
         }
     }
     std::vector<u8> plain;
@@ -253,7 +253,7 @@ void resize(Image *image, const Surface &wanted) {
         for (u32 s = 0; s < before.surface.layers; ++s) {
             DkImageView from = part(&before, k, s), to = part(image, k, s);
             DkImageRect rect = {0, 0, 0, std::min(shrink(before.surface.width, k), shrink(wanted.width, k)), std::min(shrink(before.surface.height, k), shrink(wanted.height, k)), 1};
-            put([=](DkCmdBuf list) { dkCmdBufCopyImage(list, &from, &rect, &to, &rect, 0); });
+            put([=](DkCmdBuf list) { dkCmdBufCopyImage(list, &from, &rect, &to, &rect, 0); }, call_add({.kind = CALL_PICTURE, .width = rect.width, .height = rect.height, .hash = image->address}));
         }
     barrier_wanted();
     image->bytes = surface_layout(&image->surface, image->levels);
@@ -412,7 +412,7 @@ void images_start(void) {
         dkImageViewDefaults(&view, &empty[k]);
         DkImageRect rect = {0, 0, 0, 1, 1, 1};
         DkCopyBuf source = {black.gpu, 0, 0};
-        put([=](DkCmdBuf to) { dkCmdBufCopyBufferToImage(to, &source, &view, &rect, 0); });
+        put([=](DkCmdBuf to) { dkCmdBufCopyBufferToImage(to, &source, &view, &rect, 0); }, call_add({.kind = CALL_PICTURE, .width = 1, .height = 1}));
         nothing[k][0] = descriptor_image(view, false);
         nothing[k][1] = descriptor_image(view, true);
     }
@@ -609,7 +609,7 @@ bool images_copy(u64 to, u64 from, u64 size) {
         for (u32 layer = 0; layer < (source->surface.volume ? 1 : source->surface.layers); ++layer) {
             DkImageView a = part(source, level, layer), b = part(target, level, layer);
             DkImageRect rect = {0, 0, 0, shrink(source->surface.width, level), shrink(source->surface.height, level), source->surface.volume ? shrink(source->surface.depth, level) : 1};
-            put([=](DkCmdBuf list) { dkCmdBufCopyImage(list, &a, &rect, &b, &rect, 0); });
+            put([=](DkCmdBuf list) { dkCmdBufCopyImage(list, &a, &rect, &b, &rect, 0); }, call_add({.kind = CALL_PICTURE, .width = rect.width, .height = rect.height, .hash = target->address}));
         }
     barrier_wanted();
     target->used = frame_number;

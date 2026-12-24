@@ -16,9 +16,15 @@ u64 reserved, announced, waits;
 u8 *ring;
 bool threaded;
 DkCmdBuf target;
+void (*after)(DkCmdBuf commands, u32 number);
 
-void run(Record *record) { record->run(record + 1, target); }
+template <bool STEPS>
+void run(Record *record) {
+    record->run(record + 1, target);
+    if (STEPS && record->call) after(target, record->call);
+}
 
+template <bool STEPS>
 void worker(void *unused) {
     u64 at = 0;
     for (;;) {
@@ -33,7 +39,7 @@ void worker(void *unused) {
         while (at != end) {
             Record *record = (Record *)(ring + at % ROOM);
             u32 size = record->size;
-            if (record->run) run(record);
+            if (record->run) run<STEPS>(record);
             at += size;
             __atomic_store_n(&done, at, __ATOMIC_RELEASE);
         }
@@ -74,7 +80,7 @@ void *stream_room(u32 size) {
 }
 
 void stream_publish(void) {
-    if (!threaded) return run((Record *)ring);
+    if (!threaded) return after ? run<true>((Record *)ring) : run<false>((Record *)ring);
     if (reserved - announced >= BATCH) stream_flush();
 }
 
@@ -87,8 +93,9 @@ void stream_flush(void) {
     host_wake(&bell, false);
 }
 
-void stream_start(bool second_thread) {
+void stream_start(bool second_thread, void (*after_call)(DkCmdBuf commands, u32 number)) {
     ring = (u8 *)aligned_alloc(64, ROOM);
     threaded = second_thread;
-    if (threaded && !host_thread_start(worker, NULL, 256 << 10, "gpu recorder", HOST_PRIORITY_GPU, HOST_ANY_CORE)) stop("cannot start the GPU recorder");
+    after = after_call;
+    if (threaded && !host_thread_start(after ? worker<true> : worker<false>, NULL, 256 << 10, "gpu recorder", HOST_PRIORITY_GPU, HOST_ANY_CORE)) stop("cannot start the GPU recorder");
 }

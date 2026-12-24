@@ -29,7 +29,7 @@ void constants_fill(Span block, u32 at, u64 from, u64 room, u32 bytes) {
     DkGpuAddr source = guest_gpu(from, inside, false);
     barrier_wanted();
     barrier_place();
-    put([=](DkCmdBuf to) { dkCmdBufCopyBuffer(to, source, block.gpu + at, inside); });
+    put([=](DkCmdBuf to) { dkCmdBufCopyBuffer(to, source, block.gpu + at, inside); }, call_add({.kind = CALL_COPY, .count = inside, .hash = block.gpu + at, .other = source}));
     barrier_wanted();
     ++constants_copied;
 }

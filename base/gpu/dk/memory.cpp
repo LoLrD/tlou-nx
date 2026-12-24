@@ -1,4 +1,4 @@
-#include "dk.h"
+#include "calls.h"
 
 #include <algorithm>
 #include <deque>
@@ -56,11 +56,6 @@ struct Batch {
     u32 first_call, last_call;
 };
 
-struct Call {
-    u64 hash, vertex;
-    u32 count, width, height;
-};
-
 struct ListChunk {
     ListChunk *next;
     size_t size;
@@ -78,7 +73,7 @@ struct ImageBlock {
 };
 
 DkQueue queue;
-Batch *current;
+Batch *current, *submitting;
 std::vector<Batch *> idle;
 std::vector<Block> spare;
 Block arena;
@@ -99,10 +94,8 @@ u8 *mapped;
 SystemMap *maps;
 u64 mapped_chunks, image_bytes, arena_count;
 bool lists_known, light_cache;
-constexpr u32 CALLS = 65536, CALLS_SHOWN = 40, CALLS_BEFORE = 12, PASSED = 2 * sizeof(Stamp);
-Call calls[CALLS];
-u32 calls_made, calls_marked;
-bool computed;
+constexpr u32 PASSED = 2 * sizeof(Stamp);
+constexpr u64 RAISE_NS = 2000000000, STOPPING_NS = 10000000000;
 
 void take(u32 *lock) {
     u32 seen = 0;
@@ -189,8 +182,7 @@ void batch_begin(void) {
     if (!current) current = batch_make();
     current->number = batch_number;
     pending.finished(batch_done());
-    current->first_call = calls_marked = calls_made;
-    computed = false;
+    current->first_call = calls_begin(current->stamps.gpu + PASSED);
     batch_began = host_now();
     ++flush_round;
     put([batch = current](DkCmdBuf) {
@@ -208,27 +200,14 @@ void batch_begin(void) {
     hazards.passed();
 }
 
-void batch_dissect(const Batch *batch) {
+void batch_check(const Batch *batch) {
     u32 passed = (u32)((const volatile Stamp *)(batch->stamps.cpu + PASSED))->value;
-    if (passed == batch->last_call) return;
-    char text[256] = "nothing from the channel";
-    system_gpu_problem(text, sizeof text);
-    say("the GPU stopped: %s; batch %llu, %u of %u calls surely finished", text, batch->number, passed - batch->first_call, batch->last_call - batch->first_call);
-    std::string all;
-    u32 before = std::min(passed - batch->first_call, CALLS_BEFORE);
-    for (u32 k = passed - before; k != batch->last_call && k - passed + before < CALLS_SHOWN; ++k) {
-        const Call &call = calls[k % CALLS];
-        const char *kind = call.vertex == CALL_COMPUTE ? "compute" : call.vertex == CALL_PASS ? "pass" : "draw";
-        snprintf(text, sizeof text, "  call %u%s: %s %016llx, vertex shader %016llx, count %u, %ux%u\n", k - batch->first_call, k == passed ? " <- not finished" : "", kind, call.hash, call.vertex, call.count, call.width, call.height);
-        all += text;
-    }
-    host_log(all.data(), all.size());
-    stop("the GPU stopped in batch %llu", batch->number);
+    if (passed != batch->last_call) calls_stopped({batch->number, batch->first_call, passed, batch->last_call});
 }
 
 void batch_finish(Batch *batch) {
     if (dkFenceWait(&batch->fence, -1) != DkResult_Success) say("GPU batch %llu did not finish", batch->number);
-    if (dkQueueIsInErrorState(queue)) batch_dissect(batch);
+    if (dkQueueIsInErrorState(queue)) batch_check(batch);
     const volatile Stamp *stamps = (const volatile Stamp *)batch->stamps.cpu;
     u64 from = std::max((u64)stamps[0].time, gpu_last), to = stamps[1].time;
     if (to > from) __atomic_add_fetch(&gpu_busy, dkTimestampToNs(to - from), __ATOMIC_RELAXED), gpu_last = to;
@@ -320,6 +299,7 @@ void image_drop(DkImage *image) {
 
 static void barrier_emit(bool full) {
     waits_full += full;
+    calls_wait(full ? WAIT_FULL : WAIT_LIGHT);
     put([=](DkCmdBuf to) { dkCmdBufBarrier(to, full ? DkBarrier_Full : DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | (full ? DkInvalidateFlags_L2Cache : 0)); });
 }
 
@@ -354,15 +334,17 @@ void render_submit(void) {
     if (!current) return;
     gpu_stamp(0, PAUSE, 0, 0);
     Batch *batch = current;
-    batch->last_call = calls_made;
+    batch->last_call = calls_end();
     current = nullptr;
     ++batch_number;
     put([=](DkCmdBuf to) {
         dkCmdBufReportValue(to, batch->last_call, batch->stamps.gpu + PASSED);
         dkCmdBufReportCounter(to, DkCounter_Timestamp, batch->stamps.gpu + sizeof(Stamp));
+        submitting = batch;
         dkQueueSubmitCommands(queue, dkCmdBufFinishList(to));
         dkQueueSignalFence(queue, &batch->fence, true);
         dkQueueFlush(queue);
+        submitting = nullptr;
         take(&guard);
         sent.push_back(batch);
         give(&guard);
@@ -370,6 +352,7 @@ void render_submit(void) {
         host_wake(&sent_count, true);
     });
     stream_flush();
+    if (calls_alone() && batch_number > 2) wait_batch(batch_number - 2);
 }
 
 void render_job(void) { ++flush_round; }
@@ -502,7 +485,7 @@ void render_write(u64 at, const u32 *values, u32 count, bool same) {
     if (to == DK_GPU_ADDR_INVALID) return;
     barrier_place();
     Span from = upload(values, count * 4);
-    put([=](DkCmdBuf list) { dkCmdBufCopyBuffer(list, from.gpu, to, count * 4); });
+    put([=](DkCmdBuf list) { dkCmdBufCopyBuffer(list, from.gpu, to, count * 4); }, call_add({.kind = CALL_COPY, .count = count * 4, .hash = to, .other = from.gpu}));
     barrier_wanted();
     guest_written(at, count * 4);
 }
@@ -514,7 +497,7 @@ void render_copy(u64 to, u64 from, u64 size) {
     if (source == DK_GPU_ADDR_INVALID || target == DK_GPU_ADDR_INVALID) return;
     barrier_wanted();
     barrier_place();
-    put([=](DkCmdBuf list) { dkCmdBufCopyBuffer(list, source, target, (u32)size); });
+    put([=](DkCmdBuf list) { dkCmdBufCopyBuffer(list, source, target, (u32)size); }, call_add({.kind = CALL_COPY, .count = (u32)size, .hash = target, .other = source}));
     barrier_wanted();
     guest_written(to, size);
 }
@@ -530,7 +513,10 @@ void render_fill(u64 to, u32 value, u64 size) {
     for (u64 k = 0; k + 4 <= piece; k += 4) memcpy(data + k, &value, 4);
     barrier_wanted();
     barrier_place();
-    for (u64 done = 0; done < size; done += piece) put([=](DkCmdBuf list) { dkCmdBufCopyBuffer(list, from.gpu, target + done, (u32)std::min(piece, size - done)); });
+    for (u64 done = 0; done < size; done += piece) {
+        u32 now = (u32)std::min(piece, size - done);
+        put([=](DkCmdBuf list) { dkCmdBufCopyBuffer(list, from.gpu, target + done, now); }, call_add({.kind = CALL_COPY, .count = now, .hash = target + done, .other = from.gpu}));
+    }
     barrier_wanted();
     guest_written(to, size);
 }
@@ -612,7 +598,7 @@ bool render_start(void) {
     light_cache = option(SET_LIGHT_CACHE);
     lists_known = lists_check();
     say(lists_known ? "deko3d: command lists reuse their memory" : "deko3d: command lists have another layout and lose their memory");
-    stream_start(option(SET_RENDER_THREADS) > 1);
+    stream_start(option(SET_RENDER_THREADS) > 1, calls_start());
     SwitchSpace space = switch_game_space();
     space_base = space.base;
     if (u32 problem = system_window_reserve(device, WINDOW + REACH, &space_gpu)) stop("no GPU addresses for the game's memory: %#x", problem);
@@ -691,19 +677,11 @@ void gpu_stamp(u64 hash, u32 stage, u32 width, u32 height) {
     put([=](DkCmdBuf to) { dkCmdBufReportCounter(to, DkCounter_Timestamp, at); });
 }
 
-void gpu_call(u64 hash, u64 vertex, u32 count, u32 width, u32 height) {
-    if (computed == !!vertex || (vertex && calls_made != calls_marked)) {
-        put([made = calls_made, at = current->stamps.gpu + PASSED](DkCmdBuf to) { dkCmdBufReportValue(to, made, at); });
-        calls_marked = calls_made;
-        computed = !vertex;
-    }
-    calls[calls_made++ % CALLS] = {hash, vertex, count, width, height};
-}
-
 extern "C" _Noreturn void __wrap__ZN2dk6detail10RaiseErrorE8DkResult(DkResult result) {
-    host_sleep(2000000000);
-    char text[256] = "nothing from the channel";
-    system_gpu_problem(text, sizeof text);
+    host_sleep(RAISE_NS);
+    if (calls_stopping()) host_sleep(STOPPING_NS);
+    char text[256];
+    if (system_gpu_problem(text, sizeof text) && submitting) batch_check(submitting);
     stop("deko3d gave up with %d: %s", (int)result, text);
 }
 

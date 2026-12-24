@@ -134,11 +134,12 @@ void pass_begin(const Pass &pass) {
     u32 clears = pass.depth.clear;
     for (const Target &color : pass.colors) clears += color.clear;
     batch_open();
-    gpu_call(0, CALL_PASS, clears, pass.width, pass.height);
+    u32 call = call_add({.kind = CALL_PASS, .count = clears, .width = pass.width, .height = pass.height});
     for (const Target &color : pass.colors)
         if (color.image) hazards.image(color.image->marks, Use::Draw);
     if (pass.depth.image) hazards.image(pass.depth.image->marks, Use::Draw);
     hazards_place(false);
+    call_waited(call);
     struct Targets {
         DkImageView views[9];
         float colors[8][4];
@@ -167,10 +168,9 @@ void pass_begin(const Pass &pass) {
     about.height = pass.height;
     put([=](DkCmdBuf to) {
         const DkImageView *colors[8];
-        bool any = about.clear_depth;
-        for (u32 k = 0; k < about.count; ++k) colors[k] = &about.views[about.present[k] ? k : about.count - 1], any |= about.clears[k];
+        for (u32 k = 0; k < about.count; ++k) colors[k] = &about.views[about.present[k] ? k : about.count - 1];
         dkCmdBufBindRenderTargets(to, colors, about.count, about.depth ? &about.views[8] : NULL);
-        if (!any) return;
+        if (!clears) return;
         DkViewport whole = {0, 0, (float)about.width, (float)about.height, 0, 1};
         DkScissor all = {0, 0, about.width, about.height};
         dkCmdBufSetViewports(to, 0, &whole, 1);
@@ -185,7 +185,7 @@ void pass_begin(const Pass &pass) {
             else dkCmdBufClearColor(to, k, DkColorMask_RGBA, color);
         }
         if (about.clear_depth) dkCmdBufClearDepthStencil(to, true, about.far, about.stencil ? 255 : 0, about.mark);
-    });
+    }, call);
     state_known = false;
     memcpy(attached, wished, sizeof attached);
     attached_batch = batch_number;

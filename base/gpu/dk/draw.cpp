@@ -74,7 +74,6 @@ void dispatch_send(const GpuState *state, Stage &stage, const Bound &bound, cons
     if (!groups) hazards.range(arguments, 12, false);
     hazards_place(!groups);
     gpu_stamp(stage.shader->pack->hash, 6, 0, 0);
-    gpu_call(stage.shader->pack->hash, 0, groups ? groups[0] : 0, groups ? groups[1] : 0, groups ? groups[2] : 0);
     u32 split = stage.shader->pack->split;
     bool fast = stage.shader->fast && aligned && (groups || split == 1);
     dispatched_fast += fast;
@@ -84,11 +83,12 @@ void dispatch_send(const GpuState *state, Stage &stage, const Bound &bound, cons
     u32 counts[3] = {};
     for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
     u32 x = counts[0] * (fast ? split : 1), y = counts[1], z = counts[2];
+    u32 call = call_add({.kind = CALL_COMPUTE, .count = x, .width = y, .height = z, .hash = stage.shader->pack->hash, .arguments = arguments, .fast = fast});
     put([=](DkCmdBuf to) {
         dkCmdBufBindShaders(to, DkStageFlag_Compute, &code, 1);
         if (x) dkCmdBufDispatchCompute(to, x, y, z);
         else dkCmdBufDispatchComputeIndirect(to, indirect);
-    });
+    }, call);
     ++dispatched;
 }
 
@@ -167,7 +167,14 @@ void render_draw(const GpuState *state, const Draw *draw) {
     static const bool light = option(SET_LIGHT_WAITS);
     hazards_place(draw->indirect || (draw->indexed && !light));
     gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
-    gpu_call(stages[1].shader ? stages[1].shader->pack->hash : 0, stages[0].shader->pack->hash, draw->indirect ? 0 : draw->count, pass.width, pass.height);
+    u32 call = call_add({.kind = CALL_DRAW,
+                         .count = draw->indirect ? draws : draw->count,
+                         .width = pass.width,
+                         .height = pass.height,
+                         .hash = stages[1].shader ? stages[1].shader->pack->hash : 0,
+                         .other = stages[0].shader->pack->hash,
+                         .arguments = draw->indirect ? draw->arguments : 0,
+                         .fast = stages[1].shader && codes[1] == stages[1].shader->fast});
     state_set(registers, pass);
     programs_set(codes[0], codes[1]);
     DkPrimitive shape = primitive(registers.primitive_type);
@@ -180,13 +187,13 @@ void render_draw(const GpuState *state, const Draw *draw) {
                 if (indexed) dkCmdBufDrawIndexedIndirect(to, shape, arguments + (u64)k * stride);
                 else dkCmdBufDrawIndirect(to, shape, arguments + (u64)k * stride);
             }
-        });
+        }, call);
     } else {
         u32 count = draw->count, instances = draw->instances;
         put([=](DkCmdBuf to) {
             if (indexed) dkCmdBufDrawIndexed(to, shape, count, instances, 0, 0, 0);
             else dkCmdBufDraw(to, shape, count, instances, 0, 0);
-        });
+        }, call);
     }
     ++drawn;
     for (const Target &color : pass.colors)
@@ -234,6 +241,7 @@ void render_present(const Screen *screen) {
     late.frame(frame_number);
     frame_end(screen);
     gpu_watch();
+    calls_frame();
     static u64 every = option(SET_PRINT_EVERY);
     if (frame_number % every) return;
     say("frame %llu: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, stages %llu, kind %llu, empty %llu, mode %llu, empty effects %llu", frame_number, drawn, dispatched, skipped[SKIP_SHADER], skipped[SKIP_TARGET], skipped[SKIP_STAGES],
