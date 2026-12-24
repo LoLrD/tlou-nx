@@ -42,6 +42,24 @@ Result __wrap_nvGpuChannelGetErrorNotification(NvGpuChannel *channel, NvNotifica
     return result;
 }
 
+Result __real_nvGpuChannelAppendEntry(NvGpuChannel *channel, iova_t at, size_t count, u32 flags, u32 threshold);
+Result __wrap_nvGpuChannelAppendEntry(NvGpuChannel *channel, iova_t at, size_t count, u32 flags, u32 threshold) {
+    commands_sent(at, (uint32_t)count, flags);
+    return __real_nvGpuChannelAppendEntry(channel, at, count, flags, threshold);
+}
+
+void *system_queue_commands(void *queue, uint32_t size) {
+    struct Head {
+        void *device;
+        u32 id, flags, state;
+        NvGpuChannel channel;
+    };
+    DkMemBlock block = (DkMemBlock)((char *)queue + sizeof(struct Head));
+    return dkMemBlockGetSize(block) == size ? block : NULL;
+}
+
+uint32_t system_gpu_notice(void) { return __atomic_load_n(&problem_known, __ATOMIC_ACQUIRE) ? notice.info32 : 0; }
+
 static const char *notice_name(uint32_t number) {
     switch (number) {
     case NvNotificationType_FifoErrorIdleTimeout: return "it hung";

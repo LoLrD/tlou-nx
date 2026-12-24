@@ -5,12 +5,14 @@
 #include <string>
 
 #include "memory_switch.h"
+#include "sent.h"
 #include "system.h"
 
 namespace {
 
 constexpr u32 CALLS = 16384, SHOWN = 48, BEFORE = 20;
 constexpr u64 PAST = 300;
+constexpr u32 BROKEN_LIST = 32;
 
 Call calls[CALLS];
 u32 made, marked;
@@ -20,6 +22,7 @@ DkGpuAddr mark_at;
 
 bool armed, begun, by_hand;
 u64 stopped_frame;
+u32 stopped_notice;
 std::vector<u64> suspects;
 
 bool stepping, stopping;
@@ -49,7 +52,7 @@ bool trace_take(void) {
     FILE *file = fopen(switch_trace_file(), "r");
     if (!file) return false;
     u64 build = 0, key;
-    bool whole = fscanf(file, "build %llx frame %llu", &build, &stopped_frame) == 2;
+    bool whole = fscanf(file, "build %llx frame %llu notice %u", &build, &stopped_frame, &stopped_notice) == 3;
     while (whole && fscanf(file, " %llx", &key) == 1) suspects.push_back(key);
     fclose(file);
     bool taken = !remove(switch_trace_file()), ours = whole && build == system_build();
@@ -60,7 +63,7 @@ bool trace_take(void) {
 void trace_leave(u32 from, u32 end) {
     FILE *file = fopen(switch_trace_file(), "w");
     if (!file) return say("no trace of the stop on the card, the next start will be an ordinary one");
-    fprintf(file, "build %016llx frame %llu\n", (u64)system_build(), frame_number);
+    fprintf(file, "build %016llx frame %llu notice %u\n", (u64)system_build(), frame_number, system_gpu_notice());
     for (u32 k = from; k != end; ++k) fprintf(file, "%016llx\n", key_of(call_of(k)));
     fclose(file);
 }
@@ -116,9 +119,10 @@ CallHook calls_start(void) {
     record_start();
     by_hand = option(SET_GPU_STEPS);
     bool traced = trace_take();
-    armed = by_hand || traced;
+    armed = by_hand || (traced && stopped_notice != BROKEN_LIST);
+    sent_start(by_hand || traced || option(SET_GPU_LISTS));
     if (by_hand) say("GPU steps: every call waits for the one before, as the settings say");
-    else if (traced) say("GPU steps: the GPU stopped at frame %llu of the last run; from the first use of its %zu suspects every call waits for the one before", stopped_frame, suspects.size());
+    else if (armed) say("GPU steps: the GPU stopped at frame %llu of the last run; from the first use of its %zu suspects every call waits for the one before", stopped_frame, suspects.size());
     return armed ? step : nullptr;
 }
 
@@ -171,6 +175,7 @@ bool calls_stopping(void) { return __atomic_load_n(&stopping, __ATOMIC_ACQUIRE);
 void calls_stopped(Stopped &stopped) {
     const CallRange &range = stopped.range;
     __atomic_store_n(&stopping, true, __ATOMIC_RELEASE);
+    stopped_known(stopped);
     char text[256];
     system_gpu_problem(text, sizeof text);
     u32 begin = suspects_begin(range), end = suspects_end(range);
@@ -179,6 +184,7 @@ void calls_stopped(Stopped &stopped) {
     if (alone) say("GPU steps were on: the call below stopped it, or the commands that set it up");
     else say("only marks, no waits: one of the calls with > stopped it%s", begin == range.passed ? "" : ", or one of those with ?, compute that no wait held back and that a mark does not wait for");
     list_print(range, begin, end);
+    sent_print(stopped.first_sent);
     trace_leave(begin, end);
     std::vector<Call> list;
     for (u32 k = range.first; k != range.last; ++k) list.push_back(call_of(k));

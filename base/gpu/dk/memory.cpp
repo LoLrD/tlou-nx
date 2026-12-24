@@ -10,6 +10,7 @@
 
 #include "../pm4/pending.h"
 #include "memory_switch.h"
+#include "sent.h"
 #include "system.h"
 
 DkDevice device;
@@ -19,7 +20,7 @@ Hazards hazards;
 namespace {
 
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
-constexpr u32 PAUSE = 7;
+constexpr u32 PAUSE = 7, QUEUE_ROOM = 1 << 20;
 constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, BOUNDLESS = 1 << 20;
 
 struct Label {
@@ -55,6 +56,7 @@ struct Batch {
     u64 number;
     u32 first_call, last_call;
     DkCmdList list;
+    u64 first_sent, end_sent;
 };
 
 struct ListChunk {
@@ -77,7 +79,7 @@ DkQueue queue;
 Batch *current, *submitting;
 std::vector<Batch *> idle;
 std::vector<Block> spare;
-Block arena;
+Block arena, queue_commands;
 std::deque<Batch *> sent;
 Pending pending;
 u32 guard, sent_count, wants_barrier = 1;
@@ -202,10 +204,16 @@ void batch_begin(void) {
 }
 
 void memory_list(const Batch *batch, std::vector<Memory> &out) {
-    out.push_back({batch->own.gpu, batch->own.cpu, COMMAND_ROOM, MEMORY_COMMANDS});
-    out.push_back({batch->stamps.gpu, batch->stamps.cpu, 4096, MEMORY_OTHER});
-    for (const Block &block : batch->extra) out.push_back({block.gpu, block.cpu, dkMemBlockGetSize(block.memory), MEMORY_COMMANDS});
-    for (const Block &block : batch->big) out.push_back({block.gpu, block.cpu, dkMemBlockGetSize(block.memory), MEMORY_UPLOAD});
+    take(&guard);
+    std::vector<const Batch *> all(sent.begin(), sent.end());
+    give(&guard);
+    all.push_back(batch);
+    for (const Batch *one : all) {
+        out.push_back({one->own.gpu, one->own.cpu, COMMAND_ROOM, MEMORY_COMMANDS});
+        out.push_back({one->stamps.gpu, one->stamps.cpu, 4096, MEMORY_OTHER});
+        for (const Block &block : one->extra) out.push_back({block.gpu, block.cpu, dkMemBlockGetSize(block.memory), MEMORY_COMMANDS});
+        for (const Block &block : one->big) out.push_back({block.gpu, block.cpu, dkMemBlockGetSize(block.memory), MEMORY_UPLOAD});
+    }
     for (u64 slot = 0, run = 0; slot < WINDOW / SWITCH_CHUNK; slot += run ? run : 1) {
         for (run = 0; slot + run < WINDOW / SWITCH_CHUNK && mapped[slot + run];) ++run;
         if (run) out.push_back({space_gpu + slot * SWITCH_CHUNK, (const u8 *)space_base + slot * SWITCH_CHUNK, run * SWITCH_CHUNK, MEMORY_GAME});
@@ -215,7 +223,7 @@ void memory_list(const Batch *batch, std::vector<Memory> &out) {
 void batch_check(const Batch *batch) {
     u32 passed = (u32)((const volatile Stamp *)(batch->stamps.cpu + PASSED))->value;
     if (passed == batch->last_call) return;
-    Stopped stopped = {.range = {batch->number, batch->first_call, passed, batch->last_call}, .list = batch->list, .mark = batch->stamps.gpu + PASSED};
+    Stopped stopped = {.range = {batch->number, batch->first_call, passed, batch->last_call}, .list = batch->list, .first_sent = batch->first_sent, .mark = batch->stamps.gpu + PASSED};
     memory_list(batch, stopped.memory);
     calls_stopped(stopped);
 }
@@ -232,6 +240,7 @@ void batch_finish(Batch *batch) {
         if (label.signal) gpu_event(label.event);
     }
     gpu_labels_done((u32)batch->labels.size());
+    sent_check(batch->number, batch->first_sent, batch->end_sent);
     for (const Block &block : batch->big) dkMemBlockDestroy(block.memory);
     for (const Block &block : batch->extra) dkMemBlockDestroy(block.memory);
     batch->big.clear();
@@ -343,6 +352,18 @@ void hazards_place(bool commands_read) {
 }
 
 DkQueue queue_main(void) { return queue; }
+
+const u32 *commands_cpu(DkGpuAddr at, u64 size, bool *lasting) {
+    auto inside = [=](const Block &block) { return at >= block.gpu && at + size <= block.gpu + dkMemBlockGetSize(block.memory) ? (const u32 *)(block.cpu + (at - block.gpu)) : nullptr; };
+    *lasting = false;
+    if (const u32 *found = queue_commands.memory ? inside(queue_commands) : nullptr) return found;
+    if (!submitting) return nullptr;
+    *lasting = true;
+    if (const u32 *found = inside(submitting->own)) return found;
+    for (const Block &block : submitting->extra)
+        if (const u32 *found = inside(block)) return found;
+    return nullptr;
+}
 u64 batch_done(void) { return __atomic_load_n(&completed, __ATOMIC_ACQUIRE); }
 
 void render_submit(void) {
@@ -357,9 +378,11 @@ void render_submit(void) {
         dkCmdBufReportCounter(to, DkCounter_Timestamp, batch->stamps.gpu + sizeof(Stamp));
         submitting = batch;
         batch->list = dkCmdBufFinishList(to);
+        batch->first_sent = sent_now();
         dkQueueSubmitCommands(queue, batch->list);
         dkQueueSignalFence(queue, &batch->fence, true);
         dkQueueFlush(queue);
+        batch->end_sent = sent_now();
         submitting = nullptr;
         take(&guard);
         sent.push_back(batch);
@@ -606,12 +629,16 @@ bool render_start(void) {
     if (!device) return false;
     DkQueueMaker way;
     dkQueueMakerDefaults(&way, device);
-    way.commandMemorySize = 1 << 20;
+    way.commandMemorySize = QUEUE_ROOM;
     way.flushThreshold = 1 << 17;
     way.perWarpScratchMemorySize = PACK_SCRATCH;
     way.maxConcurrentComputeJobs = 1024;
     queue = dkQueueCreate(&way);
     if (!queue) return false;
+    if (DkMemBlock block = (DkMemBlock)system_queue_commands(queue, QUEUE_ROOM)) {
+        queue_commands = {block, dkMemBlockGetGpuAddr(block), (u8 *)dkMemBlockGetCpuAddr(block)};
+        memory_add(block, QUEUE_ROOM, MEMORY_COMMANDS);
+    }
     light_cache = option(SET_LIGHT_CACHE);
     lists_known = lists_check();
     say(lists_known ? "deko3d: command lists reuse their memory" : "deko3d: command lists have another layout and lose their memory");

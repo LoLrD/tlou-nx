@@ -59,8 +59,8 @@ that exists, so there is a moment without `<NAME>`; the next start finishes the 
 - One piece of memory can be several images. The newest write wins, and data moves only when another image is read.
 - A clear through CMASK or HTILE becomes a clear at the start of a pass.
 - In deko3d one thread decides and another records, through the ring in `stream.h`.
-- Only in deko3d: `calls` numbers everything the GPU is told to do and marks what it has finished, `stopped` writes the batch it
-  stopped in to a file. See "When the GPU stops" in [debugging.md](debugging.md).
+- Only in deko3d: `calls` numbers everything the GPU is told to do and marks what it has finished, `sent` remembers every piece of
+  commands on its way, `stopped` writes the batch the GPU stopped in to a file. See "When the GPU stops" in [debugging.md](debugging.md).
 - Shaders are translated by `base/third_party/gcn-recompiler`. The Mac does it while the game runs. For the Switch
   `tools/shaders/pack.cpp` turns them into GLSL and compiles them with uam. Reads with a fixed index go to one uniform buffer
   that the processor fills for each call.

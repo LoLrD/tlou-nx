@@ -7,11 +7,12 @@
 #include <string.h>
 
 #include "memory_switch.h"
+#include "sent.h"
 #include "system.h"
 
 namespace {
 
-constexpr u32 KNOWN = 1024, PAGE = 4096, REACH_MOST = 64 << 10, PAGES_MOST = 6144, BOUNCE = 256 << 10, VERSION = 1;
+constexpr u32 KNOWN = 1024, PAGE = 4096, REACH_MOST = 64 << 10, PAGES_MOST = 6144, BOUNCE = 256 << 10, VERSION = 1, REUSED = 1;
 
 enum ItemKind { ITEM_RETURN, ITEM_JUMP, ITEM_CALL, ITEM_WORDS, ITEM_WAIT, ITEM_SIGNAL, ITEM_SHADER, ITEM_BUFFER, ITEM_HANDLE, ITEM_DISPATCH, ITEM_INDIRECT };
 
@@ -44,12 +45,6 @@ u32 known_count;
 std::vector<Memory> memory;
 FILE *file;
 u8 *bounce;
-
-const u8 *memory_cpu(DkGpuAddr at, u64 size) {
-    for (const Memory &one : memory)
-        if (at >= one.gpu && at - one.gpu + size <= one.size) return one.cpu ? one.cpu + (at - one.gpu) : nullptr;
-    return nullptr;
-}
 
 const Memory *memory_of(DkGpuAddr at) {
     for (const Memory &one : memory)
@@ -182,6 +177,24 @@ void commands_write(const Stopped &stopped) {
     pages_write(pages_of(seeker.reaches));
 }
 
+void sent_write(u64 first) {
+    struct Row {
+        u64 at;
+        u32 count, flags;
+    };
+    std::vector<Row> rows;
+    u64 end = sent_now();
+    std::vector<bool> reused = sent_reused(first, end);
+    for (u64 k = first; k < end; ++k) {
+        const Sent *one = sent_piece(k);
+        if (!one) continue;
+        rows.push_back({one->at, one->count, one->flags | (reused[k - first] ? REUSED : 0)});
+        if (const u8 *cpu = memory_cpu(one->at, one->count * 4ull)) piece("words", one->at, cpu, one->count * 4ull);
+        if (!reused[k - first] && sent_changed(*one)) piece("was", rows.size() - 1, sent_copy(*one), one->count * 4ull);
+    }
+    piece("sent", first, rows.data(), rows.size() * sizeof(Row));
+}
+
 void tables_write(const Stopped &stopped) {
     const std::vector<Placed> &placed = shaders_placed();
     piece("why", 0, stopped.why, strlen(stopped.why));
@@ -203,14 +216,23 @@ void memory_add(DkMemBlock block, u64 size, MemoryKind kind) {
     if (slot < KNOWN) known[slot] = {dkMemBlockGetGpuAddr(block), kind == MEMORY_PICTURES ? nullptr : (const u8 *)dkMemBlockGetCpuAddr(block), size, kind};
 }
 
+void stopped_known(const Stopped &stopped) {
+    memory = stopped.memory;
+    memory.insert(memory.end(), known, known + std::min(known_count, KNOWN));
+}
+
+const u8 *memory_cpu(DkGpuAddr at, u64 size) {
+    for (const Memory &one : memory)
+        if (at >= one.gpu && at - one.gpu + size <= one.size) return one.cpu ? one.cpu + (at - one.gpu) : nullptr;
+    return nullptr;
+}
+
 void record_start(void) {
     remove(switch_record_file(true));
     rename(switch_record_file(false), switch_record_file(true));
 }
 
 bool record_write(const Stopped &stopped) {
-    memory = stopped.memory;
-    memory.insert(memory.end(), known, known + std::min(known_count, KNOWN));
     file = fopen(switch_record_file(false), "wb");
     bounce = (u8 *)malloc(BOUNCE);
     if (!file || !bounce) return false;
@@ -218,6 +240,7 @@ bool record_write(const Stopped &stopped) {
     piece("GPUSTOP", 0, &head, sizeof head);
     tables_write(stopped);
     commands_write(stopped);
+    sent_write(stopped.first_sent);
     bool whole = !ferror(file);
     return !fclose(file) && whole;
 }

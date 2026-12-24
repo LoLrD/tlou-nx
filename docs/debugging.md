@@ -36,18 +36,28 @@ The journal ends with `the GPU stopped: …`. The first words are the reason, fr
 | 8 | it hung: a shader without an end, a wait nobody finishes | loops, `barrier()` where not every thread comes |
 | 13 | error inside the graphics unit | group sizes, registers, program, a command with a wrong value |
 | 31 | bad address | buffers and pictures of the call |
-| 32 | broken command words | the command list itself |
+| 32 | broken command words | the command list itself, the lines `GPU lists`; the call named below it is only the place where the GPU was |
 
-Below it are the calls that did not finish, the suspects marked with `>`. In an ordinary run there are up to 16 of them. Nothing has
-to be set: start the game again and go the same way. The port left `gpu-stop.txt` on the card, takes it back and lets every call
-wait for the one before from the first use of a suspect on. The picture is slow. Then one of two things comes:
+Below it are the calls around the place, the suspects marked with `>`: a draw or a pass is named alone, compute calls that ran side by
+side are named together. Nothing has to be set: start the game again and go the same way. The port left `gpu-stop.txt` on the card,
+takes it back and lets every call wait for the one before from the first use of a suspect on. The picture is slow. Then one of two
+things comes:
 
 - `GPU steps were on`: the one call in the list is the guilty one, or the commands that set it up.
 - `call by call the game went … frames past`: alone the calls are harmless. A wait between them is missing, or the stop is rare.
 
-`gpu_steps = true` in the settings file does the same from the first call. `tools/switch/console.sh log` brings `gpu-stop.bin` too, the
-one before it is `gpu-stop-before.bin`. It holds the commands of the batch, constants, picture descriptions and the start of
-every buffer the suspects could read:
+After notice 32 the calls are not to blame, so the next run has no waits. It keeps a copy of every command it sends and compares it
+with the memory after each batch and at a stop:
+
+- `commands changed after they were sent`: somebody wrote over the list. The line has the address, the word that was sent and the word
+  that is there now, which often tells who wrote it.
+- `0 of the last … pieces of commands are not what was sent`: the memory is whole. The word was wrong when it was recorded, or the GPU
+  read something else, from its cache or past the end of a piece. `stopped.py` tells the first case from the second.
+
+`gpu_steps = true` in the settings file turns on both the waits and the copies from the first call, `gpu_lists = true` only the copies.
+
+`tools/switch/console.sh log` brings `gpu-stop.bin` too, the one before it is `gpu-stop-before.bin`. It holds the commands of the
+batch, constants, picture descriptions and the start of every buffer the suspects could read:
 
 ```bash
 python3 tools/switch/stopped.py out/console/<folder>
@@ -55,7 +65,8 @@ python3 tools/switch/stopped.py out/console/<folder>
 
 prints every unfinished call with its programs, buffers and pictures, and lines with `WRONG`: an address the GPU was never given, a
 buffer longer than its memory, an address not aligned for wide reads, a program that is not where it should be, too many groups
-or registers. `--call 12` shows one call with every command word by name, `--all` the whole batch. The shaders have to be the ones
+or registers. It also reads all commands on their way to the GPU, those deko3d adds itself too, and shows the first word that is no
+command. `--call 12` shows one call with every command word by name, `--all` the whole batch. The shaders have to be the ones
 in the NRO: `--pack` names another file.
 
 The record is made after the stop. What the GPU still held in its own cache is not in it, and the game may have written over a

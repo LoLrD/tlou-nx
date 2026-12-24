@@ -18,7 +18,7 @@ docker run --rm --cpus 4 -v "$PWD:/w" -w /w -e APP="$APP" -e TITLE="$TITLE" -e A
 set -e
 export PATH=$DEVKITPRO/tools/bin:$DEVKITPRO/devkitA64/bin:$PATH
 aarch64-none-elf-g++ -specs=$DEVKITPRO/libnx/switch.specs -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE @objects.txt -o "$APP.elf" \
-  -Wl,--wrap=__libnx_exception_entry -Wl,--wrap=_sbrk_r -Wl,--wrap=nvGpuChannelGetErrorNotification -Wl,--wrap=_ZN2dk6detail10RaiseErrorE8DkResult -Wl,-Map,"$APP.map" -L$DEVKITPRO/portlibs/switch/lib -L$DEVKITPRO/libnx/lib -lavcodec -lswresample -lavutil -ldav1d -lz -ldeko3d -lnx -lm
+  -Wl,--wrap=__libnx_exception_entry -Wl,--wrap=_sbrk_r -Wl,--wrap=nvGpuChannelGetErrorNotification -Wl,--wrap=nvGpuChannelAppendEntry -Wl,--wrap=_ZN2dk6detail10RaiseErrorE8DkResult -Wl,-Map,"$APP.map" -L$DEVKITPRO/portlibs/switch/lib -L$DEVKITPRO/libnx/lib -lavcodec -lswresample -lavutil -ldav1d -lz -ldeko3d -lnx -lm
 if aarch64-none-elf-objdump -d "$APP.elf" | grep -E "\b(tpidr_el0|cntvct_el0)\b" | head -5 | grep .; then
   echo "the Switch closes these registers to programs"
   exit 1

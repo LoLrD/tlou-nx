@@ -14,6 +14,8 @@ STAGES = ("vertex", "tess control", "tess evaluation", "geometry", "pixel")
 CALL = struct.Struct("<4I3Q3?5x")
 MEMORY = struct.Struct("<QQQI4x")
 PLACED = struct.Struct("<3Q")
+SENT = struct.Struct("<QII")
+REUSED = 1
 HEAD = struct.Struct("<5Q4I")
 ENTRY = struct.Struct("<4Q17I")
 ITEM_SIZES = (8, 16, 16, 8, 16, 16, 56, 16, 8, 16, 16)
@@ -21,7 +23,7 @@ WORDS, SHADER, BUFFER, HANDLE, DISPATCH, INDIRECT = 3, 6, 7, 8, 9, 10
 REPORT, PROGRAM, SELECT, BIND_PROGRAM, LOAD_AT, LOAD_DATA, SELECTOR, BIND = 0x6C0, 0x800, 0xE0C, 0xE0E, 0x8E3, 0x8E4, 0x8E0, 0x900
 DRAWS, CLEARS = (0xE06, 0xE08), (0xE00, 0xE02)
 STAGE_BYTES, STAGE_START, TEXTURES, IMAGES = 416, 16, 32, 8
-COPY_MOST, MOST_GROUPS, MOST_SHARED, MOST_THREADS, MOST_REGISTERS = 0x3FFFFF, 65535, 48 << 10, 1536, 255
+LISTS_SHOWN, COPY_MOST, MOST_GROUPS, MOST_SHARED, MOST_THREADS, MOST_REGISTERS = 20, 0x3FFFFF, 65535, 48 << 10, 1536, 255
 
 Call = namedtuple("Call", "kind count width height hash other arguments fast marked alone")
 Memory = namedtuple("Memory", "gpu cpu size kind")
@@ -65,6 +67,8 @@ class Record:
         self.placed = [fields for fields in PLACED.iter_unpack(self.one("placed"))]
         self.code_at = self.pieces["code"][0][0] if "code" in self.pieces else 0
         self.whole = self.pieces["list"][0][0] == 1
+        self.sent = [fields for fields in SENT.iter_unpack(self.one("sent"))]
+        self.was = dict(self.pieces.get("was", []))
 
     def one(self, name: str) -> bytes:
         return self.pieces[name][0][1]
@@ -344,6 +348,44 @@ class Reader:
         self.add(work)
 
 
+def lists_problems(record: Record, reader: Reader) -> list[str]:
+    out, over, left = [], [], 0
+    engine, method, mode = "", 0, 0
+    for index, (at, count, flags) in enumerate(record.sent):
+        if flags & REUSED:
+            left = 0
+            continue
+        where = f"piece {index} of {len(record.sent)}, {count} words at {at:#x}, {reader.where(at)}"
+        body = record.read(at, count * 4)
+        place = record.place(at)
+        now = struct.unpack(f"<{count}I", body) if body else ()
+        if index in record.was:
+            was = struct.unpack(f"<{count}I", record.was[index])
+            changed = [k for k in range(count) if was[k] != now[k]]
+            some = ", ".join(f"[{k}] {was[k]:#x} -> {now[k]:#x}" for k in changed[:6])
+            over.append(f"{where}: {len(changed)} words changed after they were sent, {some}")
+        if not body or not place or PLACES[place.kind] != "commands":
+            if count > left:
+                out.append(f"{where}: {count} words come from here, the command before waits for {left}")
+            left = max(left - count, 0)
+            continue
+        for k, word in enumerate(now):
+            if left:
+                left -= 1
+                continue
+            if not word:
+                continue
+            mode, amount, engine, method = word >> 29, word >> 16 & 0x1FFF, SUBCHANNELS.get(word >> 13 & 7, "?"), word & 0x1FFF
+            if mode not in (1, 3, 4, 5) or (engine, method) not in reader.names.known and method:
+                near = " ".join(f"{one:08x}" for one in now[max(k - 3, 0):k + 5])
+                out.append(f"{where}: word {k} = {word:#010x} is no command deko3d writes, around it: {near}")
+                break
+            left = 0 if mode == 4 else amount
+    if left:
+        out.append(f"the last command waits for {left} more words")
+    return over or out
+
+
 def pairs(calls: list[Call], works: list[Work]) -> list[list[Work]]:
     out, at = [], 0
     for call in calls:
@@ -393,10 +435,12 @@ def main() -> int:
     reader = Reader(record, pack)
     reader.run()
     passed, end = record.passed - record.first, record.suspects_end - record.first
-    print(f"{record.why}\nframe {record.frame}, batch {record.batch}: {passed} of {len(record.calls)} calls surely finished, the one that stopped the GPU is among calls {passed} to {end - 1}")
+    print(f"{record.why}\nframe {record.frame}, batch {record.batch}: {passed} of {len(record.calls)} calls let the last mark through, suspects are calls {passed} to {end - 1}")
     if not record.whole:
         print("the list of commands is broken")
-    for line in [*pack.wrong, *reader.loose]:
+    lists = lists_problems(record, reader)
+    print(f"{len(record.sent)} pieces of commands since the batch began, {len(record.was)} of them written over")
+    for line in [*pack.wrong, *(lists or reader.loose)[:LISTS_SHOWN]]:
         print(f"WRONG: {line}")
     matched = pairs(record.calls, reader.works)
     for number, (call, works) in enumerate(zip(record.calls, matched)):

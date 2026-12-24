@@ -19,6 +19,7 @@ struct Stopped {
     CallRange range;
     u32 suspects_end;
     DkCmdList list;
+    u64 first_sent;
     DkGpuAddr mark;
     const char *why;
     const Call *calls;
@@ -28,4 +29,6 @@ struct Stopped {
 void memory_add(DkMemBlock block, u64 size, MemoryKind kind);
 const std::vector<Placed> &shaders_placed(void);
 void record_start(void);
+void stopped_known(const Stopped &stopped);
+const u8 *memory_cpu(DkGpuAddr at, u64 size);
 bool record_write(const Stopped &stopped);
