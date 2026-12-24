@@ -42,9 +42,9 @@ void input_start(void) {
     while (at && *at) {
         char *next, name[16];
         if (step_count == STEPS) stop("the input script is longer than %d steps", STEPS);
-        Step step = {.start = strtoull(at, &next, 10), .stick = -1};
-        step.end = step.start + 4;
-        if (*next == '-') step.end = strtoull(next + 1, &next, 10);
+        Step step = {.start = (u64)(strtod(at, &next) * 1000), .stick = -1};
+        step.end = step.start + 250;
+        if (*next == '-') step.end = (u64)(strtod(next + 1, &next) * 1000);
         if (*next != ':') stop("input script: a colon is missing at %s", next);
         size_t size = strcspn(++next, "=, ");
         snprintf(name, sizeof name, "%.*s", (int)size, next);
@@ -61,9 +61,11 @@ void input_start(void) {
 }
 
 static void scripted(PadState *out) {
-    u64 frame = video_flips();
+    static u64 began;
+    if (!began) began = host_now();
+    u64 now = (host_now() - began) / 1000000;
     for (u32 k = 0; k < step_count; ++k) {
-        if (frame < steps[k].start || frame >= steps[k].end) continue;
+        if (now < steps[k].start || now >= steps[k].end) continue;
         out->buttons |= steps[k].buttons;
         if (steps[k].buttons == 0x100) out->triggers[0] = 255;
         if (steps[k].buttons == 0x200) out->triggers[1] = 255;
