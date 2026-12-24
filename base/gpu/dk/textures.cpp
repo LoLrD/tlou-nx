@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <map>
+#include <stdio.h>
 #include <string.h>
+#include <string>
 #include <unordered_map>
 
 #include "../../menu/panel.h"
@@ -26,7 +28,7 @@ u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned;
 u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
-constexpr u32 PLAIN = 0x7654;
+constexpr u32 PLAIN = 0x7654, SHOWN = 8;
 enum Access { READ, WRITE };
 
 constexpr u32 RECENT = 2048, ALTERED = 4096;
@@ -38,6 +40,7 @@ struct Recent {
 } recent[RECENT];
 u32 altered[ALTERED];
 std::vector<Image *> stencilled;
+std::map<std::string, u32> stops;
 
 u32 slot_of(u64 address) { return (u32)((address >> 8 ^ address >> 20) % ALTERED); }
 void alter(u64 address) { ++altered[slot_of(address)], ++images_altered; }
@@ -193,8 +196,16 @@ bool leave(const Image *image) {
     return true;
 }
 
-void store(Image *image) {
+std::string look_of(const Image *image) {
+    char text[100];
+    const Surface &surface = image->surface;
+    snprintf(text, sizeof text, "%#llx %ux%u bits %u levels %u format %u tile %u", image->address, surface.width, surface.height, surface.bits, surface.levels, (u32)image->format, surface.tile_mode);
+    return text;
+}
+
+void store(Image *image, const std::string &reader) {
     if (image->stored == image->order || !can_store(image)) return;
+    ++stops[look_of(image) + reader];
     leaving.finish(image->address, image->bytes);
     const Surface &surface = image->surface;
     std::vector<Span> spans;
@@ -238,7 +249,7 @@ void clean(void) {
         if (image->used + KEEP_FRAMES < frame_number) old.push_back(image);
     for (Image *image : old) {
         if (image->stored != image->order && can_store(image) && memory_older(image)) {
-            if (!late) store(image);
+            if (!late) store(image, " leaves");
             else if (full || !leave(image)) {
                 full = true;
                 continue;
@@ -260,7 +271,7 @@ void refresh(Image *image, Access access) {
         image->seen = work_order;
         if (newest && (!image->on_gpu || whole)) {
             if (newest->order > image->filled) image->filled = 0;
-            store(newest);
+            store(newest, " is read as " + look_of(image));
             return load(image);
         }
     }
@@ -692,7 +703,7 @@ void images_flush(u64 at, u64 size) {
         if (image->on_gpu && image->stored != image->order) dirty.push_back(image);
     });
     std::sort(dirty.begin(), dirty.end(), [](Image *a, Image *b) { return a->order < b->order; });
-    for (Image *image : dirty) store(image);
+    for (Image *image : dirty) store(image, " is read as a buffer");
 }
 
 bool images_copy(u64 to, u64 from, u64 size) {
@@ -793,4 +804,11 @@ void images_filled(u64 at, u64 size, u32 value) {
     });
 }
 
-void images_print(void) { say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown); }
+void images_print(void) {
+    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown);
+    std::vector<std::pair<u32, std::string>> list;
+    for (const auto &[text, count] : stops) list.push_back({count, text});
+    std::sort(list.rbegin(), list.rend());
+    for (size_t k = 0; k < list.size() && k < SHOWN; ++k) say("  the GPU stopped %u times: %s", list[k].first, list[k].second.c_str());
+    stops.clear();
+}
