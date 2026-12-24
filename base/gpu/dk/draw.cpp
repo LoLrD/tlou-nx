@@ -232,8 +232,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     layers_settle(bound);
     static const bool skips = option(SET_SKIP_FILLS);
     Fill fill = fill_of(stage, groups);
-    bool tables = copy.size && filled.copied(copy.from, copy.size, &fill.value);
-    if (tables) fill.at = copy.to, fill.size = copy.size, fill.whole = true;
+    bool tables = false;
     late.uses(stage, copy.size || fill.whole || gpu_shader_skin(stage.shader->info.pgm_hash));
     if (!groups) late.read(arguments, 12);
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
@@ -246,6 +245,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (binding.is_read && about.size_bytes >= 65536 && about.size_bytes <= 64u << 20) images_flush(about.base_address, about.size_bytes);
     }
     if (late.wanted()) late_launch();
+    if (copy.size && filled.copied(copy.from, copy.size, &fill.value)) tables = true, fill.at = copy.to, fill.size = copy.size, fill.whole = true;
     if (late.put_off(stage, groups)) return;
     tables = tables && skips && fill.whole;
     if (tables && filled.holds(fill.at, fill.size, fill.value)) return images_written(fill.at, fill.size), images_fill(fill);
