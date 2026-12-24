@@ -8,6 +8,11 @@ typedef struct {
     size_t at, size;
 } Part;
 
+typedef struct {
+    size_t start;
+    Part value;
+} Place;
+
 static const char BLANK[] = " \t";
 
 static size_t line_end(const char *text, size_t at) { return at + strcspn(text + at, "\n"); }
@@ -19,16 +24,20 @@ static size_t next_line(const char *text, size_t at) {
 
 static size_t word(const char *text, size_t at) { return at + strspn(text + at, BLANK); }
 
-static bool value_part(const char *text, const char *key, Part *out) {
+static bool value_part(const char *text, const char *key, bool usual, Place *out) {
     size_t length = strlen(key);
     for (size_t line = 0; text[line]; line = next_line(text, line)) {
-        size_t at = word(text, line);
+        size_t start = word(text, line), at = start;
+        if ((text[at] == '#') != usual) continue;
+        if (usual) at = word(text, at + 1);
         if (strncmp(text + at, key, length)) continue;
         at = word(text, at + length);
         if (text[at] != '=') continue;
         at = word(text, at + 1);
         size_t size = text[at] == '"' ? 1 + strcspn(text + at + 1, "\"\r\n") : strcspn(text + at, " \t\r\n#");
-        *out = (Part){at, size + (text[at] == '"' && text[at + size] == '"')};
+        size += text[at] == '"' && text[at + size] == '"';
+        if (usual && !strchr("#\r\n", text[word(text, at + size)])) continue;
+        *out = (Place){start, {at, size}};
         return true;
     }
     return false;
@@ -83,30 +92,33 @@ bool toml_write(const char *path, const char *text) {
 }
 
 bool toml_find(const char *text, const char *key, char *out, size_t size) {
-    Part part;
-    if (!value_part(text, key, &part)) return false;
-    const char *from = text + part.at;
+    Place place;
+    if (!value_part(text, key, false, &place)) return false;
+    const char *from = text + place.value.at;
     bool quoted = *from == '"';
-    if (quoted) part.size = strcspn(++from, "\"\r\n");
-    snprintf(out, size, "%.*s", (int)part.size, from);
+    if (quoted) place.value.size = strcspn(++from, "\"\r\n");
+    snprintf(out, size, "%.*s", (int)place.value.size, from);
     if (!quoted && !strcmp(out, "true")) snprintf(out, size, "1");
     if (!quoted && !strcmp(out, "false")) snprintf(out, size, "0");
     return true;
 }
 
-char *toml_change(char *text, const char *key, const char *value) {
-    Part part;
-    return value_part(text, key, &part) ? splice(text, part, value) : text;
-}
-
-char *toml_add(char *text, const char *section, const char *about, const char *key, const char *value) {
-    char entry[2048], head[64] = "";
+static char *line_add(char *text, const TomlLine *line, const char *setting) {
+    char entry[8192], head[64] = "";
     Part part = {0, 0};
-    if (!section_end(text, section, &part.at)) {
+    if (!section_end(text, line->section, &part.at)) {
         part.at = strlen(text);
-        snprintf(head, sizeof head, "%s[%s]\n", part.at ? "\n" : "", section);
+        snprintf(head, sizeof head, "%s[%s]\n", part.at ? "\n" : "", line->section);
     }
     bool open = part.at && text[part.at - 1] != '\n';
-    snprintf(entry, sizeof entry, "%s%s\n# %s\n%s = %s\n", open ? "\n" : "", head, about, key, value);
+    snprintf(entry, sizeof entry, "%s%s\n# %s\n%s\n", open ? "\n" : "", head, line->about, setting);
     return splice(text, part, entry);
+}
+
+char *toml_put(char *text, const TomlLine *line) {
+    char setting[4096 + 64];
+    Place place;
+    snprintf(setting, sizeof setting, "%s%s = %s", line->usual ? "# " : "", line->key, line->value);
+    if (!value_part(text, line->key, false, &place) && !value_part(text, line->key, true, &place)) return line_add(text, line, setting);
+    return splice(text, (Part){place.start, place.value.at + place.value.size - place.start}, setting);
 }

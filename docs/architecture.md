@@ -71,8 +71,10 @@ The user has them in one file, `<app>.toml`, next to the NRO on the Switch and i
 line of explanation, `name = value`, the name in small letters. The port makes the file when it is missing and adds settings it
 does not find there; everything else in it stays as it is. An environment variable `NAME` wins over the file, for runs on the Mac.
 
-Since the file keeps every value, a new usual value reaches only new files. The journal starts with everything that differs from
-the usual, and says whether it came from the file or the environment.
+A setting nobody changed stands there as a comment, `# frame_limit = 60`, so a new usual value of the port takes effect by itself
+and the comment follows it. A line without the `#` counts. The menu takes the `#` away when it changes a setting and puts it back
+with the usual value. The journal starts with everything that differs from the usual, and says whether it came from the file or
+the environment.
 
 A risky change goes in with a line in this list as its switch. When it has proved itself the switch is deleted; when it has
 lost, the code is.
