@@ -93,7 +93,13 @@ bool guest_mapping(u64 at, u64 *start, u64 *end) {
     lock_take(&guard);
     u32 k = lower(&mapped, at);
     bool found = k < mapped.count && mapped.items[k].start <= at;
-    if (found) *start = mapped.items[k].start, *end = mapped.items[k].end;
+    if (found) {
+        u32 first = k, last = k;
+        while (first && mapped.items[first - 1].end == mapped.items[first].start) --first;
+        while (last + 1 < mapped.count && mapped.items[last + 1].start == mapped.items[last].end) ++last;
+        *start = mapped.items[first].start;
+        *end = mapped.items[last].end;
+    }
     lock_give(&guard);
     return found;
 }

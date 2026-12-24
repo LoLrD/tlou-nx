@@ -65,7 +65,7 @@ def main() -> int:
     lines.append(f"build code: phony {' '.join(escape(o) for o in objects[:len(generated)])}")
     if args.target == "mac":
         program = folder / args.game
-        libraries = "-framework AudioToolbox -framework CoreFoundation"
+        libraries = "-framework AudioToolbox -framework CoreFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo"
         if args.renderer == "metal":
             libraries += (f" {ROOT / 'out' / 'shader' / 'libgcn_recompiler.a'} -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO"
                           f" {' '.join(str(SDK / 'lib' / f'libspirv-cross-{part}.a') for part in ('msl', 'glsl', 'core'))}")
