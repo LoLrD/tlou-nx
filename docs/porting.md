@@ -96,7 +96,8 @@ tools/shaders/pack.sh
 tools/mac/build.sh switch && tools/switch/link.sh
 ```
 
-Then pack the data once with `tools/pack/pack_game.sh` and `tools/pack/movies.sh`, make the forwarder with
+Pack the data once with `tools/pack/pack_game.sh` and `tools/pack/movies.sh`. After that the runs on the Mac take the packed
+data too, and of the disc only `eboot.bin`, `sce_sys` and the other small files are needed. Then make the forwarder with
 `tools/switch/forwarder.sh` and gather the card with `tools/switch/card.sh`. After that only the NRO changes.
 
 Shaders the Mac never met are written by the console itself to `user/export`; `tools/switch/console.sh shaders` brings them.

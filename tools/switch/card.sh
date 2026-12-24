@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
 CARD="$ROOT/out/card/switch/$APP"
 
 missing="$(comm -23 \
-  <(cd "$DISC_DATA" && find . -type f ! -name eboot.bin | sort) \
+  "$PACKED_LIST" \
   <(cd "$PACKED" && find . -type f ! -name '*.part' ! -name '*.log' | sed 's/\.lz4b$//' | sort))"
 if [ -n "$missing" ]; then
   echo "NOT READY, not packed yet: $(echo "$missing" | wc -l | tr -d ' ') files"

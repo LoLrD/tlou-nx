@@ -39,6 +39,7 @@ encode() {
   echo "$1: $before frames at $speed, level $level, $(($(stat -f %z "$from") >> 20)) -> $(($(stat -f %z "$to") >> 20)) MB, likeness $like"
 }
 
+[ -n "$(find "$FROM" -name "$MOVIE_FILES" -print -quit 2> /dev/null)" ] || { echo "NOT STARTED: no movies in $FROM, put the whole disc there to pack them again"; exit 1; }
 mkdir -p "$TO"
 if [ "${1:-}" = --one ]; then
   encode "$2"

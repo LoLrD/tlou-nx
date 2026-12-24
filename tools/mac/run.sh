@@ -9,6 +9,7 @@ else
   run_queue "run $GAME ${1:?name}"
 fi
 cd "$ROOT"
-export GAME_DATA="${GAME_DATA:-$DISC_DATA}" GAME_USER="${GAME_USER:-$USER_DATA}"
+[ -d "$PACKED" ] || PACKED="$DISC_DATA"
+export GAME_DATA="${GAME_DATA:-$PACKED}" GAME_USER="${GAME_USER:-$USER_DATA}"
 [[ " $* " == *" -- "* ]] || set -- "$@" -- "out/mac/$GAME" generated/image.bin
 python3 tools/mac/run_guard.py "$@"
