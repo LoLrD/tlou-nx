@@ -5,6 +5,7 @@
 
 enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4 };
 enum { JOB_COMMANDS, JOB_FLIP };
+enum { SCENE_DISPATCHES = 300, SCENE_FRAMES = 30 };
 
 typedef struct {
     const u32 *commands;
@@ -239,6 +240,14 @@ static bool advance(Line *line, Cursor *cursor) {
     return true;
 }
 
+static void watch_scene(void) {
+    static u64 before;
+    static u32 frames;
+    frames = counters.dispatches - before > SCENE_DISPATCHES ? frames + 1 : 0;
+    before = counters.dispatches;
+    if (frames == SCENE_FRAMES) input_event("scene");
+}
+
 static bool step(Line *line) {
     Cursor *cursor = &cursors[line->id];
     if (!cursor->busy) {
@@ -248,6 +257,7 @@ static bool step(Line *line) {
             Screen screen;
             if (rendering && video_screen(job.index, &screen)) render_present(&screen);
             video_submit(job.index, job.argument);
+            watch_scene();
         } else {
             cursor->stack[0] = (Span){job.commands, job.commands + job.words};
             cursor->depth = 1;

@@ -33,4 +33,5 @@ const char *host_data_folder(void);
 const char *host_user_folder(void);
 void host_log(const char *text, size_t size);
 _Noreturn void host_abort(void);
+uint64_t host_symbol(uint64_t pc, const char **name);
 void host_install_crash_report(void (*report)(uint64_t pc, uint64_t address, const uint64_t *registers));

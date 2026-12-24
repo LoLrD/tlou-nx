@@ -80,11 +80,12 @@ i32 IMPORT(sceRtcGetCurrentClockLocalTime)(DateTime *out) {
     time_t now = (time_t)(wall() / 1000000000);
     struct tm parts;
     localtime_r(&now, &parts);
-    return split(tick_now() + (u64)(parts.tm_gmtoff * 1000000), out), 0;
+    *out = (DateTime){(u16)(parts.tm_year + 1900), (u16)(parts.tm_mon + 1), (u16)parts.tm_mday, (u16)parts.tm_hour, (u16)parts.tm_min, (u16)parts.tm_sec, (u32)(tick_now() % 1000000)};
+    return 0;
 }
 i32 IMPORT(sceRtcSetTick)(DateTime *out, const u64 *tick) { return split(*tick, out), 0; }
 i32 IMPORT(sceRtcTickAddSeconds)(u64 *out, const u64 *tick, i64 seconds) { return *out = *tick + (u64)(seconds * 1000000), 0; }
 i32 IMPORT(sceRtcGetTime_t)(const DateTime *in, i64 *out) {
-    struct tm parts = {.tm_year = in->year - 1900, .tm_mon = in->month - 1, .tm_mday = in->day, .tm_hour = in->hour, .tm_min = in->minute, .tm_sec = in->second};
-    return *out = timegm(&parts), 0;
+    i64 year = in->year - (in->month < 3), month = (in->month + 9) % 12, days = year * 365 + year / 4 - year / 100 + year / 400 + (month * 306 + 5) / 10 + in->day - 719469;
+    return *out = ((days * 24 + in->hour) * 60 + in->minute) * 60 + in->second, 0;
 }

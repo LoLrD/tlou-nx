@@ -1,5 +1,6 @@
 #include "host.h"
 
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <mach/mach.h>
@@ -157,6 +158,14 @@ void host_log(const char *text, size_t size) {
 }
 
 _Noreturn void host_abort(void) { _exit(3); }
+
+uint64_t host_symbol(uint64_t pc, const char **name) {
+    Dl_info info;
+    *name = "?";
+    if (!dladdr((void *)pc, &info) || !info.dli_sname) return 0;
+    *name = info.dli_sname;
+    return pc - (uint64_t)info.dli_saddr;
+}
 
 static void on_signal(int number, siginfo_t *info, void *context) {
     const ucontext_t *state = context;

@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SYSROOT = ROOT.parent / "sysroot"
 COMMON = ["-std=gnu11", "-ffp-contract=off", "-fno-strict-aliasing", "-fwrapv", "-fno-stack-protector", "-fno-math-errno",
           "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-fno-common", "-Xclang", "-no-enable-noundef-analysis"]
 QUIET = ["-Wno-everything"]
@@ -16,7 +17,8 @@ STRICT = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"]
 TARGETS = {
     "mac": {"flags": ["-target", "arm64-apple-macos15", "-O2", "-DHOST_MAC=1"], "platform": "mac"},
     "switch": {"flags": ["-target", "aarch64-none-elf", "-mcpu=cortex-a57+crc+crypto", "-mno-outline-atomics", "-O2", "-fPIE",
-                         "-ffunction-sections", "-D__SWITCH__=1", "-DHOST_SWITCH=1"], "platform": "switch"},
+                         "-ffunction-sections", "-D__SWITCH__=1", "-DHOST_SWITCH=1", "-D_GNU_SOURCE", "-Wno-format", "-nostdlibinc",
+                         *(f"-isystem {SYSROOT / path}" for path in ("devkitA64/aarch64-none-elf/include", "libnx/include"))], "platform": "switch"},
 }
 
 

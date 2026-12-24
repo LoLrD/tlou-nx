@@ -62,7 +62,6 @@ GuestThread *thread_adopt(const char *name, u64 stack);
 Ret guest_call(GuestFn *function, u64 a, u64 b, u64 c, u64 d);
 Ret guest_call_at(u64 rsp, Thread *context, GuestFn *function, u64 a, u64 b, u64 c, u64 d);
 void threads_print(void);
-u64 guest_symbol(u64 pc, const char **name);
 
 void lock_take(u32 *word);
 void lock_give(u32 *word);

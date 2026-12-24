@@ -1,6 +1,5 @@
 #include "runtime.h"
 
-#include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,24 +41,16 @@ u64 option(const char *name, u64 otherwise) {
     return text && *text ? strtoull(text, NULL, 0) : otherwise;
 }
 
-u64 guest_symbol(u64 pc, const char **name) {
-    Dl_info info;
-    *name = "?";
-    if (!dladdr((void *)pc, &info) || !info.dli_sname) return 0;
-    *name = info.dli_sname;
-    return pc - (u64)info.dli_saddr;
-}
-
 static void print_frames(u64 pc, u64 link, u64 frame) {
     const char *name;
-    u64 offset = guest_symbol(pc, &name);
+    u64 offset = host_symbol(pc, &name);
     say("  %s+%#llx", name, offset);
-    offset = guest_symbol(link, &name);
+    offset = host_symbol(link, &name);
     say("  %s+%#llx (link)", name, offset);
     for (int k = 0; k < 24 && frame && !(frame & 15); ++k) {
         u64 next = ((u64 *)frame)[0], back = ((u64 *)frame)[1];
         if (!back || next <= frame) break;
-        offset = guest_symbol(back, &name);
+        offset = host_symbol(back, &name);
         say("  %s+%#llx", name, offset);
         frame = next;
     }
