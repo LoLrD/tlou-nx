@@ -125,6 +125,8 @@ A shader can be packed before anybody meets it. `games/<name>/shaders/states.xz`
 the code in the archives, the words the game changes in it, the levels whose archives have it, and the states it is drawn with, but
 no code. From it `pack.sh` makes the same records a run would write (`tools/shaders/foresee.py`, then `foresee.cpp`, which rebuilds
 the memory the translator reads) and packs them after the recorded ones; a state another variant already serves is left out.
+`layouts.txt` next to it lists the vertex layouts of the game, the stride of streams of three floats and of four: a vertex shader seen
+with one of them is packed with the others too, because the same mesh comes bent by a compute shader as well.
 `SHADER_LEVELS` in `game.env` names the levels to pack, by the names of their archives; without it all of them. So after a change in
 the translator or the packer one command makes the whole set again:
 
