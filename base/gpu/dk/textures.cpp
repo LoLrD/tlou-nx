@@ -205,6 +205,8 @@ void create(Image *image, bool depth) {
     about.dimensions[2] = surface.volume ? surface.depth : surface.layers;
     about.mipLevels = surface.levels - image->skipped;
     about.flags = uses(image->format, depth);
+    constexpr u32 GOB_ROWS = 8;
+    if (!surface.volume && about.dimensions[1] <= GOB_ROWS * (compressed(image->format) ? 4 : 1)) about.flags |= DkImageFlags_CustomTileSize, about.tileSize = DkTileSize_OneGob;
     DkImageLayout layout;
     dkImageLayoutInitialize(&layout, &about);
     image->room = room_take((u32)dkImageLayoutGetSize(&layout), dkImageLayoutGetAlignment(&layout));
