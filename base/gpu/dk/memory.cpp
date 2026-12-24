@@ -341,7 +341,9 @@ void render_submit(void) {
 
 void render_job(void) { ++flush_round; }
 void render_pace(void) {
-    if (current && host_now() - batch_began > PACE_NS) render_submit();
+    static const u64 ahead = option(SET_BATCHES_AHEAD);
+    if (!current || host_now() - batch_began <= PACE_NS) return;
+    if (!ahead || batch_number - 1 - batch_done() < ahead) render_submit();
 }
 
 void render_drain(void) {

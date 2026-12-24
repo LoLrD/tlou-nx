@@ -18,6 +18,7 @@ extern "C" {
     X(SYSTEM, FLEXIBLE_MB, NUMBER, "448", "Flexible memory the game sees") \
     X(SYSTEM, MAIN_STACK_KB, NUMBER, "2048", "Stack of the game's main thread") \
     X(SYSTEM, CORES, NUMBER, "0", "Switch: cores for the game, 0 takes every core the process has") \
+    X(SYSTEM, BATCHES_AHEAD, NUMBER, "3", "Switch: commands leave every millisecond only while the GPU has fewer batches than this, 0 always") \
     X(SYSTEM, RENDER_THREADS, NUMBER, "2", "Switch: 1 records GPU commands on the thread that decodes them") \
     X(SYSTEM, FAST_COMPUTE, SWITCH, "1", "Switch: read the buffers of compute shaders sixteen bytes at a time and split their groups") \
     X(SYSTEM, LIGHT_CACHE, SWITCH, "1", "Switch: write the processor cache back without dropping it, and only the first megabyte of a buffer without an end") \
