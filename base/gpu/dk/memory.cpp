@@ -81,7 +81,7 @@ struct ImageBlock {
 DkQueue queue;
 Batch *current, *submitting;
 std::vector<Batch *> idle;
-std::vector<Block> spare;
+std::vector<Block> spare, outlived;
 Block arena, queue_commands;
 std::deque<Batch *> sent;
 Pending pending;
@@ -186,7 +186,10 @@ void batch_begin(void) {
     if (batch_number > FLYING) wait_batch(batch_number - FLYING);
     take(&guard);
     if (!idle.empty()) current = idle.back(), idle.pop_back();
+    std::vector<Block> read;
+    read.swap(outlived);
     give(&guard);
+    for (const Block &block : read) dkMemBlockDestroy(block.memory);
     if (!current) current = batch_make();
     current->number = batch_number;
     pending.finished(batch_done());
@@ -260,15 +263,15 @@ void batch_finish(Batch *batch) {
     gpu_labels_done((u32)batch->labels.size());
     sent_check(batch->number, batch->first_sent, batch->end_sent);
     if (Seen seen = seen_of(batch); seen.size) sent_seen(batch->number, batch->first_sent, batch->end_sent, seen);
-    for (const Block &block : batch->big) dkMemBlockDestroy(block.memory);
     for (const Block &block : batch->extra) dkMemBlockDestroy(block.memory);
-    batch->big.clear();
     batch->extra.clear();
     batch->labels.clear();
     batch->written.clear();
     take(&guard);
     spare.insert(spare.end(), batch->arenas.begin(), batch->arenas.end());
     batch->arenas.clear();
+    outlived.insert(outlived.end(), batch->big.begin(), batch->big.end());
+    batch->big.clear();
     for (const Room &room : batch->rooms) {
         std::vector<Range> &free = image_blocks[room.block].free;
         auto at = std::lower_bound(free.begin(), free.end(), room.offset, [](const Range &range, u32 offset) { return range.at < offset; });
