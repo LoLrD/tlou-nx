@@ -9,6 +9,7 @@
 #include <string.h>
 #include <switch.h>
 
+enum { ABORT_READ = 0x24, ABORT_WRITE = 0x25, NOT_MAPPED = 1, NOT_ALLOWED = 3 };
 enum { AREAS = 64, SPACE = 6, HEAP_ROOM = 16 << 20, SPARES = 2048 };
 
 typedef struct {
@@ -133,10 +134,9 @@ bool switch_memory_commit(uint64_t at) {
 
 int switch_fault(uint32_t kind, const uint64_t *frame) {
     const uint32_t *parts = (const uint32_t *)(frame + 12);
-    uint32_t reason = parts[3] >> 26;
-    if (reason != 0x24 && reason != 0x25) return 0;
-    bool unmapped = (parts[3] >> 2 & 15) == 1;
-    if (!unmapped || !switch_memory_commit(frame[14])) return 0;
+    uint32_t reason = parts[3] >> 26, why = parts[3] >> 2 & 15;
+    if (reason != ABORT_READ && reason != ABORT_WRITE) return 0;
+    if ((why != NOT_MAPPED && why != NOT_ALLOWED) || !switch_memory_commit(frame[14])) return 0;
     ++faults;
     return 1;
 }
