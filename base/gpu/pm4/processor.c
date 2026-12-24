@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4, PROMISES = 1 << 14, SMALL_WRITE = 2 };
+enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4, PROMISES = 1 << 14, PLACES = 1 << 12, SMALL_WRITE = 2, SMALL_SET = 8 };
 enum { JOB_COMMANDS, JOB_FLIP };
 enum { SCENE_DISPATCHES = 300, SCENE_FRAMES = 30 };
 
@@ -30,7 +30,7 @@ typedef struct {
 
 static Line *lines[1 + COMPUTE_QUEUES];
 static Ring rings[COMPUTE_QUEUES];
-static u32 ring_count, rings_open, work, done, guard;
+static u32 ring_count, rings_open, work, done, done_waiters, guard;
 static struct {
     Queue *queue;
     u64 id;
@@ -41,9 +41,9 @@ static u8 *constant_memory;
 static bool rendering, progressed;
 static struct {
     u64 at, value;
-    u32 kind;
+    u32 kind, before;
 } promises[PROMISES];
-static u32 promised, kept;
+static u32 promised = 1, kept = 1, crossing, places[PLACES];
 static u64 foreseen;
 
 u64 gpu_clock(void) { return host_now() / 10; }
@@ -73,6 +73,8 @@ void gpu_labels_done(u32 count) {
     host_wake(&kept, true);
 }
 
+static u32 *place_of(u64 at) { return &places[(at >> 3 ^ at >> 15) % PLACES]; }
+
 static void promise(u64 at, u32 kind, u64 value) {
     for (u32 seen; promised - (seen = __atomic_load_n(&kept, __ATOMIC_SEQ_CST)) == PROMISES;) {
         render_submit();
@@ -80,12 +82,16 @@ static void promise(u64 at, u32 kind, u64 value) {
     }
     promises[promised % PROMISES].at = at;
     promises[promised % PROMISES].value = value;
-    promises[promised++ % PROMISES].kind = kind;
+    promises[promised % PROMISES].kind = kind;
+    promises[promised % PROMISES].before = *place_of(at);
+    if (kind != LABEL_32 && at & 4) crossing = promised;
+    *place_of(at) = promised++;
 }
 
 static bool promise_find(u64 at, u32 *value) {
-    for (u32 k = promised, end = __atomic_load_n(&kept, __ATOMIC_ACQUIRE); k != end;) {
-        --k;
+    u32 end = __atomic_load_n(&kept, __ATOMIC_ACQUIRE), live = promised - end;
+    bool every = crossing - end < live;
+    for (u32 k = every ? promised - 1 : *place_of(at); k - end < live; k = every ? k - 1 : promises[k % PROMISES].before) {
         u32 kind = promises[k % PROMISES].kind;
         u64 start = promises[k % PROMISES].at;
         if (at != start && !(kind != LABEL_32 && at == start + 4)) continue;
@@ -140,7 +146,8 @@ static void copy_data(u32 control, const u32 *body) {
 static void set(GpuState *state, u32 base, const u32 *body, u32 count) {
     u32 first = base + (body[0] & 0xFFFF);
     if (first + count - 1 > REGISTERS) return;
-    memcpy(state->registers + first, body + 1, (count - 1) * 4);
+    if (count - 1 > SMALL_SET) return (void)memcpy(state->registers + first, body + 1, (count - 1) * 4);
+    for (u32 k = 0; k < count - 1; ++k) state->registers[first + k] = body[1 + k];
 }
 
 static void draw(GpuState *state, u32 operation, const u32 *body) {
@@ -317,7 +324,7 @@ static bool step(Line *line) {
     cursor->busy = false;
     __atomic_add_fetch(&line->head, 1, __ATOMIC_RELEASE);
     __atomic_add_fetch(&done, 1, __ATOMIC_SEQ_CST);
-    host_wake(&done, true);
+    if (__atomic_load_n(&done_waiters, __ATOMIC_SEQ_CST)) host_wake(&done, true);
     return true;
 }
 
@@ -370,11 +377,9 @@ void gpu_submit_flip(i32 index, i64 argument) { push(lines[GRAPHICS], (Job){.kin
 
 void gpu_wait_idle(void) {
     u32 target = __atomic_load_n(&work, __ATOMIC_SEQ_CST);
-    for (;;) {
-        u32 seen = __atomic_load_n(&done, __ATOMIC_SEQ_CST);
-        if ((i32)(seen - target) >= 0) return;
-        host_wait(&done, seen, HOST_FOREVER);
-    }
+    __atomic_add_fetch(&done_waiters, 1, __ATOMIC_SEQ_CST);
+    for (u32 seen; (i32)((seen = __atomic_load_n(&done, __ATOMIC_SEQ_CST)) - target) < 0;) host_wait(&done, seen, HOST_FOREVER);
+    __atomic_sub_fetch(&done_waiters, 1, __ATOMIC_SEQ_CST);
 }
 
 static u32 ring_find(void) {
