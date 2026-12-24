@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4 };
+enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4, PROMISES = 1 << 14, SMALL_WRITE = 2 };
 enum { JOB_COMMANDS, JOB_FLIP };
 enum { SCENE_DISPATCHES = 300, SCENE_FRAMES = 30 };
 
@@ -36,13 +36,19 @@ static struct {
 static u32 waiter_count;
 static GpuCounters counters;
 static u8 *constant_memory;
-static bool rendering;
+static bool rendering, progressed;
+static struct {
+    u64 at, value;
+    u32 kind;
+} promises[PROMISES];
+static u32 promised, kept;
+static u64 foreseen;
 
 u64 gpu_clock(void) { return host_now() / 10; }
 
 void gpu_print(void) {
-    say("GPU: %llu draws, %llu dispatches, %llu labels, %llu copies (%llu MB), %llu waits, %llu words, %llu unknown; %u/%u jobs", counters.draws,
-        counters.dispatches, counters.labels, counters.copies, counters.copied >> 20, counters.waits, counters.words, counters.unknown, done, work);
+    say("GPU: %llu draws, %llu dispatches, %llu labels, %llu copies (%llu MB), %llu waits, %llu words, %llu unknown; %u/%u jobs, %llu waits foreseen", counters.draws,
+        counters.dispatches, counters.labels, counters.copies, counters.copied >> 20, counters.waits, counters.words, counters.unknown, done, work, foreseen);
 }
 
 static u64 pair(const u32 *at) { return at[0] | (u64)at[1] << 32; }
@@ -59,9 +65,39 @@ void gpu_label_write(u64 at, u32 select, u64 value) {
     host_wake((u32 *)at, true);
 }
 
+void gpu_labels_done(u32 count) {
+    if (!count) return;
+    __atomic_add_fetch(&kept, count, __ATOMIC_SEQ_CST);
+    host_wake(&kept, true);
+}
+
+static void promise(u64 at, u32 kind, u64 value) {
+    for (u32 seen; promised - (seen = __atomic_load_n(&kept, __ATOMIC_SEQ_CST)) == PROMISES;) {
+        render_submit();
+        host_wait(&kept, seen, HOST_FOREVER);
+    }
+    promises[promised % PROMISES].at = at;
+    promises[promised % PROMISES].value = value;
+    promises[promised++ % PROMISES].kind = kind;
+}
+
+static bool promise_find(u64 at, u32 *value) {
+    for (u32 k = promised, end = __atomic_load_n(&kept, __ATOMIC_ACQUIRE); k != end;) {
+        --k;
+        u32 kind = promises[k % PROMISES].kind;
+        u64 start = promises[k % PROMISES].at;
+        if (at != start && !(kind != LABEL_32 && at == start + 4)) continue;
+        if (kind != LABEL_32 && kind != LABEL_64) return false;
+        *value = (u32)(at == start ? promises[k % PROMISES].value : promises[k % PROMISES].value >> 32);
+        return true;
+    }
+    return false;
+}
+
 static void label(u64 at, u32 select, u64 value, u64 event, bool signal) {
     ++counters.labels;
     if (rendering) {
+        promise(select ? at : 0, select, value);
         render_label(at, select, value, event, signal);
         return;
     }
@@ -147,7 +183,12 @@ static void dispatch(GpuState *state, u32 operation, const u32 *body, bool compu
 static bool waits(const u32 *body) {
     if (!(body[0] & 0x10)) return false;
     u64 at = pair(body + 1) & ~3ull;
-    return !satisfied(body[0], __atomic_load_n((const u32 *)at, __ATOMIC_ACQUIRE) & body[4], body[3]);
+    u32 value;
+    bool coming = promise_find(at, &value);
+    if (!coming) value = __atomic_load_n((const u32 *)at, __ATOMIC_ACQUIRE);
+    bool passed = satisfied(body[0], value & body[4], body[3]);
+    foreseen += coming && passed;
+    return !passed;
 }
 
 typedef struct {
@@ -178,10 +219,8 @@ static bool advance(Line *line, Cursor *cursor) {
         if (type != 3) stop("GPU line %u: bad packet %08x at %p", line->id, header, (const void *)span->at);
         const u32 *body = span->at + 1;
         u32 count = (header >> 16 & 0x3FFF) + 1, operation = header >> 8 & 0xFF;
-        if (operation == OP_WAIT_REG_MEM && waits(body)) {
-            if (rendering) render_submit();
-            return false;
-        }
+        if (operation == OP_WAIT_REG_MEM && waits(body)) return false;
+        progressed = true;
         span->at += count + 1;
         counters.words += count + 1;
         switch (operation) {
@@ -216,6 +255,11 @@ static bool advance(Line *line, Cursor *cursor) {
             bool same = body[0] >> 16 & 1;
             if (rendering) {
                 render_write(pair(body + 1), body + 3, count - 3, same);
+                for (u32 k = 3; count - 3 <= SMALL_WRITE && k < count; ++k) {
+                    u64 at = pair(body + 1) + (same ? 0 : 4 * (k - 3));
+                    promise(at, LABEL_32, body[k]);
+                    render_label(at, LABEL_32, body[k], 0, false);
+                }
                 ++counters.labels;
                 break;
             }
@@ -262,10 +306,11 @@ static bool step(Line *line) {
             cursor->stack[0] = (Span){job.commands, job.commands + job.words};
             cursor->depth = 1;
             cursor->busy = true;
+            if (rendering) render_job();
         }
     }
     if (cursor->busy && !advance(line, cursor)) return false;
-    if (cursor->busy && rendering) render_submit();
+    if (cursor->busy && rendering) render_pace();
     cursor->busy = false;
     __atomic_add_fetch(&line->head, 1, __ATOMIC_RELEASE);
     __atomic_add_fetch(&done, 1, __ATOMIC_SEQ_CST);
@@ -276,16 +321,18 @@ static bool step(Line *line) {
 static void gpu_main(void *unused) {
     u32 idle = 0;
     for (;;) {
-        u32 seen = __atomic_load_n(&work, __ATOMIC_SEQ_CST);
+        u32 seen = __atomic_load_n(&work, __ATOMIC_SEQ_CST), before = __atomic_load_n(&kept, __ATOMIC_SEQ_CST);
+        progressed = false;
         bool moved = step(&lines[GRAPHICS]);
         u32 count = __atomic_load_n(&ring_count, __ATOMIC_ACQUIRE);
         for (u32 k = 0; k < count; ++k) moved |= step(&lines[1 + k]);
-        if (moved) {
+        if (moved || progressed) {
             idle = 0;
             continue;
         }
+        if (rendering) render_submit();
         if (seen == __atomic_load_n(&done, __ATOMIC_SEQ_CST)) host_wait(&work, seen, HOST_FOREVER);
-        else host_sleep(++idle < 50 ? 20000 : 200000);
+        else host_wait(&kept, before, ++idle < 50 ? 20000 : 200000);
     }
 }
 

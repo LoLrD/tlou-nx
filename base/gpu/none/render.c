@@ -9,5 +9,7 @@ void render_copy(u64 to, u64 from, u64 size) {}
 void render_fill(u64 to, u32 value, u64 size) {}
 void render_submit(void) {}
 void render_drain(void) {}
+void render_job(void) {}
+void render_pace(void) {}
 void render_present(const Screen *screen) {}
 void render_print(void) {}

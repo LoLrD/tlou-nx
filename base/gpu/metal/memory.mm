@@ -51,6 +51,7 @@ void completed_batch(id<MTLCommandBuffer> buffer, u64 number, const std::vector<
         if (label.kind) gpu_label_write(label.at, label.kind, label.value);
         if (label.signal) gpu_event(label.event);
     }
+    gpu_labels_done((u32)list.size());
     std::lock_guard<std::mutex> hold(guard);
     spare.insert(spare.end(), used.begin(), used.end());
     completed.store(number);
@@ -117,6 +118,9 @@ static void wait_batch(u64 number) {
     std::unique_lock<std::mutex> hold(guard);
     finished.wait(hold, [number] { return completed.load() >= number; });
 }
+
+void render_job(void) {}
+void render_pace(void) { render_submit(); }
 
 void render_drain(void) {
     @autoreleasepool {

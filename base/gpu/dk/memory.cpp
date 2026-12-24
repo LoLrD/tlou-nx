@@ -13,7 +13,7 @@ Hazards hazards;
 
 namespace {
 
-constexpr u32 COMMAND_ROOM = 64 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
+constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
 constexpr u64 WINDOW = 8ull << 30, CACHE_PAGE = 4096, TRACK = 1ull << 20;
 
 struct Label {
@@ -32,9 +32,13 @@ struct Block {
     u8 *cpu;
 };
 
+struct Stamp {
+    u64 value, time;
+};
+
 struct Batch {
     DkCmdBuf commands;
-    Block own;
+    Block own, stamps;
     std::vector<Block> arenas, big, extra;
     std::vector<Label> labels;
     std::vector<Range> written;
@@ -57,13 +61,16 @@ std::vector<Batch *> idle;
 std::vector<Block> spare;
 std::deque<Batch *> sent;
 u32 guard, sent_count, wants_barrier = 1;
+u64 gpu_busy, gpu_last;
 u64 completed, arena_used = ARENA, space_base, space_gpu, space_seen;
 u32 finished_word;
 std::vector<ImageBlock> image_blocks;
 Block image_descriptors, sampler_descriptors;
 std::vector<u32> descriptors_free, descriptors_new;
 u32 descriptor_next = 1, sampler_next;
-u32 *flushed, *written;
+u32 *flushed, *written, flush_round;
+u64 batch_began;
+constexpr u64 PACE_NS = 1000000;
 u8 *mapped;
 SystemMap *maps;
 u64 mapped_chunks, image_bytes, arena_count;
@@ -103,6 +110,7 @@ Batch *batch_make(void) {
     about.cbAddMem = command_room;
     batch->commands = dkCmdBufCreate(&about);
     batch->own = block_make(COMMAND_ROOM, SHARED);
+    batch->stamps = block_make(4096, SHARED);
     return batch;
 }
 
@@ -112,11 +120,14 @@ void batch_begin(void) {
     give(&guard);
     if (!current) current = batch_make();
     current->number = batch_number;
+    batch_began = host_now();
+    ++flush_round;
     put([batch = current](DkCmdBuf) {
         DkCmdBuf to = batch->commands;
         stream_target(to);
         dkCmdBufClear(to);
         dkCmdBufAddMemory(to, batch->own.memory, 0, COMMAND_ROOM);
+        dkCmdBufReportCounter(to, DkCounter_TimestampPipelineTop, batch->stamps.gpu);
         dkCmdBufBarrier(to, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
         dkCmdBufBindImageDescriptorSet(to, image_descriptors.gpu, DESCRIPTORS);
         dkCmdBufBindSamplerDescriptorSet(to, sampler_descriptors.gpu, SAMPLERS);
@@ -127,11 +138,15 @@ void batch_begin(void) {
 
 void batch_finish(Batch *batch) {
     if (dkFenceWait(&batch->fence, -1) != DkResult_Success) say("GPU batch %llu did not finish", batch->number);
+    const volatile Stamp *stamps = (const volatile Stamp *)batch->stamps.cpu;
+    u64 from = std::max((u64)stamps[0].time, gpu_last), to = stamps[1].time;
+    if (to > from) __atomic_add_fetch(&gpu_busy, dkTimestampToNs(to - from), __ATOMIC_RELAXED), gpu_last = to;
     for (const Range &range : batch->written) system_cache_flush((const void *)range.at, range.size);
     for (const Label &label : batch->labels) {
         if (label.kind) gpu_label_write(label.at, label.kind, label.value);
         if (label.signal) gpu_event(label.event);
     }
+    gpu_labels_done((u32)batch->labels.size());
     for (const Block &block : batch->big) dkMemBlockDestroy(block.memory);
     for (const Block &block : batch->extra) dkMemBlockDestroy(block.memory);
     batch->big.clear();
@@ -197,7 +212,7 @@ void cache_ready(u64 at, u64 size) {
     if (size <= CACHE_PAGE) return cache_flush_now(at, size);
     for (u64 page = at / CACHE_PAGE, last = (at + size - 1) / CACHE_PAGE; page <= last;) {
         u64 slot = page - space_base / CACHE_PAGE, run = 0;
-        while (page + run <= last && flushed[slot + run] != (u32)batch_number) flushed[slot + run++] = (u32)batch_number;
+        while (page + run <= last && flushed[slot + run] != flush_round) flushed[slot + run++] = flush_round;
         if (run) cache_flush_now(page * CACHE_PAGE, run * CACHE_PAGE);
         page += run ? run : 1;
     }
@@ -257,6 +272,7 @@ void render_submit(void) {
     arena_used = ARENA;
     ++batch_number;
     put([=](DkCmdBuf to) {
+        dkCmdBufReportCounter(to, DkCounter_Timestamp, batch->stamps.gpu + sizeof(Stamp));
         dkQueueSubmitCommands(queue, dkCmdBufFinishList(to));
         dkQueueSignalFence(queue, &batch->fence, true);
         dkQueueFlush(queue);
@@ -268,6 +284,11 @@ void render_submit(void) {
         host_wake(&sent_count, true);
     });
     stream_flush();
+}
+
+void render_job(void) { ++flush_round; }
+void render_pace(void) {
+    if (current && host_now() - batch_began > PACE_NS) render_submit();
 }
 
 void render_drain(void) {
@@ -488,6 +509,10 @@ bool render_start(void) {
 }
 
 void render_print(void) {
+    static u64 before_busy, before_time, before_batch, before_frame;
+    u64 busy = __atomic_load_n(&gpu_busy, __ATOMIC_RELAXED), now = host_now(), frames = std::max<u64>(frame_number - before_frame, 1);
+    if (before_time) say("frame time %.1f ms, GPU busy %.1f ms, %llu batches a frame", (double)(now - before_time) / 1e6 / (double)frames, (double)(busy - before_busy) / 1e6 / (double)frames, (batch_number - before_batch) / frames);
+    before_busy = busy, before_time = now, before_batch = batch_number, before_frame = frame_number;
     say("GPU memory: %llu MB of images in %zu blocks, %llu arenas, %llu game chunks mapped, %u image views, %u samplers, batch %llu, done %llu", image_bytes >> 20, image_blocks.size(), arena_count, mapped_chunks,
         descriptor_next, sampler_next, batch_number, batch_done());
     shaders_print();

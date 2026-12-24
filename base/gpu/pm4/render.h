@@ -35,12 +35,15 @@ void render_write(u64 at, const u32 *values, u32 count, bool same);
 void render_copy(u64 to, u64 from, u64 size);
 void render_fill(u64 to, u32 value, u64 size);
 void render_submit(void);
+void render_job(void);
+void render_pace(void);
 void render_drain(void);
 void render_present(const Screen *screen);
 void render_print(void);
 
 void gpu_label_write(u64 at, u32 kind, u64 value);
 void gpu_event(u64 id);
+void gpu_labels_done(u32 count);
 bool gpu_shader_copies(u64 hash);
 bool guest_mapping(u64 at, u64 *start, u64 *end);
 u64 guest_mappings_version(void);

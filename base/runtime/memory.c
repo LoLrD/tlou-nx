@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-enum { PAGE = 0x4000, EXTENTS = 4096, FIXED = 0x10, NO_OVERWRITE = 0x80, KIND_DIRECT = 1, KIND_FLEXIBLE = 2 };
+enum { RECENT = 4, PAGE = 0x4000, EXTENTS = 4096, FIXED = 0x10, NO_OVERWRITE = 0x80, KIND_DIRECT = 1, KIND_FLEXIBLE = 2 };
 
 typedef struct {
     u64 start, end, offset;
@@ -89,7 +89,17 @@ void memory_print(void) {
     say("memory: direct %llu MB, flexible %llu MB, %u mappings, host footprint %llu MB", direct >> 20, soft >> 20, mapped.count, host_memory_used() >> 20);
 }
 
+typedef struct {
+    u64 version, start[RECENT], end[RECENT];
+    u32 turn;
+} Recent;
+
 bool guest_mapping(u64 at, u64 *start, u64 *end) {
+    static _Thread_local Recent recent;
+    u64 now = __atomic_load_n(&version, __ATOMIC_ACQUIRE);
+    if (recent.version != now) recent = (Recent){.version = now};
+    for (u32 k = 0; k < RECENT; ++k)
+        if (at - recent.start[k] < recent.end[k] - recent.start[k]) return *start = recent.start[k], *end = recent.end[k], true;
     lock_take(&guard);
     u32 k = lower(&mapped, at);
     bool found = k < mapped.count && mapped.items[k].start <= at;
@@ -99,6 +109,9 @@ bool guest_mapping(u64 at, u64 *start, u64 *end) {
         while (last + 1 < mapped.count && mapped.items[last + 1].start == mapped.items[last].end) ++last;
         *start = mapped.items[first].start;
         *end = mapped.items[last].end;
+        u32 slot = recent.turn++ % RECENT;
+        recent.start[slot] = *start;
+        recent.end[slot] = *end;
     }
     lock_give(&guard);
     return found;

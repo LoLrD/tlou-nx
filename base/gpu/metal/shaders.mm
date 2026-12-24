@@ -131,6 +131,8 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     setup();
     out->shader = nullptr;
     if (!gcn_stage_from_regs(state->registers, REGISTERS, stage, &out->code, out->user) || !guest_present(out->code, 256)) return false;
+    static const u64 skipped = option("SKIP_SHADER", 0);
+    if (skipped && catalog_hash(out->code, guest_present) == skipped) return false;
     static const bool exports = option("EXPORT_SHADERS", 0);
     if (exports) shader_export(state, stage, out->code, out->user);
     Program &program = programs[program_hash(out->code)];

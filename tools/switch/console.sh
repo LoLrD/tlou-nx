@@ -34,6 +34,13 @@ case "${1:-}" in
       [ -e "$TO/$name" ] || { ftp --max-time 30 "$CARD$HOME_FOLDER/user/export/$name" -o "$TO/$name" && echo "$name"; }
     done
     ;;
+  shot)
+    ALBUM="${ALBUM:-/emuMMC/RAW1/Nintendo/Album}" TO="$ROOT/out/console/shots"
+    mkdir -p "$TO"
+    day="$ALBUM"
+    for depth in 1 2 3; do day="$day/$(names "$day" | sort | tail -1)"; done
+    for name in $(names "$day" | grep '\.jpg$' | sort | tail -"${2:-1}"); do ftp --max-time 60 "$CARD$day/$name" -o "$TO/$name" && echo "$TO/$name"; done
+    ;;
   put) ftp --max-time 600 -T "${2:?put FILE NAME}" "$CARD$HOME_FOLDER/${3:?put FILE NAME}" ;;
-  *) echo "console.sh list [FOLDER] | log | deploy | shaders | put FILE NAME"; exit 2 ;;
+  *) echo "console.sh list [FOLDER] | log | deploy | shaders | shot [COUNT] | put FILE NAME"; exit 2 ;;
 esac
