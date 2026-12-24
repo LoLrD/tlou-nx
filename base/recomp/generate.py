@@ -91,7 +91,7 @@ def tables(world: World, folder: Path) -> None:
     for name in sorted(set(world.imports.values())):
         stubs.append(f"__attribute__((weak, swiftcall)) Ret imp_{name}(u64 a, u64 b, u64 c, u64 d) {{ return guest_stub(\"{name}\", a, b, c, d); }}")
     write(folder / "stubs.c", "\n".join(stubs) + "\n")
-    start = world.code_end & ~0x3FFF
+    start = 0
     end = max(s.address + s.file_size for s in image.segments if s.kind in (images.PT_LOAD, images.PT_SCE_RELRO))
     data = world.memory[start:end]
     if not (folder / "image.bin").exists() or (folder / "image.bin").read_bytes() != data:

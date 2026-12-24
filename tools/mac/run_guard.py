@@ -68,7 +68,14 @@ def outliving_calls(program: str) -> set[str]:
     return OUTLIVES_PROCESS & set(output("nm", "-u", program).split())
 
 
+def busy_neighbours() -> bool:
+    rows = re.findall(r"^\s*([\d.]+)\s+(.*)$", output("ps", "-Ao", "pcpu,comm"), re.M)
+    return any(float(cpu) > 25 and re.search(r"OrbStack Helper|/lotrc$|gtav|clang|cc1plus", name) for cpu, name in rows)
+
+
 def build_runs() -> bool:
+    if busy_neighbours():
+        return True
     try:
         os.kill(int(re.search(r"^pid (\d+)", BUILD_LOCK.read_text(), re.M)[1]), 0)
     except (FileNotFoundError, ProcessLookupError):
@@ -110,7 +117,7 @@ def watch(process: subprocess.Popen, args: argparse.Namespace, folder: Path) -> 
 
 def left_after(before: float, limit: float, noisy: bool) -> float:
     left = 0.0
-    for pause in (3,) if noisy else (3, 5, 10, 10):
+    for pause in (3,) if noisy else (3, 5, 10, 10, 15):
         time.sleep(pause)
         left = unowned() - before
         if left <= limit:
@@ -153,7 +160,7 @@ def main() -> int:
             stop(process)
     left = left_after(before, args.left_mb, noisy)
     noisy = noisy or build_runs()
-    rough = ", rough: a build ran beside it" if noisy else ""
+    rough = ", rough: heavy work ran beside it" if noisy else ""
     print(f"{args.name}: {ending}; peak {peak:.0f} MB; left without an owner {left:+.0f} MB{rough}")
     if left > args.left_mb and not noisy:
         MARK.write_text(json.dumps({"boot": boot_time(), "run": args.name, "left_mb": round(left)}))

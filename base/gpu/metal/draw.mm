@@ -50,6 +50,7 @@ std::unordered_map<u64, id<MTLDepthStencilState>> depth_states;
 id<MTLRenderCommandEncoder> encoder;
 id<MTLTexture> attached[9];
 u64 attached_batch, attached_since, skipped[16], drawn, dispatched, shots;
+u64 scene_since;
 id<MTLBuffer> global_store, fault_store, zeros;
 
 enum { SKIP_SHADER, SKIP_TARGET, SKIP_PIPELINE, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE };
@@ -707,6 +708,33 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         }
         ++dispatched;
         shader_running = 0;
+        static u32 shown;
+        if (watched_frame == frame_number && size[0] == 1024 && shown < 700 && ++shown) {
+            for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
+                u32 words[4];
+                gcn_buffer_desc about;
+                if (stage.shader->buffers[k].type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
+                gcn_decode_buffer(words, &about);
+                if (about.stride || about.size_bytes % 48 || about.base_address < 0x7100000000 || stage.shader->buffers[k].is_written) continue;
+                const float *f = (const float *)about.base_address;
+                u32 count = about.size_bytes / 48, empty = 0, still = 0;
+                for (u32 m = 0; m < count; ++m) {
+                    const float *r = f + 12 * m;
+                    bool zero = !r[0] && !r[1] && !r[2] && !r[4] && !r[5] && !r[6];
+                    empty += zero && !r[3] && !r[7];
+                    still += zero && (r[3] || r[7]);
+                }
+                say("  matrices %#llx: %u, all zero %u, rotation zero %u, shader %llu", about.base_address, count, empty, still, stage.shader->number);
+                static u32 listed;
+                if (still && listed < 4 && ++listed) {
+                    std::string good;
+                    for (u32 m = 0; m < count; ++m)
+                        if (f[12 * m] || f[12 * m + 1] || f[12 * m + 2]) good += std::to_string(m) + " ";
+                    say("    good: %s", good.c_str());
+                    for (u32 m = 0; m < count; m += count / 16 + 1) say("    %u: %g %g %g %g / %g %g %g %g / %g %g %g %g", m, f[12 * m], f[12 * m + 1], f[12 * m + 2], f[12 * m + 3], f[12 * m + 4], f[12 * m + 5], f[12 * m + 6], f[12 * m + 7], f[12 * m + 8], f[12 * m + 9], f[12 * m + 10], f[12 * m + 11]);
+                }
+            }
+        }
         for (Image *image : bound.written) image_touch(image);
     }
 }
@@ -716,7 +744,12 @@ void render_present(const Screen *screen) {
         static u64 every = option("SHOT_EVERY", 0);
         static u64 second = option("WATCH_SECOND", 0), began = host_now();
         ++frame_number;
+        static u64 dispatches_before;
+        static bool scene = option("WATCH_SCENE", 0);
         if (second && !watched_frame && host_now() - began > second * 1000000000ull) watched_frame = frame_number;
+        if (scene && !watched_frame && dispatched - dispatches_before > 300 && frame_number > scene_since + 40) watched_frame = frame_number;
+        if (dispatched - dispatches_before <= 300) scene_since = frame_number;
+        dispatches_before = dispatched;
         render_submit();
         if (watched_frame != frame_number - 1 && (!every || frame_number % every)) return;
         Image *image = image_screen(screen);

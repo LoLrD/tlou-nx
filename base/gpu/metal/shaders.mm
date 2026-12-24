@@ -79,6 +79,8 @@ Built *build(const GpuState *state, gcn_hw_stage stage, const Stage &use, const 
     if (!shader->function) return delete shader, nullptr;
     if (stage == GCN_HW_CS) {
         shader->compute = compute_pipeline(shader->function, name);
+        u32 threads = shader->info.workgroup_size[0] * shader->info.workgroup_size[1] * shader->info.workgroup_size[2];
+        if (shader->compute && shader->compute.maxTotalThreadsPerThreadgroup < threads) say("%s wants %u threads in a group, Metal gives %lu, hash %#llx, shared %u", name, threads, (unsigned long)shader->compute.maxTotalThreadsPerThreadgroup, shader->info.pgm_hash, shader->info.shared_memory_size);
         if (!shader->compute) return delete shader, nullptr;
     }
     if (stage == GCN_HW_VS && rectangle && gcn_shader_rectlist_msl(made, &options, &shader->rectangles, problem, sizeof problem) == GCN_OK) {
