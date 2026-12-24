@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "../../menu/panel.h"
+#include "memory_switch.h"
 
 namespace {
 
@@ -39,10 +40,22 @@ u64 touched_last(u64 at, u64 size) {
     return last;
 }
 
+bool untouched(u64 at, u64 size) {
+    static const bool lazy = option(SET_LAZY_PICTURES);
+    if (!lazy) return false;
+    for (u64 chunk = at / SWITCH_CHUNK * SWITCH_CHUNK; chunk < at + size; chunk += SWITCH_CHUNK)
+        if (switch_memory_committed(chunk)) return false;
+    return true;
+}
+
 u64 fingerprint(u64 at, u64 size) {
-    u64 hash = 0xCBF29CE484222325ull, step = size / 64 & ~7ull;
+    u64 hash = 0xCBF29CE484222325ull, step = size / 64 & ~7ull, chunk = 0;
+    bool zero = false;
     step = step < 8 ? 8 : step;
-    for (u64 k = 0; k + 8 <= size; k += step) hash = (hash ^ *(const u64 *)(at + k)) * 0x100000001B3ull;
+    for (u64 k = 0; k + 8 <= size; k += step) {
+        if ((at + k) / SWITCH_CHUNK != chunk) chunk = (at + k) / SWITCH_CHUNK, zero = untouched(at + k, 8);
+        hash = (hash ^ (zero ? 0 : *(const u64 *)(at + k))) * 0x100000001B3ull;
+    }
     return hash;
 }
 
@@ -96,6 +109,8 @@ u32 shrink(u32 size, u32 level) { return std::max(size >> level, 1u); }
 
 void load(Image *image) {
     if (!image->filled) guest_wait(image->address, image->bytes);
+    u64 print = image->filled ? 0 : fingerprint(image->address, image->bytes);
+    bool zero = !image->filled && untouched(image->address, image->bytes);
     const Surface &surface = image->surface;
     const u8 *from = (const u8 *)image->address;
     if (!has_stencil(image->format)) {
@@ -106,9 +121,9 @@ void load(Image *image) {
             u64 row = (u64)level.columns * surface.bits / 8, slice = row * level.rows;
             u8 *data;
             Span span = upload_room(slice * level.slices, &data);
-            if (image->filled) std::fill_n((u32 *)data, (slice * level.slices + 3) / 4, image->fill);
+            if (image->filled || zero) std::fill_n((u32 *)data, (slice * level.slices + 3) / 4, zero ? 0 : image->fill);
             else for (u32 s = 0; s < level.slices; ++s) surface_read(&surface, &level, from, s, data + slice * s, row);
-            picture_loaded(image->address, k, surface.width, surface.height, surface.bits, data, row);
+            if (!zero) picture_loaded(image->address, k, surface.width, surface.height, surface.bits, data, row);
             for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s) {
                 DkImageView view = part(image, k, s);
                 DkImageRect rect = {0, 0, 0, shrink(surface.width, k), shrink(surface.height, k), surface.volume ? level.slices : 1};
@@ -118,7 +133,7 @@ void load(Image *image) {
         }
         barrier_wanted();
     }
-    image->print = image->filled ? 0 : fingerprint(image->address, image->bytes);
+    image->print = print;
     image->order = ++work_order;
     image->checked = frame_number;
     image->on_gpu = false;
