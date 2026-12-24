@@ -43,7 +43,7 @@ typedef struct {
 static File files[FILES];
 static u32 files_lock;
 static const Mount mounts[] = {
-    {"/app0", host_data_folder, "", false},         {"/savedata0", host_user_folder, "/save", true}, {"/savedata1", host_user_folder, "/save", true},
+    {"/app0", host_data_folder, "", false},         {"/save", host_user_folder, "/save", true},
     {"/temp0", host_user_folder, "/temp", true},    {"/temp", host_user_folder, "/temp", true},      {"/download0", host_user_folder, "/download", true},
     {"/hostapp", host_data_folder, "", false},      {"/data", host_user_folder, "/data", true},
 };
@@ -60,6 +60,7 @@ void files_start(void) {
 
 bool guest_path(const char *path, char *out, size_t size) {
     while (path[0] == '/' && path[1] == '/') ++path;
+    if (save_path(path, out, size)) return true;
     for (size_t k = 0; k < sizeof mounts / sizeof *mounts; ++k) {
         size_t length = strlen(mounts[k].guest);
         if (strncasecmp(path, mounts[k].guest, length) || (path[length] && path[length] != '/')) continue;

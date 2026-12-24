@@ -79,6 +79,7 @@ void files_start(void);
 void clock_start(void);
 void video_start(void);
 void graphics_start(void);
+bool save_path(const char *path, char *out, size_t size);
 bool guest_path(const char *path, char *out, size_t size);
 size_t text_format(char *out, size_t size, const char *format, u64 list);
 i32 *guest_error(void);

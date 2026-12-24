@@ -26,7 +26,7 @@ static HostPool *pool;
 static u64 direct_size, flexible_size;
 static Extents physical, flexible, mapped;
 static u32 guard;
-static u64 next_free;
+static u64 next_free, version;
 
 static u64 round_up(u64 value, u64 step) { return (value + step - 1) & ~(step - 1); }
 
@@ -89,6 +89,16 @@ void memory_print(void) {
     say("memory: direct %llu MB, flexible %llu MB, %u mappings, host footprint %llu MB", direct >> 20, soft >> 20, mapped.count, host_memory_used() >> 20);
 }
 
+bool guest_mapping(u64 at, u64 *start, u64 *end) {
+    lock_take(&guard);
+    u32 k = lower(&mapped, at);
+    bool found = k < mapped.count && mapped.items[k].start <= at;
+    if (found) *start = mapped.items[k].start, *end = mapped.items[k].end;
+    lock_give(&guard);
+    return found;
+}
+u64 guest_mappings_version(void) { return __atomic_load_n(&version, __ATOMIC_ACQUIRE); }
+
 u64 IMPORT(sceKernelGetDirectMemorySize)(void) { return direct_size; }
 
 i32 IMPORT(sceKernelAllocateDirectMemory)(i64 low, i64 high, u64 size, u64 align, i32 type, i64 *out) {
@@ -115,6 +125,7 @@ static void unmap(u64 at, u64 size) {
         erase(&flexible, offset, offset + end - start);
     }
     erase(&mapped, at, at + size);
+    __atomic_add_fetch(&version, 1, __ATOMIC_RELEASE);
 }
 
 i32 IMPORT(sceKernelReleaseDirectMemory)(i64 start, u64 size) {
