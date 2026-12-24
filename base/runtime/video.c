@@ -28,7 +28,9 @@ static struct {
     i64 argument;
 } pending[BUFFERS];
 static u32 guard, count, waiting, rate;
-static u64 flips;
+static u64 flips, labels[BUFFERS];
+
+u64 *video_labels(void) { return labels; }
 
 u64 video_flips(void) { return __atomic_load_n(&flips, __ATOMIC_RELAXED); }
 
@@ -44,7 +46,10 @@ static void refresh(void *unused) {
         bool flipped = false;
         lock_take(&guard);
         if (count) {
+            static i32 shown = -1;
             argument = pending[0].argument;
+            if (shown >= 0) __atomic_store_n(&labels[shown], 0, __ATOMIC_RELEASE);
+            shown = pending[0].index;
             memmove(&pending[0], &pending[1], --count * sizeof *pending);
             flipped = true;
         }
@@ -60,6 +65,7 @@ void video_start(void) {
 }
 
 i32 video_submit(i32 index, i64 argument) {
+    if (index >= 0 && index < BUFFERS) __atomic_store_n(&labels[index], 1, __ATOMIC_RELEASE);
     lock_take(&guard);
     if (count == BUFFERS) stop("too many flips waiting");
     pending[count].index = index;

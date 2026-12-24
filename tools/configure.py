@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 COMMON = ["-std=gnu11", "-ffp-contract=off", "-fno-strict-aliasing", "-fwrapv", "-fno-stack-protector", "-fno-math-errno",
-          "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-fno-common"]
+          "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-fno-common", "-Xclang", "-no-enable-noundef-analysis"]
 QUIET = ["-Wno-everything"]
 STRICT = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"]
 TARGETS = {

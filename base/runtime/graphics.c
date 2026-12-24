@@ -1,28 +1,44 @@
-#include "runtime.h"
+#include "../gpu/pm4/pm4.h"
 
-i32 video_submit(i32 index, i64 argument);
-
-static u64 submits, words;
-
-void graphics_start(void) {}
-
-static void submit(u32 count, u32 *const *lists, const u32 *sizes, const char *kind) {
-    for (u32 k = 0; k < count; ++k) {
-        u64 number = __atomic_add_fetch(&submits, 1, __ATOMIC_RELAXED);
-        __atomic_add_fetch(&words, sizes[k] / 4, __ATOMIC_RELAXED);
-        if (number <= 20 || number % 1000 == 0) say("GPU %s %llu: %u bytes at %p, first word %08x", kind, number, sizes[k], (void *)lists[k], lists[k][0]);
-    }
+static void submit(u32 count, u32 *const *lists, const u32 *sizes, u32 *const *constants, const u32 *constant_sizes) {
+    for (u32 k = 0; k < count; ++k)
+        gpu_submit_graphics(lists[k], sizes[k] / 4, constants ? constants[k] : NULL, constants && constant_sizes ? constant_sizes[k] / 4 : 0);
 }
 
 i32 IMPORT(sceGnmSubmitCommandBuffers)(u32 count, u32 *const *lists, const u32 *sizes, u32 *const *constants, const u32 *constant_sizes) {
-    submit(count, lists, sizes, "submit");
+    submit(count, lists, sizes, constants, constant_sizes);
+    return 0;
+}
+i32 IMPORT(sceGnmSubmitCommandBuffersForWorkload)(u64 workload, u32 count, u32 *const *lists, const u32 *sizes, u32 *const *constants,
+                                                  const u32 *constant_sizes) {
+    submit(count, lists, sizes, constants, constant_sizes);
     return 0;
 }
 i32 IMPORT(sceGnmSubmitAndFlipCommandBuffers)(u32 count, u32 *const *lists, const u32 *sizes, u32 *const *constants, const u32 *constant_sizes, i32 handle,
                                               u64 rsp) {
-    submit(count, lists, sizes, "submit and flip");
-    return video_submit(*(i32 *)(rsp + 8), *(i64 *)(rsp + 24));
+    submit(count, lists, sizes, constants, constant_sizes);
+    gpu_submit_flip(*(i32 *)(rsp + 8), *(i64 *)(rsp + 24));
+    return 0;
 }
+i32 IMPORT(sceGnmSubmitAndFlipCommandBuffersForWorkload)(u64 workload, u32 count, u32 *const *lists, const u32 *sizes, u32 *const *constants,
+                                                         const u32 *constant_sizes, u64 rsp) {
+    submit(count, lists, sizes, constants, constant_sizes);
+    gpu_submit_flip(*(i32 *)(rsp + 16), *(i64 *)(rsp + 32));
+    return 0;
+}
+i32 IMPORT(sceGnmSubmitDone)(void) { return 0; }
 i32 IMPORT(sceGnmAreSubmitsAllowed)(void) { return 1; }
-i32 IMPORT(sceGnmAddEqEvent)(Queue *queue, u64 id, u64 user) { return queue_add(queue, id, FILTER_GRAPHICS, user), 0; }
-i32 IMPORT(sceGnmDeleteEqEvent)(Queue *queue, u64 id) { return queue_remove(queue, id, FILTER_GRAPHICS), 0; }
+u32 IMPORT(sceGnmMapComputeQueue)(u32 pipe, u32 queue, u64 ring, u32 words, u32 *read_pointer) { return gpu_map_compute(ring, words, read_pointer); }
+u32 IMPORT(sceGnmMapComputeQueueWithPriority)(u32 pipe, u32 queue, u64 ring, u32 words, u32 *read_pointer, u32 priority) {
+    return gpu_map_compute(ring, words, read_pointer);
+}
+void IMPORT(sceGnmDingDong)(u32 queue, u32 offset) { gpu_ring(queue, offset); }
+void IMPORT(sceGnmDingDongForWorkload)(u32 queue, u32 offset, u64 workload) { gpu_ring(queue, offset); }
+i32 IMPORT(sceGnmLogicalCuMaskToPhysicalCuMask)(i64 engine, i32 mask) { return mask; }
+u64 IMPORT(sceGnmGetTheTessellationFactorRingBufferBaseAddress)(void) {
+    static u8 ring[0x20000] __attribute__((aligned(0x10000)));
+    return (u64)ring;
+}
+u32 IMPORT(sceGnmGetOffChipTessellationBufferSize)(void) { return 0x800000; }
+i32 IMPORT(sceGnmCreateWorkloadStream)(u64 kind, u32 *out) { return *out = 1, 0; }
+i32 IMPORT(sceGnmBeginWorkload)(u32 stream, u64 *out) { return *out = 1, 0; }

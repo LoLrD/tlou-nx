@@ -10,6 +10,8 @@
 #include "tables.h"
 
 extern u8 guest_image[];
+void gpu_print(void);
+u64 video_flips(void);
 static u64 begun;
 
 void say(const char *format, ...) {
@@ -81,6 +83,7 @@ _Noreturn void stop(const char *format, ...) {
     print_frames((u64)__builtin_return_address(0), (u64)__builtin_return_address(0), (u64)__builtin_frame_address(0));
     memory_print();
     threads_print();
+    game_report();
     host_abort();
 }
 
@@ -122,6 +125,8 @@ static void *heartbeat(u64 seconds) {
     for (;;) {
         host_sleep(seconds * 1000000000ull);
         memory_print();
+        gpu_print();
+        say("flips: %llu", video_flips());
     }
 }
 
@@ -133,6 +138,7 @@ int main(int count, char **arguments) {
     memory_start();
     files_start();
     load_image(image);
+    game_patch(guest_image);
     video_start();
     graphics_start();
     HostThread *game = host_thread_start(run_game, NULL, 4 << 20, "main");

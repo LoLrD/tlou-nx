@@ -22,7 +22,6 @@ typedef struct {
     char name[32];
 } QueryResult;
 
-static const u64 FAR = 0x7000000000ull;
 static HostPool *pool;
 static u64 direct_size, flexible_size;
 static Extents physical, flexible, mapped;
@@ -80,7 +79,7 @@ void memory_start(void) {
     flexible_size = option("FLEXIBLE_MB", 448) << 20;
     pool = host_pool_create(direct_size + flexible_size);
     if (!pool) stop("no memory for the game's pool");
-    next_free = FAR;
+    next_free = FREE_AREAS;
 }
 
 void memory_print(void) {

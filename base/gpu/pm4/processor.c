@@ -1,0 +1,280 @@
+#include "pm4.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4 };
+enum { JOB_COMMANDS, JOB_FLIP };
+
+typedef struct {
+    const u32 *commands;
+    u32 words, kind;
+    i32 index;
+    i64 argument;
+} Job;
+
+typedef struct {
+    Job jobs[JOBS];
+    u32 head, tail, id;
+    GpuState state;
+} Line;
+
+typedef struct {
+    u64 ring;
+    u32 words, offset, line;
+    u32 *read_pointer;
+} Ring;
+
+static Line lines[1 + COMPUTE_QUEUES];
+static Ring rings[COMPUTE_QUEUES];
+static u32 ring_count, work, done, guard;
+static struct {
+    Queue *queue;
+    u64 id;
+} waiters[WAITERS];
+static u32 waiter_count;
+static GpuCounters counters;
+static u8 *constant_memory;
+
+u64 gpu_clock(void) { return host_now() / 10; }
+
+void gpu_print(void) {
+    say("GPU: %llu draws, %llu dispatches, %llu labels, %llu copies (%llu MB), %llu waits, %llu words, %llu unknown; %u/%u jobs", counters.draws,
+        counters.dispatches, counters.labels, counters.copies, counters.copied >> 20, counters.waits, counters.words, counters.unknown, done, work);
+}
+
+static u64 pair(const u32 *at) { return at[0] | (u64)at[1] << 32; }
+
+static void signal_event(u64 id) {
+    for (u32 k = 0; k < waiter_count; ++k)
+        if (waiters[k].id == id) queue_trigger(waiters[k].queue, id, FILTER_GRAPHICS, (i64)id, NULL);
+}
+
+static void write_label(u64 at, u32 select, u64 value) {
+    ++counters.labels;
+    if (select == 1) __atomic_store_n((u32 *)at, (u32)value, __ATOMIC_RELEASE);
+    else if (select == 2) __atomic_store_n((u64 *)at, value, __ATOMIC_RELEASE);
+    else if (select == 3 || select == 4) __atomic_store_n((u64 *)at, gpu_clock(), __ATOMIC_RELEASE);
+    host_wake((u32 *)at, true);
+}
+
+static bool satisfied(u32 function, u32 value, u32 reference) {
+    switch (function & 7) {
+    case 1: return value < reference;
+    case 2: return value <= reference;
+    case 3: return value == reference;
+    case 4: return value != reference;
+    case 5: return value >= reference;
+    case 6: return value > reference;
+    default: return true;
+    }
+}
+
+static void copy_data(u32 control, const u32 *body) {
+    u64 size = body[5] & 0x1FFFFF, from = pair(body + 1), to = pair(body + 3);
+    u32 source = control >> 29 & 3, target = control >> 20 & 3;
+    if (target == 1 || source == 1) return;
+    ++counters.copies;
+    counters.copied += size;
+    if (source == 2)
+        for (u64 k = 0; k + 4 <= size; k += 4) *(u32 *)(to + k) = body[1];
+    else
+        memmove((void *)to, (const void *)from, size);
+}
+
+static void set(u32 *bank, u32 limit, const u32 *body, u32 count) {
+    u32 first = body[0] & 0xFFFF;
+    if (first + count - 1 > limit) return;
+    memcpy(bank + first, body + 1, (count - 1) * 4);
+}
+
+static bool waits(const u32 *body) {
+    if (!(body[0] & 0x10)) return false;
+    u64 at = pair(body + 1) & ~3ull;
+    return !satisfied(body[0], __atomic_load_n((const u32 *)at, __ATOMIC_ACQUIRE) & body[4], body[3]);
+}
+
+typedef struct {
+    const u32 *at, *end;
+} Span;
+
+typedef struct {
+    Span stack[NEST];
+    u32 depth;
+    bool busy;
+} Cursor;
+
+static Cursor cursors[1 + COMPUTE_QUEUES];
+
+static bool advance(Line *line, Cursor *cursor) {
+    GpuState *state = &line->state;
+    while (cursor->depth) {
+        Span *span = &cursor->stack[cursor->depth - 1];
+        if (span->at >= span->end) {
+            --cursor->depth;
+            continue;
+        }
+        u32 header = *span->at, type = header >> 30;
+        if (type == 2 || !header) {
+            ++span->at;
+            continue;
+        }
+        if (type != 3) stop("GPU line %u: bad packet %08x at %p", line->id, header, (const void *)span->at);
+        const u32 *body = span->at + 1;
+        u32 count = (header >> 16 & 0x3FFF) + 1, operation = header >> 8 & 0xFF;
+        if (operation == OP_WAIT_REG_MEM && waits(body)) return false;
+        span->at += count + 1;
+        counters.words += count + 1;
+        switch (operation) {
+        case OP_NOP: case OP_CONTEXT_CONTROL: case OP_PFP_SYNC_ME: case OP_SURFACE_SYNC: case OP_ACQUIRE_MEM: case OP_EVENT_WRITE: case OP_REWIND:
+        case OP_INCREMENT_CE: case OP_INCREMENT_DE: case OP_WAIT_CE: case OP_WAIT_DE_DIFF: case OP_CLEAR_STATE:
+            break;
+        case OP_SET_CONTEXT: set(state->context, CONTEXT_REGISTERS, body, count); break;
+        case OP_SET_SHADER: set(state->shader, SHADER_REGISTERS, body, count); break;
+        case OP_SET_UCONFIG: set(state->uconfig, UCONFIG_REGISTERS, body, count); break;
+        case OP_SET_CONFIG: break;
+        case OP_SET_BASE: state->indirect_base = pair(body + 1); break;
+        case OP_INDEX_BASE: state->index_base = pair(body); break;
+        case OP_INDEX_BUFFER_SIZE: state->index_size = body[0]; break;
+        case OP_INDEX_TYPE: state->index_type = body[0]; break;
+        case OP_NUM_INSTANCES: state->instances = body[0]; break;
+        case OP_DRAW_INDEX_2: case OP_DRAW_INDEX_AUTO: case OP_DRAW_INDEX_OFFSET_2: case OP_DRAW_INDIRECT: case OP_DRAW_INDEX_INDIRECT:
+        case OP_DRAW_INDIRECT_MULTI: case OP_DRAW_INDEX_INDIRECT_MULTI:
+            ++counters.draws;
+            break;
+        case OP_DISPATCH_DIRECT: case OP_DISPATCH_INDIRECT: ++counters.dispatches; break;
+        case OP_EVENT_WRITE_EOP:
+            write_label(body[1] | (u64)(body[2] & 0xFFFF) << 32, body[2] >> 29, pair(body + 3));
+            if (body[2] >> 24 & 3) signal_event(EVENT_GRAPHICS);
+            break;
+        case OP_EVENT_WRITE_EOS:
+            if (body[2] >> 29 == 2) write_label(body[1] | (u64)(body[2] & 0xFFFF) << 32, 1, body[3]);
+            break;
+        case OP_RELEASE_MEM:
+            write_label(pair(body + 2), body[1] >> 29, pair(body + 4));
+            if (body[1] >> 24 & 7) signal_event(line->id ? (line->id - 1) % 7 : EVENT_GRAPHICS);
+            break;
+        case OP_WRITE_DATA: {
+            u32 *to = (u32 *)pair(body + 1);
+            bool same = body[0] >> 16 & 1;
+            for (u32 k = 3; k < count; ++k) __atomic_store_n(same ? to : to + k - 3, body[k], __ATOMIC_RELEASE);
+            ++counters.labels;
+            host_wake(to, true);
+            break;
+        }
+        case OP_DMA_DATA: copy_data(body[0], body); break;
+        case OP_WAIT_REG_MEM: ++counters.waits; break;
+        case OP_LOAD_CONST_RAM: memcpy(constant_memory + (body[3] & 0xFFFF), (const void *)pair(body), (body[2] & 0x7FFF) * 4); break;
+        case OP_WRITE_CONST_RAM: memcpy(constant_memory + (body[0] & 0xFFFF), body + 1, (count - 1) * 4); break;
+        case OP_DUMP_CONST_RAM: memcpy((void *)pair(body + 2), constant_memory + (body[0] & 0xFFFF), (body[1] & 0x7FFF) * 4); break;
+        case OP_INDIRECT: case OP_INDIRECT_CONSTANTS:
+            if (cursor->depth == NEST) stop("GPU line %u: command buffers nest too deep", line->id);
+            cursor->stack[cursor->depth++] = (Span){(const u32 *)pair(body), (const u32 *)pair(body) + (body[2] & 0xFFFFF)};
+            break;
+        default:
+            if (counters.unknown++ < 20) say("GPU line %u: unknown operation %#x, %u words", line->id, operation, count);
+        }
+    }
+    return true;
+}
+
+static bool step(Line *line) {
+    Cursor *cursor = &cursors[line->id];
+    if (!cursor->busy) {
+        if (__atomic_load_n(&line->tail, __ATOMIC_ACQUIRE) == line->head) return false;
+        Job job = line->jobs[line->head % JOBS];
+        if (job.kind == JOB_FLIP) {
+            video_submit(job.index, job.argument);
+        } else {
+            cursor->stack[0] = (Span){job.commands, job.commands + job.words};
+            cursor->depth = 1;
+            cursor->busy = true;
+        }
+    }
+    if (cursor->busy && !advance(line, cursor)) return false;
+    cursor->busy = false;
+    __atomic_add_fetch(&line->head, 1, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&done, 1, __ATOMIC_SEQ_CST);
+    host_wake(&done, true);
+    return true;
+}
+
+static void gpu_main(void *unused) {
+    u32 idle = 0;
+    for (;;) {
+        u32 seen = __atomic_load_n(&work, __ATOMIC_SEQ_CST);
+        bool moved = step(&lines[GRAPHICS]);
+        u32 count = __atomic_load_n(&ring_count, __ATOMIC_ACQUIRE);
+        for (u32 k = 0; k < count; ++k) moved |= step(&lines[1 + k]);
+        if (moved) {
+            idle = 0;
+            continue;
+        }
+        if (seen == __atomic_load_n(&done, __ATOMIC_SEQ_CST)) host_wait(&work, seen, HOST_FOREVER);
+        else host_sleep(++idle < 50 ? 20000 : 200000);
+    }
+}
+
+void graphics_start(void) {
+    constant_memory = calloc(1, 256 << 10);
+    for (u32 k = 0; k <= COMPUTE_QUEUES; ++k) lines[k].id = k;
+    if (!host_thread_start(gpu_main, NULL, 1 << 20, "gpu commands")) stop("cannot start the GPU thread");
+}
+
+static void push(Line *line, Job job) {
+    lock_take(&guard);
+    while (line->tail - __atomic_load_n(&line->head, __ATOMIC_ACQUIRE) == JOBS) host_sleep(100000);
+    line->jobs[line->tail % JOBS] = job;
+    __atomic_add_fetch(&line->tail, 1, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&work, 1, __ATOMIC_SEQ_CST);
+    lock_give(&guard);
+    host_wake(&work, true);
+}
+
+void gpu_submit_graphics(const u32 *commands, u32 words, const u32 *constants, u32 constant_words) {
+    if (constants && constant_words) push(&lines[GRAPHICS], (Job){.commands = constants, .words = constant_words});
+    push(&lines[GRAPHICS], (Job){.commands = commands, .words = words});
+}
+void gpu_submit_flip(i32 index, i64 argument) { push(&lines[GRAPHICS], (Job){.kind = JOB_FLIP, .index = index, .argument = argument}); }
+
+void gpu_wait_idle(void) {
+    u32 target = __atomic_load_n(&work, __ATOMIC_SEQ_CST);
+    for (;;) {
+        u32 seen = __atomic_load_n(&done, __ATOMIC_SEQ_CST);
+        if ((i32)(seen - target) >= 0) return;
+        host_wait(&done, seen, HOST_FOREVER);
+    }
+}
+
+u32 gpu_map_compute(u64 ring, u32 words, u32 *read_pointer) {
+    lock_take(&guard);
+    if (ring_count == COMPUTE_QUEUES) stop("too many compute queues");
+    u32 id = ring_count;
+    rings[id] = (Ring){ring, words, 0, id + 1, read_pointer};
+    *read_pointer = 0;
+    __atomic_store_n(&ring_count, id + 1, __ATOMIC_RELEASE);
+    lock_give(&guard);
+    return id + 1;
+}
+
+void gpu_ring(u32 queue, u32 offset) {
+    if (!queue || queue > ring_count) return;
+    Ring *ring = &rings[queue - 1];
+    if (offset == ring->offset) return;
+    const u32 *base = (const u32 *)ring->ring;
+    if (offset < ring->offset && offset) {
+        push(&lines[ring->line], (Job){.commands = base + ring->offset, .words = ring->words - ring->offset});
+        ring->offset = 0;
+    }
+    push(&lines[ring->line], (Job){.commands = base + ring->offset, .words = (offset ? offset : ring->words) - ring->offset});
+    ring->offset = offset;
+}
+
+i32 IMPORT(sceGnmAddEqEvent)(Queue *queue, u64 id, u64 user) {
+    queue_add(queue, id, FILTER_GRAPHICS, user);
+    waiters[waiter_count].queue = queue;
+    waiters[waiter_count++].id = id;
+    return 0;
+}
+i32 IMPORT(sceGnmDeleteEqEvent)(Queue *queue, u64 id) { return queue_remove(queue, id, FILTER_GRAPHICS), 0; }
+i32 IMPORT(sceGnmGetEqEventType)(const GuestEvent *event) { return (i32)event->data; }

@@ -6,6 +6,14 @@
 #include "guest.h"
 #include "host.h"
 
+#if HOST_MAC
+#define GAME_AREAS 0x7000000000ull
+#define FREE_AREAS 0xA000000000ull
+#else
+#define GAME_AREAS 0x1000000000ull
+#define FREE_AREAS 0x5000000000ull
+#endif
+
 #define IMPORT(name) imp_##name
 #define SCE_ERROR(number) ((i32)(0x80020000u | (number)))
 
@@ -64,6 +72,8 @@ void queue_add(Queue *queue, u64 id, i16 filter, u64 user);
 void queue_remove(Queue *queue, u64 id, i16 filter);
 void queue_trigger(Queue *queue, u64 id, i16 filter, i64 data, const u64 *user);
 
+void game_patch(u8 *image);
+void game_report(void);
 void memory_start(void);
 void files_start(void);
 void clock_start(void);
