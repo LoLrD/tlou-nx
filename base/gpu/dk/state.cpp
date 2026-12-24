@@ -96,6 +96,19 @@ DkStencilOp stencil(AmdGpu::StencilFunc value) {
     }
 }
 
+struct AlphaBlend {
+    DkBlendOp op;
+    DkBlendFactor source, target;
+};
+
+AlphaBlend alpha_blend(const AmdGpu::BlendControl &blend) {
+    using B = AmdGpu::BlendControl;
+    if (!blend.separate_alpha_blend) return {operation(blend.color_func), factor(blend.color_src_factor), factor(blend.color_dst_factor)};
+    bool fades = blend.alpha_func == B::BlendFunc::ReverseSubtract && blend.alpha_src_factor == B::BlendFactor::DstAlpha && blend.alpha_dst_factor == B::BlendFactor::One;
+    if (fades) return {DkBlendOp_Add, DkBlendFactor_Zero, DkBlendFactor_InvSrcAlpha};
+    return {operation(blend.alpha_func), factor(blend.alpha_src_factor), factor(blend.alpha_dst_factor)};
+}
+
 void blend_set(State &state, const AmdGpu::Regs &registers, const Pass &pass) {
     DkColorState &color = state.color;
     DkColorWriteState &writes = state.writes;
@@ -115,9 +128,9 @@ void blend_set(State &state, const AmdGpu::Regs &registers, const Pass &pass) {
         const AmdGpu::BlendControl &blend = registers.blend_control[k];
         if (!blend.enable || pass.colors[k].whole || target.info.blend_bypass) continue;
         dkColorStateSetBlendEnable(&color, k, true);
-        dkBlendStateSetOps(&blends[k], operation(blend.color_func), operation(blend.separate_alpha_blend ? blend.alpha_func : blend.color_func));
-        dkBlendStateSetFactors(&blends[k], factor(blend.color_src_factor), factor(blend.color_dst_factor), factor(blend.separate_alpha_blend ? blend.alpha_src_factor : blend.color_src_factor),
-                               factor(blend.separate_alpha_blend ? blend.alpha_dst_factor : blend.color_dst_factor));
+        AlphaBlend alpha = alpha_blend(blend);
+        dkBlendStateSetOps(&blends[k], operation(blend.color_func), alpha.op);
+        dkBlendStateSetFactors(&blends[k], factor(blend.color_src_factor), factor(blend.color_dst_factor), alpha.source, alpha.target);
     }
     memcpy(state.constants, &registers.blend_constants[0], sizeof state.constants);
 }
