@@ -69,7 +69,10 @@ bool buffer_copy(Stage &stage, u32 count, Copy &copy) {
 void late_launch(void);
 
 void dispatch_send(const GpuState *state, Stage &stage, const Bound &bound, const u32 *groups, u64 arguments, DkGpuAddr indirect) {
-    bool aligned = stage_bind(state, stage, bound, DkStage_Compute);
+    const u32 *size = stage.shader->info.workgroup_size;
+    u32 counts[3] = {};
+    for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
+    bool aligned = stage_bind(state, stage, bound, DkStage_Compute, counts[0] * counts[1] * counts[2]);
     images_fill(stage, groups);
     if (!groups) hazards.range(arguments, 12, false);
     hazards_place(!groups);
@@ -79,9 +82,6 @@ void dispatch_send(const GpuState *state, Stage &stage, const Bound &bound, cons
     dispatched_fast += fast;
     unaligned += stage.shader->fast && !aligned;
     const DkShader *code = fast ? stage.shader->fast : stage.shader->code;
-    const u32 *size = stage.shader->info.workgroup_size;
-    u32 counts[3] = {};
-    for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
     u32 x = counts[0] * (fast ? split : 1), y = counts[1], z = counts[2];
     u32 call = call_add({.kind = CALL_COMPUTE, .count = x, .width = y, .height = z, .hash = stage.shader->pack->hash, .arguments = arguments, .fast = fast});
     put([=](DkCmdBuf to) {
@@ -155,7 +155,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
     const DkShader *codes[2] = {};
     auto bind = [&] {
         for (u32 k = 0; k < 2; ++k)
-            if (Built *shader = stages[k].shader) codes[k] = stage_bind(state, stages[k], bounds[k], k ? DkStage_Fragment : DkStage_Vertex) && shader->fast ? shader->fast : shader->code;
+            if (Built *shader = stages[k].shader) codes[k] = stage_bind(state, stages[k], bounds[k], k ? DkStage_Fragment : DkStage_Vertex, 0) && shader->fast ? shader->fast : shader->code;
         for (const Target &color : pass.colors)
             if (color.image) hazards.image(color.image->marks, Use::Draw);
         if (pass.depth.image) hazards.image(pass.depth.image->marks, pass.depth_write || registers.depth_control.stencil_enable ? Use::Draw : Use::Sample);

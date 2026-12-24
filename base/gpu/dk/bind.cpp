@@ -89,7 +89,7 @@ void textures_prepare(Stage &stage, Bound &bound) {
     }
 }
 
-bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where) {
+bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where, u32 groups) {
     store_start();
     Built *shader = stage.shader;
     const PackEntry *pack = shader->pack;
@@ -167,6 +167,13 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
         case GCN_BUFFER_FAULT_BUFFER:
             if (!pointed) extents[slot] = {guest_window(1), ~0u};
             break;
+        case GCN_BUFFER_SHARED_MEMORY: {
+            u8 *data;
+            u32 size = shader->info.shared_memory_size * groups;
+            if (!size) stop("shader %016llx shares memory and the GPU chooses its groups", pack->hash);
+            extents[slot] = {upload_room(size, &data).gpu, size};
+            break;
+        }
         case GCN_BUFFER_CLIP_PLANES: extents[slot] = {upload(&registers.clip_user_data[0], 96).gpu, 96}; break;
         default: break;
         }

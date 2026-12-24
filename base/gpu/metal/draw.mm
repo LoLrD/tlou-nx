@@ -38,7 +38,7 @@ void textures_prepare(Stage &stage, Bound &bound) {
 }
 
 template <typename Set>
-void buffers_bind(const GpuState *state, Stage &stage, id<MTLCommandEncoder> where, bool compute, Set set) {
+void buffers_bind(const GpuState *state, Stage &stage, id<MTLCommandEncoder> where, bool compute, u32 groups, Set set) {
     Built *shader = stage.shader;
     gcn_push_data push = {};
     const AmdGpu::Regs &registers = registers_of(state);
@@ -81,6 +81,13 @@ void buffers_bind(const GpuState *state, Stage &stage, id<MTLCommandEncoder> whe
             hazards.everything(compute);
             break;
         case GCN_BUFFER_FAULT_BUFFER: span = {fault_store, 0, 0}; break;
+        case GCN_BUFFER_SHARED_MEMORY: {
+            u8 *data;
+            u32 size = shader->info.shared_memory_size * groups;
+            if (!size) stop("shader %#llx shares memory and the GPU chooses its groups", shader->info.pgm_hash);
+            span = upload_room(size, &data);
+            break;
+        }
         case GCN_BUFFER_CLIP_PLANES: span = upload(&registers.clip_user_data[0], 96); break;
         default: break;
         }
@@ -139,7 +146,7 @@ Span index_convert(PrimitiveType type, const Draw *draw, u32 *count) {
 
 void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, bool fragment) {
     id<MTLRenderCommandEncoder> to = encoder;
-    buffers_bind(state, stage, to, false, [&](id<MTLBuffer> buffer, u64 offset, u32 slot) {
+    buffers_bind(state, stage, to, false, 0, [&](id<MTLBuffer> buffer, u64 offset, u32 slot) {
         if (fragment) [to setFragmentBuffer:buffer offset:offset atIndex:slot];
         else [to setVertexBuffer:buffer offset:offset atIndex:slot];
     });
@@ -245,7 +252,10 @@ bool dispatch_send(const GpuState *state, Stage &stage, Bound &bound, const u32 
     stage_trace(stage, "dispatch", groups ? groups[0] * groups[1] * groups[2] : 0);
     id<MTLComputeCommandEncoder> to = compute_encoder();
     [to setComputePipelineState:stage.shader->compute];
-    buffers_bind(state, stage, to, true, [&](id<MTLBuffer> buffer, u64 offset, u32 slot) { [to setBuffer:buffer offset:offset atIndex:slot]; });
+    const u32 *size = stage.shader->info.workgroup_size;
+    u32 counts[3] = {};
+    for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
+    buffers_bind(state, stage, to, true, counts[0] * counts[1] * counts[2], [&](id<MTLBuffer> buffer, u64 offset, u32 slot) { [to setBuffer:buffer offset:offset atIndex:slot]; });
     images_fill(stage, groups);
     for (u32 k = 0; k < stage.shader->info.msl_num_textures && k < 128; ++k)
         if (bound.textures[k]) [to setTexture:bound.textures[k] atIndex:k];
@@ -256,12 +266,9 @@ bool dispatch_send(const GpuState *state, Stage &stage, Bound &bound, const u32 
     if (!groups) hazards.range(arguments, 12, false);
     static const bool always = option(SET_ALWAYS_WAIT);
     if (hazards.take(false) || always) [to memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
-    const u32 *size = stage.shader->info.workgroup_size;
     MTLSize local = MTLSizeMake(size[0], size[1], size[2]);
     if (groups) {
-        bool threads = groups[3] >> 5 & 1;
-        MTLSize count = threads ? MTLSizeMake((groups[0] + size[0] - 1) / size[0], (groups[1] + size[1] - 1) / size[1], (groups[2] + size[2] - 1) / size[2]) : MTLSizeMake(groups[0], groups[1], groups[2]);
-        [to dispatchThreadgroups:count threadsPerThreadgroup:local];
+        [to dispatchThreadgroups:MTLSizeMake(counts[0], counts[1], counts[2]) threadsPerThreadgroup:local];
     } else {
         Span span = guest_span(arguments);
         if (!span.buffer) return false;
