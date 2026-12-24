@@ -15,7 +15,7 @@ int slot;
 void start(void) {
     DkImageLayoutMaker about;
     dkImageLayoutMakerDefaults(&about, device);
-    about.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_Usage2DEngine | DkImageFlags_HwCompression;
+    about.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_Usage2DEngine;
     about.format = DkImageFormat_RGBA8_Unorm;
     about.dimensions[0] = WIDTH;
     about.dimensions[1] = HEIGHT;
