@@ -3,6 +3,7 @@
 #include "dk.h"
 
 #include "../pm4/late.h"
+#include "../pm4/far.h"
 
 struct Target {
     Image *image;
@@ -17,6 +18,12 @@ struct Pass {
     bool stencil, depth_write;
     float clear_depth;
     u32 clear_stencil, width, height;
+
+    bool only_depth(void) const {
+        for (const Target &color : colors)
+            if (color.image) return false;
+        return depth.image;
+    }
 };
 
 struct Bound {

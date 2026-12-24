@@ -13,6 +13,11 @@ const SkinShader *gpu_shader_skin(u64 hash) {
     return NULL;
 }
 
+const FarShader *gpu_shader_far(u64 hash) {
+    static const FarShader quad = {0x25E38E31, 0, 5, 2};
+    return hash == quad.hash ? &quad : NULL;
+}
+
 u32 gpu_shader_copies(u64 hash, const u32 *user) { return hash == COPY_WORDS || hash == COPY_FEW_WORDS ? user[COUNT] : 0; }
 
 u32 gpu_shader_fills(u64 hash, const u32 *user, u32 *value) {

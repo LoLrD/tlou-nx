@@ -65,6 +65,8 @@ that exists, so there is a moment without `<NAME>`; the next start finishes the 
 - `pack.cpp` compiles pixel and compute shaders a second time for speed; `fast_pixels` and `fast_compute` choose that code. In
   a pixel shader a discard comes first, and a small table read by a variable index moves into the uniform buffer too, when the
   index is provably small.
+- `pm4/far.h`: a game ends a shadow map with a quad of depth 1.0 and the test "less or equal", which unpacked the depth on the
+  PS4. It cannot change anything and is left out.
 
 ## Settings
 

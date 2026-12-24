@@ -8,7 +8,7 @@ namespace {
 
 enum { SKIP_SHADER, SKIP_TARGET, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE, SKIPS };
 
-u64 skipped[SKIPS], drawn, dispatched, dispatched_fast, unaligned, programs_kept;
+u64 skipped[SKIPS], drawn, dispatched, dispatched_fast, unaligned, programs_kept, far_away;
 
 void programs_set(const DkShader *vertex, const DkShader *fragment) {
     static const DkShader *last[2];
@@ -121,6 +121,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
         bounds[k].sampled.clear();
         if (stages[k].shader) textures_prepare(stages[k], bounds[k]);
     }
+    if (pass.only_depth() && !stages[1].shader && far_draw(registers, stages[0])) return clears_only(pass), void(++far_away);
     u32 draws = draw->draws, width = draw->index_type ? 4 : 2;
     DkGpuAddr indices = 0, arguments = 0;
     u64 index_at = 0, index_size = 0;
@@ -226,6 +227,7 @@ void render_present(const Screen *screen) {
         skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE]);
     say("waits: %llu of %llu calls had to wait, %llu in full; %llu states and %llu programs kept, %llu waits for the recorder, %llu constants copied by the GPU", hazards.placed, hazards.asked, waits_full, states_kept, programs_kept, stream_waits(), constants_copied);
     say("fast compute: %llu of %llu dispatches, %llu kept from it by an address", dispatched_fast, dispatched, unaligned);
+    say("far depth: %llu quads left out", far_away);
     waits_print();
     late.print();
     render_print();

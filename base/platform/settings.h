@@ -24,6 +24,7 @@ extern "C" {
     X(SYSTEM, FAST_PIXELS, SWITCH, "1", "Switch: use the second, faster code of pixel shaders, with small tables of game memory in constants") \
     X(SYSTEM, LIGHT_CACHE, SWITCH, "1", "Switch: write the processor cache back without dropping it, and only the first megabyte of a buffer without an end") \
     X(SYSTEM, LIGHT_WAITS, SWITCH, "1", "Switch: stop the whole GPU only for the arguments of indirect calls") \
+    X(SYSTEM, SKIP_FAR, SWITCH, "1", "Leave out depth quads at the far end, which cannot change anything") \
     X(SYSTEM, LATE_SKINNING, SWITCH, "1", "Leave the meshes nobody draws unbent until somebody draws them") \
     X(SYSTEM, SKIP_LEVEL_FROM, NUMBER, "512", "Switch: compressed textures of this size and larger lose their top level, 0 keeps it") \
     X(DEBUG, RENDER, SWITCH, "1", "Draw the picture") \

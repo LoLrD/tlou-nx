@@ -32,6 +32,11 @@ typedef struct {
     u32 counts, positions, weights, bones;
 } SkinShader;
 
+typedef struct {
+    u64 hash;
+    u32 points, step, matrix;
+} FarShader;
+
 bool render_start(void);
 void render_draw(const GpuState *state, const Draw *draw);
 void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments);
@@ -52,6 +57,7 @@ void gpu_labels_done(u32 count);
 u32 gpu_shader_copies(u64 hash, const u32 *user);
 u32 gpu_shader_fills(u64 hash, const u32 *user, u32 *value);
 const SkinShader *gpu_shader_skin(u64 hash);
+const FarShader *gpu_shader_far(u64 hash);
 bool guest_mapping(u64 at, u64 *start, u64 *end);
 u64 guest_mappings_version(void);
 

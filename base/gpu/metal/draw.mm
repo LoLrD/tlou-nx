@@ -14,7 +14,7 @@ using AmdGpu::PrimitiveType;
 
 enum { SKIP_SHADER, SKIP_TARGET, SKIP_PIPELINE, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE };
 
-u64 skipped[16], dispatched, scene_since;
+u64 skipped[16], dispatched, far_away, scene_since;
 id<MTLBuffer> global_store, fault_store, zeros;
 Marks global_marks;
 
@@ -321,6 +321,8 @@ void render_draw(const GpuState *state, const Draw *draw) {
         Bound bounds[2] = {};
         for (u32 k = 0; k < 2; ++k)
             if (stages[k].shader) textures_prepare(stages[k], bounds[k]);
+        bool idle = !stages[1].shader || (stages[1].shader->buffers.empty() && stages[1].shader->images.empty());
+        if (pass.only_depth() && idle && far_draw(registers, stages[0])) return clears_only(pass), void(++far_away);
         PrimitiveType type = registers.primitive_type;
         bool rectangle = type == PrimitiveType::RectList, converted = type == PrimitiveType::QuadList || type == PrimitiveType::TriangleFan || type == PrimitiveType::Polygon;
         MTLPrimitiveType shape = primitive(type);
@@ -443,6 +445,7 @@ void render_present(const Screen *screen) {
         say("frame %llu saved: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, pipeline %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[0], skipped[1],
             skipped[2], skipped[3], skipped[4], skipped[5], skipped[6]);
         say("waits: %llu of %llu calls had to wait", hazards.placed, hazards.asked);
+        say("far depth: %llu quads left out", far_away);
         waits_print();
         reads_print();
         images_print();
