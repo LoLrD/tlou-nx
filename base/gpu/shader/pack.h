@@ -10,7 +10,7 @@ typedef struct {
 } PackHead;
 
 typedef struct {
-    u64 hash, blob_at, code_at, fast_at;
+    u64 hash, whole, blob_at, code_at, fast_at;
     u32 stage, variant, blob_size, code_size, fast_size, split, wide, push, flat, words, idle, table_slot, table_from, table_words, texture_count, storage_count, buffer_count;
     u16 textures[PACK_TEXTURES][2], storage[PACK_STORAGE], buffers[PACK_BUFFERS], constants[PACK_BUFFERS][2];
 } PackEntry;

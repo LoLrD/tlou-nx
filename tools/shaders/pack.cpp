@@ -499,6 +499,7 @@ uam::Stage stage_of(uint32_t stage) { return stage == GCN_SW_COMPUTE ? uam::Stag
 
 struct Input {
     RecordHead head;
+    CatalogName name;
     std::vector<std::pair<RecordRead, const uint8_t *>> reads;
     Bytes data;
     bool other;
@@ -528,13 +529,6 @@ bool replay_edited(void *context, uint64_t at, void *out, uint64_t size) {
     if (!replay(context, at, out, size)) return false;
     input->other |= !shader_edit(input->head.hash, input->head.code, at, out, size);
     return true;
-}
-
-uint64_t hash_of(const Input &input) {
-    uint32_t words[CATALOG_WORDS] = {};
-    for (uint32_t k = 0; k < CATALOG_WORDS && replay((void *)&input, input.head.code + 4 * k, &words[k], 4); ++k)
-        if (words[k] == CATALOG_END) break;
-    return words[0] == CATALOG_HEADED ? input.head.hash : catalog_words(words);
 }
 
 uint32_t program_word(const Bytes &dksh, uint32_t at) {
@@ -595,6 +589,7 @@ struct Fast {
 void add(Output &out, const Input &input, uint32_t variant, const gcn_shader *shader, const Made &made, const std::vector<uint8_t> &dksh, const Fast &fast) {
     PackEntry entry = {};
     entry.hash = input.head.hash;
+    entry.whole = input.name.whole;
     entry.stage = input.head.stage;
     entry.variant = variant;
     entry.push = made.push;
@@ -678,8 +673,10 @@ int work(const std::vector<std::filesystem::path> &files, const std::filesystem:
     uam::init();
     for (const auto &path : files) {
         Input input = input_of(path);
-        input.head.hash = hash_of(input);
-        std::string name = path.stem().string(), program = std::to_string(input.head.hash) + "_" + std::to_string(input.head.stage);
+        input.name = catalog_name(input.head.code, replay, &input);
+        if (!input.name.whole) return fprintf(stderr, "%s: the code is cut short\n", path.c_str()), 1;
+        input.head.hash = input.name.name;
+        std::string name = path.stem().string(), program = std::to_string(input.name.whole) + "_" + std::to_string(input.head.stage);
         if (std::hash<std::string>{}(program) % parts != part) continue;
         std::vector<gcn_shader *> &pool = pools[program];
         std::string why;
@@ -749,7 +746,7 @@ void join(const std::filesystem::path &folder, uint32_t parts) {
     }
     PackHead head = {PACK_MARK, sizeof(PackEntry), entries.size(), (sizeof(PackHead) + entries.size() * sizeof(PackEntry) + 255) / 256 * 256};
     for (PackEntry &entry : entries) entry.blob_at += head.data_at, entry.code_at += head.data_at, entry.fast_at += head.data_at;
-    std::stable_sort(entries.begin(), entries.end(), [](const PackEntry &a, const PackEntry &b) { return std::tie(a.hash, a.stage, a.variant) < std::tie(b.hash, b.stage, b.variant); });
+    std::stable_sort(entries.begin(), entries.end(), [](const PackEntry &a, const PackEntry &b) { return std::tie(a.whole, a.stage, a.variant) < std::tie(b.whole, b.stage, b.variant); });
     std::ofstream file(folder / "shaders.bin", std::ios::binary);
     file.write((const char *)&head, sizeof head);
     file.write((const char *)entries.data(), (std::streamsize)(entries.size() * sizeof(PackEntry)));

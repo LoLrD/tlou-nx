@@ -16,25 +16,24 @@ struct Program {
     std::vector<const gcn_shader *> list;
     std::unordered_map<u64, u32> chosen;
     bool failed, simple;
+    CatalogName name;
 };
 
 gcn_profile profile;
 gcn_msl_options options;
 std::unordered_map<u64, Program> programs;
+CatalogPlaces looks;
 u64 shader_count, failures, chosen_fast, chosen_slow, chosen_wrong;
 
-u64 mix(u64 hash, const void *data, size_t size) {
-    for (size_t k = 0; k < size; ++k) hash = (hash ^ ((const u8 *)data)[k]) * 0x100000001B3ull;
-    return hash;
-}
-
-u64 program_hash(u64 code) {
-    const u32 *words = (const u32 *)code;
-    if (words[0] == 0xBEEB03FF) {
-        const u8 *footer = (const u8 *)(words + (words[1] + 1) * 2);
-        if (guest_present((u64)footer, 32) && !memcmp(footer, "OrbShdr", 7)) return *(const u64 *)(footer + 16) ^ code * 0x9E3779B97F4A7C15ull;
+Program &program_of(u64 code, u32 stage) {
+    auto found = programs.find(looks.look(code, stage, guest_read));
+    if (found == programs.end()) {
+        CatalogName name = looks.learn(code, stage, guest_read);
+        if (!name.whole) stop("the code of shader %016llx is not readable to its end", name.name);
+        found = programs.try_emplace(looks.look(code, stage, guest_read)).first;
+        found->second.name = name;
     }
-    return mix(0xCBF29CE484222325ull, words, 256) ^ code;
+    return found->second;
 }
 
 struct Source {
@@ -59,7 +58,7 @@ Built *build(const GpuState *state, gcn_hw_stage stage, const Stage &use, const 
     memcpy(about.user_data, use.user, sizeof about.user_data);
     about.runtime = &runtime;
     about.profile = &profile;
-    Source source = {catalog_hash(use.code, guest_present), use.code, false};
+    Source source = {program.name.name, use.code, false};
     about.read_guest = source_read;
     about.read_ctx = &source;
     about.flags = GCN_COMPILE_EMIT_MSL;
@@ -146,11 +145,11 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     setup();
     out->shader = nullptr;
     if (!gcn_stage_from_regs(state->registers, REGISTERS, stage, &out->code, out->user) || !guest_present(out->code, 256)) return false;
+    Program &program = program_of(out->code, stage);
     static const u64 skipped = option(SET_SKIP_SHADER);
-    if (skipped && catalog_hash(out->code, guest_present) == skipped) return false;
+    if (skipped && program.name.name == skipped) return false;
     static const bool exports = option(SET_EXPORT_SHADERS);
-    if (exports) shader_export(state, stage, out->code, out->user);
-    Program &program = programs[program_hash(out->code)];
+    if (exports) shader_export(state, stage, program.name, out->code, out->user);
     if (program.failed) return false;
     gcn_sw_stage logical = stage == GCN_HW_CS ? GCN_SW_COMPUTE : stage == GCN_HW_PS ? GCN_SW_FRAGMENT : GCN_SW_VERTEX;
     gcn_runtime_info runtime;

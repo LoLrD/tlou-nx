@@ -127,7 +127,8 @@ const AmdGpu::Regs &registers_of(const GpuState *state);
 void shaders_start(void);
 bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out);
 void shaders_print(void);
-void shader_export(const GpuState *state, gcn_hw_stage stage, u64 code, const u32 *user);
+struct CatalogName;
+void shader_export(const GpuState *state, gcn_hw_stage stage, const CatalogName &name, u64 code, const u32 *user);
 
 void images_start(void);
 Place image_of(const u32 *words, bool written);

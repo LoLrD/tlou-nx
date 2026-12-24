@@ -24,11 +24,11 @@ bool recorded_read(void *context, u64 at, void *out, u64 size) {
     return true;
 }
 
-void save(size_t number, const RecordHead &head) {
+void save(size_t number, const RecordHead &head, u64 whole) {
     std::string folder = std::string(host_user_folder()) + "/export";
     mkdir(folder.c_str(), 0755);
-    char name[64];
-    snprintf(name, sizeof name, "/%016llx_%u_%03zu.rec", head.hash, head.stage, number);
+    char name[96];
+    snprintf(name, sizeof name, "/%016llx_%016llx_%u_%03zu.rec", head.hash, whole, head.stage, number);
     FILE *file = fopen((folder + name).c_str(), "wb");
     fwrite(&head, 1, sizeof head, file);
     fwrite(reads.data(), 1, reads.size(), file);
@@ -37,15 +37,14 @@ void save(size_t number, const RecordHead &head) {
 
 }
 
-void shader_export(const GpuState *state, gcn_hw_stage stage, u64 code, const u32 *user) {
+void shader_export(const GpuState *state, gcn_hw_stage stage, const CatalogName &name, u64 code, const u32 *user) {
     static const gcn_profile profile = profile_switch();
-    u64 hash = catalog_hash(code, guest_present);
-    std::vector<gcn_shader *> &list = exported[hash];
+    std::vector<gcn_shader *> &list = exported[name.whole];
     gcn_runtime_info runtime;
     gcn_sw_stage logical = catalog_stage(stage);
     gcn_runtime_info_from_regs(state->registers, REGISTERS, stage, logical, &profile, &runtime);
     if (gcn_shader_find_compatible(list.data(), (u32)list.size(), user, &runtime, guest_read, nullptr) >= 0) return;
-    if (refused[hash] > 4) return;
+    if (refused[name.whole] > 4) return;
     gcn_compile_desc about = {};
     about.hw_stage = stage;
     about.sw_stage = logical;
@@ -60,14 +59,14 @@ void shader_export(const GpuState *state, gcn_hw_stage stage, u64 code, const u3
     char problem[512] = "";
     gcn_shader *made = nullptr;
     if (gcn_compile(&about, &made, problem, sizeof problem) != GCN_OK) {
-        say("export: shader %016llx, stage %u: %s", hash, stage, problem);
+        say("export: shader %016llx, stage %u: %s", name.name, stage, problem);
         if (made) gcn_shader_destroy(made);
-        ++refused[hash];
+        ++refused[name.whole];
         return;
     }
-    RecordHead head = {RECORD_MARK, stage, hash, code};
+    RecordHead head = {RECORD_MARK, stage, name.name, code};
     memcpy(head.user, user, sizeof head.user);
     head.runtime = runtime;
-    save(list.size(), head);
+    save(list.size(), head, name.whole);
     list.push_back(made);
 }
