@@ -41,6 +41,21 @@ Attached attached[9], wished[9];
 u64 attached_batch, attached_since, skipped[SKIPS], drawn, dispatched;
 Span global_store;
 Marks global_marks;
+bool state_known;
+
+template <typename Item, typename Work>
+void put_list(const Item *items, u32 count, Work work) {
+    auto send = [&]<u32 MOST>() {
+        struct List {
+            Item items[MOST];
+        } list;
+        memcpy(list.items, items, count * sizeof(Item));
+        put([=](DkCmdBuf to) { work(to, list.items, count); });
+    };
+    if (count <= 4) send.template operator()<4>();
+    else if (count <= 12) send.template operator()<12>();
+    else send.template operator()<32>();
+}
 
 float half(u32 value) {
     __fp16 number;
@@ -179,9 +194,11 @@ void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
         default: break;
         }
     }
-    DkCmdBuf to = commands();
-    if (pack->buffer_count) dkCmdBufBindStorageBuffers(to, where, 0, extents, pack->buffer_count);
-    if (pack->push) dkCmdBufBindUniformBuffer(to, where, 0, upload(&push, sizeof push).gpu, (sizeof push + 255) & ~255u);
+    if (pack->buffer_count) put_list(extents, pack->buffer_count, [=](DkCmdBuf to, const DkBufExtents *list, u32 count) { dkCmdBufBindStorageBuffers(to, where, 0, list, count); });
+    if (pack->push) {
+        DkGpuAddr gpu = upload(&push, sizeof push).gpu;
+        put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, 0, gpu, (sizeof(PushData) + 255) & ~255u); });
+    }
     DkResHandle handles[PACK_TEXTURES], storage[PACK_STORAGE];
     for (u32 slot = 0; slot < pack->texture_count; ++slot) {
         u32 image = pack->textures[slot][0], number = pack->textures[slot][1], sampler = 0;
@@ -192,9 +209,9 @@ void stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
         }
         handles[slot] = dkMakeTextureHandle(bound.images[image][0], sampler);
     }
-    if (pack->texture_count) dkCmdBufBindTextures(to, where, 0, handles, pack->texture_count);
+    if (pack->texture_count) put_list(handles, pack->texture_count, [=](DkCmdBuf to, const DkResHandle *list, u32 count) { dkCmdBufBindTextures(to, where, 0, list, count); });
     for (u32 slot = 0; slot < pack->storage_count; ++slot) storage[slot] = dkMakeImageHandle(bound.images[pack->storage[slot] & 255][pack->storage[slot] >> 8]);
-    if (pack->storage_count) dkCmdBufBindImages(to, where, 0, storage, pack->storage_count);
+    if (pack->storage_count) put_list(storage, pack->storage_count, [=](DkCmdBuf to, const DkResHandle *list, u32 count) { dkCmdBufBindImages(to, where, 0, list, count); });
     for (Image *image : bound.sampled) hazards.image(image->marks, Use::Sample);
     for (Image *image : bound.written) hazards.image(image->marks, Use::Store);
 }
@@ -278,37 +295,99 @@ void pass_begin(const Pass &pass) {
         if (color.image) hazards.image(color.image->marks, Use::Draw);
     if (pass.depth.image) hazards.image(pass.depth.image->marks, Use::Draw);
     hazards_place(false);
-    DkCmdBuf to = commands();
-    const DkImageView *colors[8];
-    u32 count = 0;
-    static DkImageView stand_in;
+    struct Targets {
+        DkImageView views[9];
+        float colors[8][4];
+        bool present[8], clears[8], whole[8], depth, clear_depth, stencil;
+        float far;
+        u8 mark;
+        u32 count, width, height;
+    } about = {};
     for (u32 k = 0; k < 8; ++k) {
-        colors[k] = pass.colors[k].image ? &pass.colors[k].view : NULL;
-        if (colors[k]) count = k + 1;
-    }
-    for (u32 k = 0; k < count; ++k)
-        if (!colors[k]) {
-            stand_in = pass.colors[count - 1].view;
-            colors[k] = &stand_in;
-        }
-    dkCmdBufBindRenderTargets(to, colors, count, pass.depth.image ? &pass.depth.view : NULL);
-    DkViewport whole = {0, 0, (float)pass.width, (float)pass.height, 0, 1};
-    DkScissor all = {0, 0, pass.width, pass.height};
-    dkCmdBufSetViewports(to, 0, &whole, 1);
-    dkCmdBufSetScissors(to, 0, &all, 1);
-    DkColorWriteState writes;
-    dkColorWriteStateDefaults(&writes);
-    dkCmdBufBindColorWriteState(to, &writes);
-    for (u32 k = 0; k < count; ++k) {
         const Target &color = pass.colors[k];
-        if (!color.clear) continue;
-        if (color.whole) dkCmdBufClearColorUint(to, k, DkColorMask_RGBA, (u32)color.color[0], (u32)color.color[1], (u32)color.color[2], (u32)color.color[3]);
-        else dkCmdBufClearColor(to, k, DkColorMask_RGBA, color.color);
+        about.present[k] = color.image;
+        if (!color.image) continue;
+        about.views[k] = color.view;
+        about.clears[k] = color.clear;
+        about.whole[k] = color.whole;
+        memcpy(about.colors[k], color.color, sizeof color.color);
+        about.count = k + 1;
     }
-    if (pass.depth.clear) dkCmdBufClearDepthStencil(to, true, pass.clear_depth, pass.stencil ? 255 : 0, (u8)pass.clear_stencil);
+    about.depth = pass.depth.image;
+    if (about.depth) about.views[8] = pass.depth.view;
+    about.clear_depth = pass.depth.clear;
+    about.stencil = pass.stencil;
+    about.far = pass.clear_depth;
+    about.mark = (u8)pass.clear_stencil;
+    about.width = pass.width;
+    about.height = pass.height;
+    put([=](DkCmdBuf to) {
+        const DkImageView *colors[8];
+        bool any = about.clear_depth;
+        for (u32 k = 0; k < about.count; ++k) colors[k] = &about.views[about.present[k] ? k : about.count - 1], any |= about.clears[k];
+        dkCmdBufBindRenderTargets(to, colors, about.count, about.depth ? &about.views[8] : NULL);
+        if (!any) return;
+        DkViewport whole = {0, 0, (float)about.width, (float)about.height, 0, 1};
+        DkScissor all = {0, 0, about.width, about.height};
+        dkCmdBufSetViewports(to, 0, &whole, 1);
+        dkCmdBufSetScissors(to, 0, &all, 1);
+        DkColorWriteState writes;
+        dkColorWriteStateDefaults(&writes);
+        dkCmdBufBindColorWriteState(to, &writes);
+        for (u32 k = 0; k < about.count; ++k) {
+            const float *color = about.colors[k];
+            if (!about.clears[k]) continue;
+            if (about.whole[k]) dkCmdBufClearColorUint(to, k, DkColorMask_RGBA, (u32)color[0], (u32)color[1], (u32)color[2], (u32)color[3]);
+            else dkCmdBufClearColor(to, k, DkColorMask_RGBA, color);
+        }
+        if (about.clear_depth) dkCmdBufClearDepthStencil(to, true, about.far, about.stencil ? 255 : 0, about.mark);
+    });
+    state_known = false;
     memcpy(attached, wished, sizeof attached);
     attached_batch = batch_number;
     attached_since = work_order;
+}
+
+struct State {
+    DkViewport view;
+    DkScissor scissor;
+    u32 upside_down;
+    DkRasterizerState raster;
+    float bias[3];
+    u32 restart, restart_index;
+    DkColorState color;
+    DkColorWriteState writes;
+    DkBlendState blends[8];
+    float constants[4];
+    DkDepthStencilState depth;
+    u8 marks[2][3];
+};
+
+u64 states_kept;
+
+void state_send(DkCmdBuf to, const State &state, u32 changed) {
+    if (changed & 1) {
+        DkViewportSwizzle axes = {DkSwizzle_PositiveX, state.upside_down ? DkSwizzle_NegativeY : DkSwizzle_PositiveY, DkSwizzle_PositiveZ, DkSwizzle_PositiveW};
+        dkCmdBufSetViewports(to, 0, &state.view, 1);
+        dkCmdBufSetViewportSwizzles(to, 0, &axes, 1);
+        dkCmdBufSetScissors(to, 0, &state.scissor, 1);
+    }
+    if (changed & 2) {
+        dkCmdBufBindRasterizerState(to, &state.raster);
+        dkCmdBufSetDepthBias(to, state.bias[0], state.bias[1], state.bias[2]);
+        dkCmdBufSetPrimitiveRestart(to, state.restart, state.restart_index);
+    }
+    if (changed & 4) {
+        dkCmdBufBindColorState(to, &state.color);
+        dkCmdBufBindColorWriteState(to, &state.writes);
+        dkCmdBufBindBlendStates(to, 0, state.blends, 8);
+        dkCmdBufSetBlendConst(to, state.constants[0], state.constants[1], state.constants[2], state.constants[3]);
+    }
+    if (changed & 8) {
+        dkCmdBufSetStencil(to, DkFace_Front, state.marks[0][0], state.marks[0][1], state.marks[0][2]);
+        dkCmdBufSetStencil(to, DkFace_Back, state.marks[1][0], state.marks[1][1], state.marks[1][2]);
+        dkCmdBufBindDepthStencilState(to, &state.depth);
+    }
 }
 
 DkPrimitive primitive(PrimitiveType type) {
@@ -326,10 +405,10 @@ DkPrimitive primitive(PrimitiveType type) {
     }
 }
 
-void blend_set(DkCmdBuf to, const AmdGpu::Regs &registers, const Pass &pass) {
-    DkColorState color;
-    DkColorWriteState writes;
-    DkBlendState blends[8];
+void blend_set(State &state, const AmdGpu::Regs &registers, const Pass &pass) {
+    DkColorState &color = state.color;
+    DkColorWriteState &writes = state.writes;
+    DkBlendState *blends = state.blends;
     dkColorStateDefaults(&color);
     writes.masks = 0;
     for (u32 k = 0; k < 8; ++k) {
@@ -349,15 +428,12 @@ void blend_set(DkCmdBuf to, const AmdGpu::Regs &registers, const Pass &pass) {
         dkBlendStateSetFactors(&blends[k], factor(blend.color_src_factor), factor(blend.color_dst_factor), factor(blend.separate_alpha_blend ? blend.alpha_src_factor : blend.color_src_factor),
                                factor(blend.separate_alpha_blend ? blend.alpha_dst_factor : blend.color_dst_factor));
     }
-    dkCmdBufBindColorState(to, &color);
-    dkCmdBufBindColorWriteState(to, &writes);
-    dkCmdBufBindBlendStates(to, 0, blends, 8);
-    dkCmdBufSetBlendConst(to, registers.blend_constants[0], registers.blend_constants[1], registers.blend_constants[2], registers.blend_constants[3]);
+    memcpy(state.constants, &registers.blend_constants[0], sizeof state.constants);
 }
 
-void depth_set(DkCmdBuf to, const AmdGpu::Regs &registers, const Pass &pass) {
+void depth_set(State &all, const AmdGpu::Regs &registers, const Pass &pass) {
     const AmdGpu::DepthControl &control = registers.depth_control;
-    DkDepthStencilState state;
+    DkDepthStencilState &state = all.depth;
     dkDepthStencilStateDefaults(&state);
     state.depthTestEnable = pass.depth.image && control.depth_enable;
     state.depthWriteEnable = state.depthTestEnable && pass.depth_write;
@@ -376,15 +452,19 @@ void depth_set(DkCmdBuf to, const AmdGpu::Regs &registers, const Pass &pass) {
         state.stencilBackCompareOp = two ? (DkCompareOp)((u32)control.stencil_bf_func + 1) : state.stencilFrontCompareOp;
         auto reference = [](const AmdGpu::StencilRefMask &mask, AmdGpu::StencilFunc function) -> u8 { return (u8)(function == AmdGpu::StencilFunc::ReplaceOp ? mask.stencil_op_val : function == AmdGpu::StencilFunc::Ones ? 255 : mask.stencil_test_val); };
         const auto &front = registers.stencil_ref_front, &back = two ? registers.stencil_ref_back : registers.stencil_ref_front;
-        dkCmdBufSetStencil(to, DkFace_Front, (u8)front.stencil_write_mask, reference(front, ops.stencil_zpass_front), (u8)front.stencil_mask);
-        dkCmdBufSetStencil(to, DkFace_Back, (u8)back.stencil_write_mask, reference(back, two ? ops.stencil_zpass_back : ops.stencil_zpass_front), (u8)back.stencil_mask);
+        u8 marks[2][3] = {{(u8)front.stencil_write_mask, reference(front, ops.stencil_zpass_front), (u8)front.stencil_mask},
+                          {(u8)back.stencil_write_mask, reference(back, two ? ops.stencil_zpass_back : ops.stencil_zpass_front), (u8)back.stencil_mask}};
+        memcpy(all.marks, marks, sizeof marks);
     }
-    dkCmdBufBindDepthStencilState(to, &state);
 }
 
-void state_set(DkCmdBuf to, const AmdGpu::Regs &registers, const Pass &pass) {
+void state_set(const AmdGpu::Regs &registers, const Pass &pass) {
+    static State last;
+    State state;
+    memset(&state, 0, sizeof state);
     const AmdGpu::ViewportBounds &port = registers.viewports[0];
-    DkViewport view = {0, 0, 16384, 16384, 0, 1};
+    DkViewport &view = state.view;
+    view = {0, 0, 16384, 16384, 0, 1};
     bool upside_down = false;
     if (!registers.IsClipDisabled()) {
         view.x = port.xoffset - port.xscale;
@@ -397,9 +477,7 @@ void state_set(DkCmdBuf to, const AmdGpu::Regs &registers, const Pass &pass) {
     bool symmetric = registers.clipper_control.clip_space == AmdGpu::ClipSpace::MinusWToW;
     view.near = std::clamp(symmetric ? offset - scale : offset, 0.0f, 1.0f);
     view.far = std::clamp(offset + scale, 0.0f, 1.0f);
-    dkCmdBufSetViewports(to, 0, &view, 1);
-    DkViewportSwizzle axes = {DkSwizzle_PositiveX, upside_down ? DkSwizzle_NegativeY : DkSwizzle_PositiveY, DkSwizzle_PositiveZ, DkSwizzle_PositiveW};
-    dkCmdBufSetViewportSwizzles(to, 0, &axes, 1);
+    state.upside_down = upside_down;
     s32 left = std::max<s32>(registers.screen_scissor.top_left_x, 0), top = std::max<s32>(registers.screen_scissor.top_left_y, 0), right = registers.screen_scissor.bottom_right_x, bottom = registers.screen_scissor.bottom_right_y;
     s32 shift_x = registers.window_scissor.window_offset_disable ? 0 : registers.window_offset.window_x_offset, shift_y = registers.window_scissor.window_offset_disable ? 0 : registers.window_offset.window_y_offset;
     auto cut = [&](const AmdGpu::ViewportScissor &area, s32 x, s32 y) {
@@ -414,10 +492,9 @@ void state_set(DkCmdBuf to, const AmdGpu::Regs &registers, const Pass &pass) {
     right = std::min(right, (s32)pass.width);
     bottom = std::min(bottom, (s32)pass.height);
     if (left >= right || top >= bottom) left = top = 0, right = bottom = 1;
-    DkScissor scissor = {(u32)left, (u32)top, (u32)(right - left), (u32)(bottom - top)};
-    dkCmdBufSetScissors(to, 0, &scissor, 1);
+    state.scissor = {(u32)left, (u32)top, (u32)(right - left), (u32)(bottom - top)};
     const AmdGpu::PolygonControl &polygon = registers.polygon_control;
-    DkRasterizerState raster;
+    DkRasterizerState &raster = state.raster;
     dkRasterizerStateDefaults(&raster);
     raster.fillRectangleEnable = registers.primitive_type == PrimitiveType::RectList;
     raster.cullMode = raster.fillRectangleEnable ? DkFace_None : (DkFace)((polygon.cull_front ? 1 : 0) | (polygon.cull_back ? 2 : 0));
@@ -427,12 +504,24 @@ void state_set(DkCmdBuf to, const AmdGpu::Regs &registers, const Pass &pass) {
     if (polygon.NeedsBias()) {
         bool front = polygon.enable_polygon_offset_front;
         raster.depthBiasEnableMask = DkPolygonFlag_All;
-        dkCmdBufSetDepthBias(to, front ? registers.poly_offset.front_offset : registers.poly_offset.back_offset, registers.poly_offset.depth_bias, (front ? registers.poly_offset.front_scale : registers.poly_offset.back_scale) / 16);
+        state.bias[0] = front ? registers.poly_offset.front_offset : registers.poly_offset.back_offset;
+        state.bias[1] = registers.poly_offset.depth_bias;
+        state.bias[2] = (front ? registers.poly_offset.front_scale : registers.poly_offset.back_scale) / 16;
     }
-    dkCmdBufBindRasterizerState(to, &raster);
-    dkCmdBufSetPrimitiveRestart(to, registers.enable_primitive_restart & 1, registers.primitive_restart_index);
-    blend_set(to, registers, pass);
-    depth_set(to, registers, pass);
+    state.restart = registers.enable_primitive_restart & 1;
+    state.restart_index = state.restart ? registers.primitive_restart_index : 0;
+    blend_set(state, registers, pass);
+    depth_set(state, registers, pass);
+    if (state_known && !memcmp(&state, &last, sizeof state)) return void(++states_kept);
+    bool all = !state_known;
+    u32 changed = 0;
+    if (all || memcmp(&state.view, &last.view, offsetof(State, raster) - offsetof(State, view))) changed |= 1;
+    if (all || memcmp(&state.raster, &last.raster, offsetof(State, color) - offsetof(State, raster))) changed |= 2;
+    if (all || memcmp(&state.color, &last.color, offsetof(State, depth) - offsetof(State, color))) changed |= 4;
+    if (all || memcmp(&state.depth, &last.depth, sizeof state - offsetof(State, depth))) changed |= 8;
+    last = state;
+    state_known = true;
+    put([=](DkCmdBuf to) { state_send(to, state, changed); });
 }
 
 bool buffer_copy(Stage &stage) {
@@ -514,22 +603,29 @@ void render_draw(const GpuState *state, const Draw *draw) {
     if (draw->indexed) hazards.range(index_at, index_size, false);
     if (draw->indirect) hazards.range(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20), false);
     hazards_place(draw->indirect || draw->indexed);
-    DkCmdBuf to = commands();
-    state_set(to, registers, pass);
-    const DkShader *codes[2] = {&stages[0].shader->code, stages[1].shader ? &stages[1].shader->code : NULL};
-    dkCmdBufBindShaders(to, DkStageFlag_GraphicsMask, codes, stages[1].shader ? 2 : 1);
+    state_set(registers, pass);
+    const DkShader *vertex = &stages[0].shader->code, *fragment = stages[1].shader ? &stages[1].shader->code : NULL;
     DkPrimitive shape = primitive(registers.primitive_type);
-    if (draw->indexed) dkCmdBufBindIdxBuffer(to, draw->index_type ? DkIdxFormat_Uint32 : DkIdxFormat_Uint16, indices);
+    bool indexed = draw->indexed, wide = draw->index_type;
+    put([=](DkCmdBuf to) {
+        const DkShader *codes[2] = {vertex, fragment};
+        dkCmdBufBindShaders(to, DkStageFlag_GraphicsMask, codes, fragment ? 2 : 1);
+        if (indexed) dkCmdBufBindIdxBuffer(to, wide ? DkIdxFormat_Uint32 : DkIdxFormat_Uint16, indices);
+    });
     if (draw->indirect) {
         u32 stride = draw->stride ? draw->stride : draw->indexed ? 20 : 16;
-        for (u32 k = 0; k < draws; ++k) {
-            if (draw->indexed) dkCmdBufDrawIndexedIndirect(to, shape, arguments + (u64)k * stride);
-            else dkCmdBufDrawIndirect(to, shape, arguments + (u64)k * stride);
-        }
-    } else if (draw->indexed) {
-        dkCmdBufDrawIndexed(to, shape, draw->count, draw->instances, 0, 0, 0);
+        put([=](DkCmdBuf to) {
+            for (u32 k = 0; k < draws; ++k) {
+                if (indexed) dkCmdBufDrawIndexedIndirect(to, shape, arguments + (u64)k * stride);
+                else dkCmdBufDrawIndirect(to, shape, arguments + (u64)k * stride);
+            }
+        });
     } else {
-        dkCmdBufDraw(to, shape, draw->count, draw->instances, 0, 0);
+        u32 count = draw->count, instances = draw->instances;
+        put([=](DkCmdBuf to) {
+            if (indexed) dkCmdBufDrawIndexed(to, shape, count, instances, 0, 0, 0);
+            else dkCmdBufDraw(to, shape, count, instances, 0, 0);
+        });
     }
     ++drawn;
     for (const Target &color : pass.colors)
@@ -563,13 +659,16 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     stage_bind(state, stage, bound, DkStage_Compute);
     if (!groups) hazards.range(arguments, 12, false);
     hazards_place(!groups);
-    DkCmdBuf to = commands();
     const DkShader *code = &stage.shader->code;
-    dkCmdBufBindShaders(to, DkStageFlag_Compute, &code, 1);
     const u32 *size = stage.shader->info.workgroup_size;
-    if (!groups) dkCmdBufDispatchComputeIndirect(to, indirect);
-    else if (groups[3] >> 5 & 1) dkCmdBufDispatchCompute(to, (groups[0] + size[0] - 1) / size[0], (groups[1] + size[1] - 1) / size[1], (groups[2] + size[2] - 1) / size[2]);
-    else dkCmdBufDispatchCompute(to, groups[0], groups[1], groups[2]);
+    u32 counts[3] = {};
+    for (u32 k = 0; k < 3 && groups; ++k) counts[k] = groups[3] >> 5 & 1 ? (groups[k] + size[k] - 1) / size[k] : groups[k];
+    u32 x = counts[0], y = counts[1], z = counts[2];
+    put([=](DkCmdBuf to) {
+        dkCmdBufBindShaders(to, DkStageFlag_Compute, &code, 1);
+        if (x) dkCmdBufDispatchCompute(to, x, y, z);
+        else dkCmdBufDispatchComputeIndirect(to, indirect);
+    });
     ++dispatched;
     for (Image *image : bound.written) image_touch(image);
 }
@@ -581,6 +680,6 @@ void render_present(const Screen *screen) {
     if (frame_number % every) return;
     say("frame %llu: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[SKIP_SHADER], skipped[SKIP_TARGET], skipped[SKIP_STAGES],
         skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE]);
-    say("waits: %llu of %llu calls had to wait", hazards.placed, hazards.asked);
+    say("waits: %llu of %llu calls had to wait; %llu states kept, %llu waits for the recorder", hazards.placed, hazards.asked, states_kept, stream_waits());
     render_print();
 }

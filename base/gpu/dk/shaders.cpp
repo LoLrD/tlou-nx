@@ -15,6 +15,9 @@ constexpr u32 CODE_ROOM = 32 << 20, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
 
 struct Program {
     std::vector<Built *> variants;
+    std::vector<const gcn_shader *> list;
+    std::unordered_map<u64, u32> chosen;
+    bool simple;
     bool started;
     u32 missed;
 };
@@ -30,7 +33,7 @@ std::unordered_map<u64, Program> programs;
 std::unordered_map<const PackEntry *, u32> placed;
 DkMemBlock code_block;
 u32 code_used;
-u64 built_count, missing, broken;
+u64 built_count, missing, broken, chosen_fast, chosen_slow;
 
 u64 key_of(u64 hash, u32 stage) { return hash * 0x9E3779B97F4A7C15ull ^ stage; }
 
@@ -116,15 +119,27 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
         program.started = true;
         auto known = catalog.find(key_of(hash, stage));
         if (known != catalog.end())
-            for (const PackEntry *entry : known->second) program.variants.push_back(build(entry, out->code));
+            for (const PackEntry *entry : known->second) {
+                program.variants.push_back(build(entry, out->code));
+                program.list.push_back(program.variants.back()->shader);
+            }
+        program.simple = !program.list.empty() && catalog_simple(program.list.data(), program.list.size());
     }
     if (!program.variants.empty()) {
         gcn_runtime_info runtime;
         gcn_runtime_info_from_regs(state->registers, REGISTERS, stage, catalog_stage(stage), &profile, &runtime);
-        std::vector<const gcn_shader *> list;
-        for (Built *shader : program.variants) list.push_back(shader->shader);
+        const std::vector<const gcn_shader *> &list = program.list;
         flatten(program.variants[0], out);
-        int found = gcn_shader_find_compatible_flat(list.data(), (u32)list.size(), out->user, out->flat.data(), out->flat.size(), &runtime, guest_read, nullptr);
+        u64 key = program.simple ? catalog_key(list[0], &program.variants[0]->info, out->flat.data(), out->user, out->code, &runtime, guest_read) : 0;
+        auto known = program.simple ? program.chosen.find(key) : program.chosen.end();
+        int found = known == program.chosen.end() ? -1 : (int)known->second;
+        if (found < 0) {
+            found = gcn_shader_find_compatible_flat(list.data(), (u32)list.size(), out->user, out->flat.data(), out->flat.size(), &runtime, guest_read, nullptr);
+            if (program.simple && found >= 0) program.chosen[key] = (u32)found;
+            ++chosen_slow;
+        } else {
+            ++chosen_fast;
+        }
         if (found >= 0) {
             out->shader = program.variants[(size_t)found];
             if (!out->shader->usable) return false;
@@ -136,4 +151,4 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     return false;
 }
 
-void shaders_print(void) { say("shaders: %llu loaded, %u KB of code, %llu programs missing, %llu without code", built_count, code_used >> 10, missing, broken); }
+void shaders_print(void) { say("shaders: %llu loaded, %u KB of code, %llu programs missing, %llu without code; choice %llu fast, %llu slow", built_count, code_used >> 10, missing, broken, chosen_fast, chosen_slow); }

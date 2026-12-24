@@ -9,6 +9,7 @@ constexpr u32 IMAGES = 3, WIDTH = 1280, HEIGHT = 720;
 DkSwapchain swapchain;
 DkImage images[IMAGES];
 u64 shown;
+int slot;
 
 void start(void) {
     DkImageLayoutMaker about;
@@ -39,21 +40,24 @@ void frame_end(const Screen *screen) {
     if (!swapchain) start();
     Image *image = image_screen(screen);
     if (!image) return render_submit();
-    render_submit();
-    int slot = dkQueueAcquireImage(queue_main(), swapchain);
     barrier_wanted();
     barrier_place();
-    DkImageView from, to;
-    dkImageViewDefaults(&from, &image->image);
+    DkImageView from;
+    dkImageViewDefaults(&from, image->image);
     from.type = DkImageType_2D;
     from.layerCount = 1;
     bool reversed = screen->format & 0x2200;
     if (reversed && image->surface.bits == 32 && image->format != DkImageFormat_RGB10A2_Unorm) from.format = DkImageFormat_BGRA8_Unorm;
-    else if (image->format == DkImageFormat_RGBA8_Unorm_sRGB) from.format = DkImageFormat_RGBA8_Unorm;
-    dkImageViewDefaults(&to, &images[slot]);
-    DkImageRect source = {0, 0, 0, image->surface.width < screen->width ? image->surface.width : screen->width, image->surface.height < screen->height ? image->surface.height : screen->height, 1}, target = {0, 0, 0, WIDTH, HEIGHT, 1};
-    dkCmdBufBlitImage(commands(), &from, &source, &to, &target, DkBlitFlag_FilterLinear, 0);
+    DkImageRect source = {0, 0, 0, image->surface.width < screen->width ? image->surface.width : screen->width, image->surface.height < screen->height ? image->surface.height : screen->height, 1};
+    put([=](DkCmdBuf list) {
+        DkImageView to;
+        DkImageRect target = {0, 0, 0, WIDTH, HEIGHT, 1};
+        slot = dkQueueAcquireImage(queue_main(), swapchain);
+        dkImageViewDefaults(&to, &images[slot]);
+        dkCmdBufBlitImage(list, &from, &source, &to, &target, DkBlitFlag_FilterLinear, 0);
+    });
     render_submit();
-    dkQueuePresentImage(queue_main(), swapchain, slot);
+    put([](DkCmdBuf) { dkQueuePresentImage(queue_main(), swapchain, slot); });
+    stream_flush();
     if (!shown++) say("the first picture is on the screen");
 }

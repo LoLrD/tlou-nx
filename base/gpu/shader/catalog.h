@@ -17,3 +17,45 @@ static inline u64 catalog_hash(u64 code, bool (*present)(u64 at, u64 size)) {
     for (u32 k = 0; k < 64; ++k) hash = (hash ^ words[k]) * 0x100000001B3ull;
     return hash;
 }
+
+static inline u64 catalog_mix(u64 hash, u64 value) {
+    hash = (hash ^ value) * 0x9E3779B97F4A7C15ull;
+    return hash ^ hash >> 29;
+}
+
+static inline bool catalog_simple(const gcn_shader *const *list, size_t count) {
+    gcn_shader_info info;
+    gcn_shader_get_info(list[0], &info);
+    if (info.num_image_tables || info.num_fmasks || info.has_fetch_shader) return false;
+    for (size_t k = 1; k < count; ++k)
+        if (!gcn_shader_same_resource_layout(list[0], list[k])) return false;
+    return true;
+}
+
+static inline u64 catalog_key(const gcn_shader *shader, const gcn_shader_info *info, const u32 *flat, const u32 *user, u64 code, const gcn_runtime_info *runtime, gcn_read_guest_fn read) {
+    u64 hash = 0xCBF29CE484222325ull;
+    u32 words[16];
+    const u64 *state = (const u64 *)runtime;
+    for (size_t k = 0; k < sizeof *runtime / 8; ++k) hash = catalog_mix(hash, state[k]);
+    if (info->fetch_shader_inlined) {
+        u32 pair = info->fetch_shader_sgpr_base;
+        u64 fetch = user[pair] | (u64)user[pair + 1] << 32;
+        hash = catalog_mix(hash, fetch);
+        if (read(NULL, fetch & ~3ull, words, sizeof words))
+            for (u32 k = 0; k < 8; ++k) hash = catalog_mix(hash, words[2 * k] | (u64)words[2 * k + 1] << 32);
+    }
+    for (u32 k = 0; k < info->num_buffers; ++k) {
+        bool valid = gcn_shader_fetch_buffer_sharp(shader, k, flat, code, words);
+        hash = catalog_mix(hash, valid ? (u64)words[3] << 32 | (words[1] & 0xFFFF0000u) | (words[0] & 3) << 1 | 1 : 0);
+    }
+    for (u32 k = 0; k < info->num_images; ++k) {
+        bool valid = gcn_shader_fetch_image_sharp(shader, k, flat, words);
+        hash = catalog_mix(hash, valid ? (u64)words[3] << 32 | (words[1] & 0xFFF00000u) | 1 : 0);
+    }
+    for (u32 k = 0; k < info->num_samplers; ++k) {
+        bool valid = gcn_shader_fetch_sampler_sharp(shader, k, flat, words);
+        hash = catalog_mix(hash, valid ? words[0] | (u64)words[1] << 32 : 0);
+        hash = catalog_mix(hash, valid ? words[2] | (u64)words[3] << 32 : 1);
+    }
+    return hash;
+}

@@ -4,6 +4,8 @@
 
 #include <vector>
 
+#include "stream.h"
+
 #include "../pm4/hazards.h"
 #include "../pm4/render.h"
 #include "../pm4/tiling.h"
@@ -42,7 +44,7 @@ struct Image {
     Surface surface;
     Level levels[MAX_LEVELS];
     DkImageFormat format;
-    DkImage image;
+    DkImage *image;
     Room room;
     std::vector<View> views;
     bool on_gpu, is_depth, stale;
@@ -83,7 +85,9 @@ extern DkDevice device;
 extern u64 batch_number, frame_number, work_order;
 extern Hazards hazards;
 
-DkCmdBuf commands(void);
+void batch_open(void);
+void image_drop(DkImage *image);
+void cache_flush_now(u64 at, u64 size);
 void barrier_wanted(void);
 void barrier_place(void);
 void hazards_place(bool commands_read);

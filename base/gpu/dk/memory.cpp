@@ -40,6 +40,7 @@ struct Batch {
     std::vector<Range> written;
     std::vector<Room> rooms;
     std::vector<u32> descriptors;
+    std::vector<DkImage *> images;
     DkFence fence;
     u64 number;
 };
@@ -111,11 +112,15 @@ void batch_begin(void) {
     give(&guard);
     if (!current) current = batch_make();
     current->number = batch_number;
-    dkCmdBufClear(current->commands);
-    dkCmdBufAddMemory(current->commands, current->own.memory, 0, COMMAND_ROOM);
-    dkCmdBufBarrier(current->commands, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
-    dkCmdBufBindImageDescriptorSet(current->commands, image_descriptors.gpu, DESCRIPTORS);
-    dkCmdBufBindSamplerDescriptorSet(current->commands, sampler_descriptors.gpu, SAMPLERS);
+    put([batch = current](DkCmdBuf) {
+        DkCmdBuf to = batch->commands;
+        stream_target(to);
+        dkCmdBufClear(to);
+        dkCmdBufAddMemory(to, batch->own.memory, 0, COMMAND_ROOM);
+        dkCmdBufBarrier(to, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
+        dkCmdBufBindImageDescriptorSet(to, image_descriptors.gpu, DESCRIPTORS);
+        dkCmdBufBindSamplerDescriptorSet(to, sampler_descriptors.gpu, SAMPLERS);
+    });
     wants_barrier = 0;
     hazards.passed();
 }
@@ -147,6 +152,8 @@ void batch_finish(Batch *batch) {
     batch->rooms.clear();
     descriptors_free.insert(descriptors_free.end(), batch->descriptors.begin(), batch->descriptors.end());
     batch->descriptors.clear();
+    for (DkImage *image : batch->images) delete image;
+    batch->images.clear();
     u64 number = batch->number;
     idle.push_back(batch);
     give(&guard);
@@ -187,36 +194,45 @@ void chunk_ready(u64 at, bool write) {
 }
 
 void cache_ready(u64 at, u64 size) {
-    if (size <= CACHE_PAGE) return system_cache_flush((const void *)at, size);
+    if (size <= CACHE_PAGE) return cache_flush_now(at, size);
     for (u64 page = at / CACHE_PAGE, last = (at + size - 1) / CACHE_PAGE; page <= last;) {
         u64 slot = page - space_base / CACHE_PAGE, run = 0;
         while (page + run <= last && flushed[slot + run] != (u32)batch_number) flushed[slot + run++] = (u32)batch_number;
-        if (run) system_cache_flush((const void *)(page * CACHE_PAGE), run * CACHE_PAGE);
+        if (run) cache_flush_now(page * CACHE_PAGE, run * CACHE_PAGE);
         page += run ? run : 1;
     }
 }
 
 }
 
-DkCmdBuf commands(void) {
+void cache_flush_now(u64 at, u64 size) {
+    batch_open();
+    put([=](DkCmdBuf) { system_cache_flush((const void *)at, size); });
+}
+
+void batch_open(void) {
     if (!current) batch_begin();
-    return current->commands;
+}
+
+void image_drop(DkImage *image) {
+    batch_open();
+    current->images.push_back(image);
 }
 
 static void barrier_emit(bool full) {
-    dkCmdBufBarrier(commands(), full ? DkBarrier_Full : DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | (full ? DkInvalidateFlags_L2Cache : 0));
+    put([=](DkCmdBuf to) { dkCmdBufBarrier(to, full ? DkBarrier_Full : DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | (full ? DkInvalidateFlags_L2Cache : 0)); });
 }
 
 static void descriptors_ready(void) {
     if (descriptors_new.empty()) return;
-    dkCmdBufBarrier(commands(), DkBarrier_None, DkInvalidateFlags_Descriptors);
+    put([](DkCmdBuf to) { dkCmdBufBarrier(to, DkBarrier_None, DkInvalidateFlags_Descriptors); });
     descriptors_new.clear();
 }
 
 void barrier_wanted(void) { wants_barrier = 1; }
 
 void barrier_place(void) {
-    commands();
+    batch_open();
     descriptors_ready();
     if (!wants_barrier) return;
     barrier_emit(true);
@@ -225,7 +241,7 @@ void barrier_place(void) {
 }
 
 void hazards_place(bool commands_read) {
-    commands();
+    batch_open();
     descriptors_ready();
     if (hazards.take(wants_barrier)) barrier_emit(wants_barrier || commands_read);
     wants_barrier = 0;
@@ -240,15 +256,18 @@ void render_submit(void) {
     current = nullptr;
     arena_used = ARENA;
     ++batch_number;
-    dkQueueSubmitCommands(queue, dkCmdBufFinishList(batch->commands));
-    dkQueueSignalFence(queue, &batch->fence, true);
-    dkQueueFlush(queue);
-    if (dkQueueIsInErrorState(queue)) stop("the GPU stopped in batch %llu", batch->number);
-    take(&guard);
-    sent.push_back(batch);
-    give(&guard);
-    __atomic_add_fetch(&sent_count, 1, __ATOMIC_RELEASE);
-    host_wake(&sent_count, true);
+    put([=](DkCmdBuf to) {
+        dkQueueSubmitCommands(queue, dkCmdBufFinishList(to));
+        dkQueueSignalFence(queue, &batch->fence, true);
+        dkQueueFlush(queue);
+        if (dkQueueIsInErrorState(queue)) stop("the GPU stopped in batch %llu", batch->number);
+        take(&guard);
+        sent.push_back(batch);
+        give(&guard);
+        __atomic_add_fetch(&sent_count, 1, __ATOMIC_RELEASE);
+        host_wake(&sent_count, true);
+    });
+    stream_flush();
 }
 
 void render_drain(void) {
@@ -257,12 +276,12 @@ void render_drain(void) {
 }
 
 void render_label(u64 at, u32 kind, u64 value, u64 event, bool signal) {
-    commands();
+    batch_open();
     current->labels.push_back({at, value, event, kind, signal});
 }
 
 Span upload_room(u64 size, u8 **data) {
-    commands();
+    batch_open();
     size = (size + 255) & ~255ull;
     if (size > ARENA) {
         current->big.push_back(block_make((u32)size, SHARED));
@@ -327,7 +346,7 @@ void guest_window_ready(void) {
 }
 
 void guest_written(u64 at, u64 size) {
-    commands();
+    batch_open();
     for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) written[page % TRACK] = (u32)batch_number;
     current->written.push_back({at, size});
     images_written(at, size);
@@ -346,7 +365,8 @@ void render_write(u64 at, const u32 *values, u32 count, bool same) {
     DkGpuAddr to = guest_gpu(at, count * 4, true);
     if (to == DK_GPU_ADDR_INVALID) return;
     barrier_place();
-    for (u32 done = 0; done < count; done += 4096) dkCmdBufPushData(commands(), to + done * 4ull, values + done, std::min(count - done, 4096u) * 4);
+    Span from = upload(values, count * 4);
+    put([=](DkCmdBuf list) { dkCmdBufCopyBuffer(list, from.gpu, to, count * 4); });
     barrier_wanted();
     guest_written(at, count * 4);
 }
@@ -356,7 +376,7 @@ void render_copy(u64 to, u64 from, u64 size) {
     if (source == DK_GPU_ADDR_INVALID || target == DK_GPU_ADDR_INVALID) return;
     barrier_wanted();
     barrier_place();
-    dkCmdBufCopyBuffer(commands(), source, target, (u32)size);
+    put([=](DkCmdBuf list) { dkCmdBufCopyBuffer(list, source, target, (u32)size); });
     barrier_wanted();
     guest_written(to, size);
 }
@@ -371,7 +391,7 @@ void render_fill(u64 to, u32 value, u64 size) {
     for (u64 k = 0; k + 4 <= piece; k += 4) memcpy(data + k, &value, 4);
     barrier_wanted();
     barrier_place();
-    for (u64 done = 0; done < size; done += piece) dkCmdBufCopyBuffer(commands(), from.gpu, target + done, (u32)std::min(piece, size - done));
+    for (u64 done = 0; done < size; done += piece) put([=](DkCmdBuf list) { dkCmdBufCopyBuffer(list, from.gpu, target + done, (u32)std::min(piece, size - done)); });
     barrier_wanted();
     guest_written(to, size);
 }
@@ -402,13 +422,13 @@ Room room_take(u32 size, u32 align) {
 }
 
 void room_give(Room room) {
-    commands();
+    batch_open();
     current->rooms.push_back(room);
 }
 DkMemBlock room_block(const Room &room) { return image_blocks[room.block].memory; }
 
 u32 descriptor_image(const DkImageView &view, bool storage) {
-    commands();
+    batch_open();
     u32 id;
     take(&guard);
     if (!descriptors_free.empty()) id = descriptors_free.back(), descriptors_free.pop_back();
@@ -420,11 +440,11 @@ u32 descriptor_image(const DkImageView &view, bool storage) {
     return id;
 }
 void descriptor_release(u32 id) {
-    commands();
+    batch_open();
     current->descriptors.push_back(id);
 }
 u32 descriptor_sampler(const DkSampler &sampler) {
-    commands();
+    batch_open();
     if (sampler_next == SAMPLERS) stop("too many samplers");
     dkSamplerDescriptorInitialize((DkSamplerDescriptor *)sampler_descriptors.cpu + sampler_next, &sampler);
     descriptors_new.push_back(sampler_next);
@@ -450,6 +470,7 @@ bool render_start(void) {
     way.maxConcurrentComputeJobs = 1024;
     queue = dkQueueCreate(&way);
     if (!queue) return false;
+    stream_start(option("RENDER_THREADS", 2) > 1);
     SwitchSpace space = switch_game_space();
     space_base = space.base;
     if (u32 problem = system_window_reserve(device, WINDOW, &space_gpu)) stop("no GPU addresses for the game's memory: %#x", problem);

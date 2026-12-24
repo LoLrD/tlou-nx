@@ -67,12 +67,13 @@ void retire(Image *image) {
     bytes_total -= image->bytes;
     views_release(image);
     room_give(image->room);
+    image_drop(image->image);
     delete image;
 }
 
 DkImageView part(const Image *image, u32 level, u32 layer) {
     DkImageView view;
-    dkImageViewDefaults(&view, &image->image);
+    dkImageViewDefaults(&view, image->image);
     view.type = image->surface.volume ? DkImageType_3D : DkImageType_2D;
     view.mipLevelOffset = (u8)(level - image->skipped);
     view.mipLevelCount = 1;
@@ -99,7 +100,7 @@ void load(Image *image) {
                 DkImageView view = part(image, k, s);
                 DkImageRect rect = {0, 0, 0, shrink(surface.width, k), shrink(surface.height, k), surface.volume ? level.slices : 1};
                 DkCopyBuf source = {span.gpu + slice * s, (u32)row, (u32)slice};
-                dkCmdBufCopyBufferToImage(commands(), &source, &view, &rect, 0);
+                put([=](DkCmdBuf to) { dkCmdBufCopyBufferToImage(to, &source, &view, &rect, 0); });
             }
         }
         barrier_wanted();
@@ -134,7 +135,7 @@ void store(Image *image) {
             DkImageView view = part(image, k, s);
             DkImageRect rect = {0, 0, 0, shrink(surface.width, k), shrink(surface.height, k), surface.volume ? level.slices : 1};
             DkCopyBuf target = {span.gpu + slice * s, (u32)row, (u32)slice};
-            dkCmdBufCopyImageToBuffer(commands(), &view, &rect, &target, 0);
+            put([=](DkCmdBuf to) { dkCmdBufCopyImageToBuffer(to, &view, &rect, &target, 0); });
         }
     }
     std::vector<u8> plain;
@@ -203,7 +204,8 @@ void create(Image *image, bool depth) {
     DkImageLayout layout;
     dkImageLayoutInitialize(&layout, &about);
     image->room = room_take((u32)dkImageLayoutGetSize(&layout), dkImageLayoutGetAlignment(&layout));
-    dkImageInitialize(&image->image, &layout, room_block(image->room), image->room.offset);
+    image->image = new DkImage();
+    dkImageInitialize(image->image, &layout, room_block(image->room), image->room.offset);
 }
 
 bool fits(const Image *image, const Surface &wanted, const Level &level, bool depth) {
@@ -221,6 +223,7 @@ void resize(Image *image, const Surface &wanted) {
         image->bytes = surface_layout(&image->surface, image->levels);
         views_release(image);
         room_give(before.room);
+        image_drop(before.image);
         return load(image);
     }
     barrier_wanted();
@@ -229,12 +232,13 @@ void resize(Image *image, const Surface &wanted) {
         for (u32 s = 0; s < before.surface.layers; ++s) {
             DkImageView from = part(&before, k, s), to = part(image, k, s);
             DkImageRect rect = {0, 0, 0, std::min(shrink(before.surface.width, k), shrink(wanted.width, k)), std::min(shrink(before.surface.height, k), shrink(wanted.height, k)), 1};
-            dkCmdBufCopyImage(commands(), &from, &rect, &to, &rect, 0);
+            put([=](DkCmdBuf list) { dkCmdBufCopyImage(list, &from, &rect, &to, &rect, 0); });
         }
     barrier_wanted();
     image->bytes = surface_layout(&image->surface, image->levels);
     views_release(image);
     room_give(before.room);
+    image_drop(before.image);
     image->print = fingerprint(image->address, image->bytes);
 }
 
@@ -298,7 +302,7 @@ u32 view(Image *image, View wanted) {
             have.swizzle == wanted.swizzle && have.storage == wanted.storage && have.stencil == wanted.stencil)
             return have.id;
     DkImageView about;
-    dkImageViewDefaults(&about, &image->image);
+    dkImageViewDefaults(&about, image->image);
     about.type = wanted.type;
     about.format = wanted.format;
     for (u32 k = 0; k < 4; ++k) about.swizzle[k] = channel(wanted.swizzle >> 4 * k & 7);
@@ -367,7 +371,7 @@ void images_start(void) {
         dkImageViewDefaults(&view, &empty[k]);
         DkImageRect rect = {0, 0, 0, 1, 1, 1};
         DkCopyBuf source = {black.gpu, 0, 0};
-        dkCmdBufCopyBufferToImage(commands(), &source, &view, &rect, 0);
+        put([=](DkCmdBuf to) { dkCmdBufCopyBufferToImage(to, &source, &view, &rect, 0); });
         nothing[k][0] = descriptor_image(view, false);
         nothing[k][1] = descriptor_image(view, true);
     }
@@ -446,7 +450,7 @@ u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &bi
 DkImageView target_view(const Place &place, DkImageFormat format, u32 layer) {
     Image *image = place.image;
     DkImageView about;
-    dkImageViewDefaults(&about, &image->image);
+    dkImageViewDefaults(&about, image->image);
     about.format = format;
     about.mipLevelOffset = (u8)place.level;
     about.mipLevelCount = 1;
@@ -541,7 +545,7 @@ bool images_copy(u64 to, u64 from, u64 size) {
         for (u32 layer = 0; layer < (source->surface.volume ? 1 : source->surface.layers); ++layer) {
             DkImageView a = part(source, level, layer), b = part(target, level, layer);
             DkImageRect rect = {0, 0, 0, shrink(source->surface.width, level), shrink(source->surface.height, level), source->surface.volume ? shrink(source->surface.depth, level) : 1};
-            dkCmdBufCopyImage(commands(), &a, &rect, &b, &rect, 0);
+            put([=](DkCmdBuf list) { dkCmdBufCopyImage(list, &a, &rect, &b, &rect, 0); });
         }
     barrier_wanted();
     target->used = frame_number;
