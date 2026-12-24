@@ -36,7 +36,12 @@ struct Image {
     id<MTLTexture> texture;
     std::vector<View> views;
     bool on_gpu, is_depth, fresh;
-    u64 stencil;
+    u64 stencil, used;
+};
+
+struct Place {
+    Image *image;
+    u32 level;
 };
 
 struct Meta {
@@ -85,21 +90,26 @@ bool guest_present(u64 at, u64 size);
 
 const AmdGpu::Regs &registers_of(const GpuState *state);
 bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out);
+id<MTLFunction> function_of(const char *source, MTLFunctionType type, const char *what);
+void library_save(MTLComputePipelineDescriptor *about);
+void library_save(MTLRenderPipelineDescriptor *about);
+void library_print(void);
 id<MTLComputePipelineState> compute_pipeline(id<MTLFunction> function, const char *what);
 void images_start(void);
-Image *image_of(const u32 *words, bool store);
-id<MTLTexture> image_view(Image *image, const u32 *words, const gcn_image_binding &binding, u32 level);
+Place image_of(const u32 *words, bool written);
+id<MTLTexture> image_view(const Place &place, const u32 *words, const gcn_image_binding &binding, u32 level);
 id<MTLTexture> image_null(const gcn_image_binding &binding);
 void images_flush(u64 at, u64 size);
+bool images_copy(u64 to, u64 from, u64 size);
 id<MTLSamplerState> sampler_of(const u32 *words, bool compare);
-Image *image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height);
+Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height);
 Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height);
 Image *image_screen(const Screen *screen);
-id<MTLTexture> target_view(Image *image, MTLPixelFormat format, u32 layer);
+id<MTLTexture> target_view(const Place &place, MTLPixelFormat format, u32 layer);
 void meta_register(u64 at);
 bool meta_clear(u64 at, u64 size, u32 value);
 bool meta_take(u64 at);
 void image_touch(Image *image);
-void image_save(id<MTLTexture> texture, const char *path);
+void image_save(id<MTLTexture> texture, bool reversed, const char *path);
 MTLPixelFormat color_format(AmdGpu::DataFormat data, AmdGpu::NumberFormat number);
 void images_print(void);

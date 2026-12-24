@@ -1,5 +1,6 @@
 #include "metal.h"
 
+#include <algorithm>
 #include <map>
 #include <string.h>
 #include <unordered_map>
@@ -13,10 +14,21 @@ using AmdGpu::DataFormat;
 using AmdGpu::NumberFormat;
 
 std::multimap<u64, Image *> images;
+std::unordered_multimap<u64, Place> smaller;
 std::unordered_map<u64, Meta> metas;
 std::unordered_map<u64, id<MTLSamplerState>> samplers;
 id<MTLTexture> nothing[3];
-u64 loads, stores, made, bytes_total, longest;
+u64 loads, stores, made, bytes_total, longest, cleaned;
+u64 *touched;
+
+constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120;
+enum Access { READ, WRITE };
+
+u64 touched_last(u64 at, u64 size) {
+    u64 last = 0;
+    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) last = MAX(last, touched[page % PAGES]);
+    return last;
+}
 
 u64 fingerprint(u64 at, u64 size) {
     u64 hash = 0xCBF29CE484222325ull, step = size / 64 & ~7ull;
@@ -28,6 +40,10 @@ u64 fingerprint(u64 at, u64 size) {
 bool compressed(MTLPixelFormat format) { return format >= MTLPixelFormatBC1_RGBA && format <= MTLPixelFormatBC7_RGBAUnorm_sRGB; }
 
 void retire(Image *image) {
+    for (u32 k = 1; k < image->surface.levels; ++k) {
+        auto parts = smaller.equal_range(image->address + image->levels[k].offset);
+        for (auto at = parts.first; at != parts.second;) at = at->second.image == image ? smaller.erase(at) : std::next(at);
+    }
     auto range = images.equal_range(image->address);
     for (auto at = range.first; at != range.second; ++at)
         if (at->second == image) {
@@ -89,7 +105,39 @@ void store(Image *image) {
     ++stores;
 }
 
-void refresh(Image *image) {
+template <typename Each>
+void overlapping(u64 at, u64 size, Each each) {
+    for (auto k = images.lower_bound(at > longest ? at - longest : 0); k != images.end() && k->first < at + size; ++k)
+        if (k->first + k->second->bytes > at) each(k->second);
+}
+
+void clean(void) {
+    if (frame_number < cleaned + 30) return;
+    cleaned = frame_number;
+    std::vector<Image *> old;
+    for (auto &[at, image] : images)
+        if (image->used + KEEP_FRAMES < frame_number) old.push_back(image);
+    for (Image *image : old) {
+        if (image->on_gpu && image->order == touched_last(image->address, image->bytes)) store(image);
+        retire(image);
+    }
+}
+
+void refresh(Image *image, Access access) {
+    image->used = frame_number;
+    if (access == READ && touched_last(image->address, image->bytes) > image->order) {
+        Image *newest = nullptr;
+        overlapping(image->address, image->bytes, [&](Image *other) {
+            if (other != image && other->on_gpu && other->order > image->order && (!newest || other->order > newest->order)) newest = other;
+        });
+        bool whole = newest && newest->address <= image->address && newest->address + newest->bytes >= image->address + image->bytes;
+        if (newest && image->on_gpu && !whole) {
+            image->order = ++work_order;
+        } else if (newest) {
+            store(newest);
+            return load(image);
+        }
+    }
     if (guest_write_order(image->address, image->bytes) > image->order) return load(image);
     if (image->checked == frame_number) return;
     image->checked = frame_number;
@@ -115,11 +163,9 @@ id<MTLTexture> create(const Surface &surface, MTLPixelFormat format, bool depth)
     return texture;
 }
 
-u32 rounded(u32 value) { return (value + 7) & ~7u; }
-
-bool fits(const Image *image, const Surface &wanted, bool depth) {
+bool fits(const Image *image, const Surface &wanted, const Level &level, bool depth) {
     const Surface &have = image->surface;
-    return have.bits == wanted.bits && have.block == wanted.block && have.volume == wanted.volume && have.pitch == wanted.pitch && rounded(have.height) == rounded(wanted.height) &&
+    return have.bits == wanted.bits && have.block == wanted.block && have.volume == wanted.volume && image->levels[0].pitch == level.pitch && image->levels[0].height == level.height &&
            have.levels >= wanted.levels && have.layers >= wanted.layers && have.depth >= wanted.depth && have.tile_mode == wanted.tile_mode && (!depth || image->is_depth);
 }
 
@@ -142,24 +188,28 @@ void resize(Image *image, const Surface &wanted) {
     image->print = fingerprint(image->address, image->bytes);
 }
 
-Image *find(u64 address, const Surface &wanted, MTLPixelFormat format, bool depth, bool exact) {
+Place find(u64 address, const Surface &wanted, MTLPixelFormat format, bool depth, bool exact, Access access) {
+    Level levels[MAX_LEVELS];
+    u64 bytes = surface_layout(&wanted, levels);
+    if (access == WRITE && wanted.levels == 1 && !depth) {
+        Place best = {};
+        auto parts = smaller.equal_range(address);
+        for (auto at = parts.first; at != parts.second; ++at)
+            if (at->second.image->surface.bits == wanted.bits && at->second.image->levels[at->second.level].pitch == levels[0].pitch && (!best.image || at->second.image->used > best.image->used)) best = at->second;
+        if (best.image) return best;
+        auto whole = images.equal_range(address);
+        for (auto at = whole.first; at != whole.second; ++at)
+            if (at->second->surface.levels > 1 && !at->second->surface.volume && fits(at->second, wanted, levels[0], depth)) return {at->second, 0};
+    }
     auto range = images.equal_range(address);
     for (auto at = range.first; at != range.second; ++at) {
         Image *image = at->second;
-        if (!fits(image, wanted, depth)) continue;
+        if (!fits(image, wanted, levels[0], depth)) continue;
         if (exact && (image->surface.width != wanted.width || image->surface.height != wanted.height) && !image->surface.volume) resize(image, wanted);
-        return image;
+        return {image, 0};
     }
-    Level levels[MAX_LEVELS];
-    u64 bytes = surface_layout(&wanted, levels);
-    if (!bytes || !guest_present(address, bytes)) return nullptr;
-    std::vector<Image *> old;
-    for (auto at = images.lower_bound(address > longest ? address - longest : 0); at != images.end() && at->first < address + bytes; ++at)
-        if (at->first + at->second->bytes > address) old.push_back(at->second);
-    for (Image *image : old) {
-        if (image->on_gpu) store(image);
-        if (image->address == address || image->on_gpu) retire(image);
-    }
+    if (!bytes || !guest_present(address, bytes)) return {};
+    if (access == READ) images_flush(address, bytes);
     Image *image = new Image();
     image->address = address;
     image->bytes = bytes;
@@ -170,11 +220,15 @@ Image *find(u64 address, const Surface &wanted, MTLPixelFormat format, bool dept
     image->fresh = true;
     image->texture = create(wanted, format, depth);
     images.emplace(address, image);
+    if (!wanted.block && !wanted.volume)
+        for (u32 k = 1; k < wanted.levels; ++k) smaller.emplace(address + levels[k].offset, Place{image, k});
     longest = MAX(longest, bytes);
     bytes_total += bytes;
     ++made;
-    load(image);
-    return image;
+    image->used = frame_number;
+    if (access == READ || touched_last(address, bytes) == 0) load(image);
+    else image->print = fingerprint(address, bytes), image->order = work_order, image->checked = frame_number;
+    return {image, 0};
 }
 
 MTLTextureSwizzle channel(u32 select) {
@@ -235,6 +289,7 @@ MTLPixelFormat color_format(DataFormat data, NumberFormat number) {
 }
 
 void images_start(void) {
+    touched = (u64 *)calloc(PAGES, 8);
     Surface one = {.width = 1, .height = 1, .depth = 1, .pitch = 1, .levels = 1, .layers = 1, .bits = 32};
     MTLTextureType types[3] = {MTLTextureType2D, MTLTextureType2DArray, MTLTextureType3D};
     for (u32 k = 0; k < 3; ++k) {
@@ -256,12 +311,12 @@ id<MTLTexture> image_null(const gcn_image_binding &binding) {
     return nothing[type == MTLTextureType2D ? 0 : type == MTLTextureType2DArray ? 1 : 2];
 }
 
-Image *image_of(const u32 *words, bool store) {
+Place image_of(const u32 *words, bool written) {
     AmdGpu::Image about;
     memcpy(&about, words, 32);
     DataFormat data = about.GetDataFmt();
     MTLPixelFormat format = color_format(data, about.GetNumberFmt());
-    if (format == MTLPixelFormatInvalid || about.NumSamples() > 1) return nullptr;
+    if (format == MTLPixelFormatInvalid || about.NumSamples() > 1) return {};
     Surface surface = {};
     surface.width = (u32)about.width + 1;
     surface.height = (u32)about.height + 1;
@@ -278,22 +333,24 @@ Image *image_of(const u32 *words, bool store) {
     auto range = images.equal_range(address);
     for (auto at = range.first; at != range.second; ++at) {
         Image *image = at->second;
-        if (image->is_depth && image->on_gpu && !store && image->surface.pitch == surface.pitch) return image;
+        if (image->is_depth && image->on_gpu && !written && image->surface.pitch == surface.pitch && image->order >= touched_last(address, 1)) return image->used = frame_number, Place{image, 0};
     }
     for (auto &[start, image] : images)
-        if (image->is_depth && image->stencil == address && surface.bits == 8) return image;
-    Image *image = find(address, surface, format, false, true);
-    if (image) refresh(image);
-    return image;
+        if (image->is_depth && image->stencil == address && surface.bits == 8) return image->used = frame_number, Place{image, 0};
+    Access access = written ? WRITE : READ;
+    Place place = find(address, surface, format, false, true, access);
+    if (place.image) refresh(place.image, access);
+    return place;
 }
 
-id<MTLTexture> image_view(Image *image, const u32 *words, const gcn_image_binding &binding, u32 level) {
+id<MTLTexture> image_view(const Place &place, const u32 *words, const gcn_image_binding &binding, u32 level) {
+    Image *image = place.image;
     AmdGpu::Image about;
     memcpy(&about, words, 32);
     View wanted = {};
     wanted.type = type_of(binding.view_type);
     wanted.format = color_format(about.GetDataFmt(), about.GetNumberFmt());
-    wanted.level = MIN(about.base_level + level, image->surface.levels - 1);
+    wanted.level = MIN(place.level + about.base_level + level, image->surface.levels - 1);
     wanted.levels = binding.is_storage || binding.num_bindings > 1 ? 1 : MIN(about.NumViewLevels(binding.is_array), image->surface.levels - wanted.level);
     wanted.layer = image->surface.volume ? 0 : MIN((u32)about.base_array, image->surface.layers - 1);
     wanted.layers = wanted.type == MTLTextureType2DArray ? MIN(about.NumViewLayers(binding.is_array), image->surface.layers - wanted.layer) : 1;
@@ -310,27 +367,28 @@ id<MTLTexture> image_view(Image *image, const u32 *words, const gcn_image_bindin
     return view(image, wanted);
 }
 
-id<MTLTexture> target_view(Image *image, MTLPixelFormat format, u32 layer) {
+id<MTLTexture> target_view(const Place &place, MTLPixelFormat format, u32 layer) {
+    Image *image = place.image;
     if (image->surface.volume) return image->texture;
-    return view(image, {format, MTLTextureType2D, 0, 1, MIN(layer, image->surface.layers - 1), 1, 0x7654, nil});
+    return view(image, {format, MTLTextureType2D, place.level, 1, MIN(layer, image->surface.layers - 1), 1, 0x7654, nil});
 }
 
-Image *image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
+Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
     DataFormat data = target.GetDataFmt();
     MTLPixelFormat format = color_format(data, target.GetNumberFmt());
-    if (format == MTLPixelFormatInvalid) return nullptr;
+    if (format == MTLPixelFormatInvalid) return {};
     Surface surface = {};
     surface.pitch = target.Pitch();
     surface.width = MIN(surface.pitch, width);
     surface.height = target.Height();
-    if (rounded(height) == surface.height) surface.height = height;
+    if (height < surface.height && height + 128 > surface.height) surface.height = height;
     surface.depth = surface.levels = 1;
     surface.layers = target.BaseSlice() + 1;
     surface.bits = format_bits((u32)data);
     surface.tile_mode = (u32)target.GetTileMode();
-    Image *image = find(target.Address(), surface, format, false, false);
-    if (image) refresh(image);
-    return image;
+    Place place = find(target.Address(), surface, format, false, false, WRITE);
+    if (place.image) refresh(place.image, WRITE);
+    return place;
 }
 
 Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height) {
@@ -341,41 +399,65 @@ Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height) {
     surface.pitch = depth.Pitch();
     surface.width = MIN(surface.pitch, width);
     surface.height = depth.Height();
-    if (rounded(height) == surface.height) surface.height = height;
+    if (height < surface.height && height + 128 > surface.height) surface.height = height;
     surface.depth = surface.levels = 1;
     surface.layers = registers.depth_view.slice_start + 1;
     surface.bits = half ? 16 : 32;
     surface.tile_mode = depth.z_info.tile_mode_index;
     MTLPixelFormat format = stencil ? MTLPixelFormatDepth32Float_Stencil8 : half ? MTLPixelFormatDepth16Unorm : MTLPixelFormatDepth32Float;
     if (stencil && half) return nullptr;
-    Image *image = find(depth.DepthAddress(), surface, format, true, false);
+    Image *image = find(depth.DepthAddress(), surface, format, true, false, WRITE).image;
     if (!image) return nullptr;
     if (stencil && image->format != MTLPixelFormatDepth32Float_Stencil8) {
         retire(image);
-        image = find(depth.DepthAddress(), surface, format, true, false);
+        image = find(depth.DepthAddress(), surface, format, true, false, WRITE).image;
     }
+    image->used = frame_number;
     if (stencil) image->stencil = depth.StencilAddress();
     return image;
 }
 
 Image *image_screen(const Screen *screen) {
+    Image *newest = nullptr;
+    clean();
     auto range = images.equal_range(screen->address);
     for (auto at = range.first; at != range.second; ++at)
-        if (at->second->surface.pitch == screen->pitch) return at->second;
-    return nullptr;
+        if (at->second->surface.pitch == screen->pitch && (!newest || at->second->order > newest->order)) newest = at->second;
+    return newest;
 }
 
 void image_touch(Image *image) {
     image->on_gpu = true;
     image->order = ++work_order;
     image->fresh = false;
+    for (u64 page = image->address >> 16; page <= (image->address + image->bytes - 1) >> 16; ++page) touched[page % PAGES] = work_order;
 }
 
 void images_flush(u64 at, u64 size) {
-    for (auto k = images.lower_bound(at > longest ? at - longest : 0); k != images.end() && k->first < at + size; ++k) {
-        Image *image = k->second;
-        if (image->on_gpu && k->first + image->bytes > at) store(image);
+    if (!touched_last(at, size)) return;
+    std::vector<Image *> dirty;
+    overlapping(at, size, [&](Image *image) {
+        if (image->on_gpu && image->stored != image->order) dirty.push_back(image);
+    });
+    std::sort(dirty.begin(), dirty.end(), [](Image *a, Image *b) { return a->order < b->order; });
+    for (Image *image : dirty) {
+        store(image);
     }
+}
+
+bool images_copy(u64 to, u64 from, u64 size) {
+    Image *source = nullptr;
+    overlapping(from, size, [&](Image *image) {
+        if (image->on_gpu && image->address == from && image->bytes <= size && (!source || image->order > source->order)) source = image;
+    });
+    if (!source || source->order < touched_last(from, source->bytes)) return false;
+    Image *target = find(to, source->surface, source->format, source->is_depth, true, WRITE).image;
+    if (!target || target->texture == source->texture || target->format != source->format) return false;
+    for (u32 level = 0; level < source->surface.levels; ++level)
+        [blit_encoder() copyFromTexture:source->texture sourceSlice:0 sourceLevel:level toTexture:target->texture destinationSlice:0 destinationLevel:level sliceCount:source->surface.volume ? 1 : source->surface.layers levelCount:1];
+    target->used = frame_number;
+    image_touch(target);
+    return true;
 }
 
 void meta_register(u64 at) { metas.try_emplace(at); }
@@ -415,7 +497,7 @@ id<MTLSamplerState> sampler_of(const u32 *words, bool compare) {
     return have = [device newSamplerStateWithDescriptor:made];
 }
 
-void image_save(id<MTLTexture> texture, const char *path) {
+void image_save(id<MTLTexture> texture, bool reversed, const char *path) {
     u32 width = (u32)texture.width, height = (u32)texture.height;
     bool ten = texture.pixelFormat == MTLPixelFormatRGB10A2Unorm;
     id<MTLBuffer> buffer = [device newBufferWithLength:(u64)width * height * 4 options:MTLResourceStorageModeShared];
@@ -425,7 +507,8 @@ void image_save(id<MTLTexture> texture, const char *path) {
     u32 *pixels = (u32 *)buffer.contents;
     for (u64 k = 0; k < (u64)width * height; ++k) {
         u32 p = pixels[k];
-        pixels[k] = (ten ? (p >> 2 & 0xFF) | (p >> 12 & 0xFF) << 8 | (p >> 22 & 0xFF) << 16 : p & 0xFFFFFF) | 0xFF000000u;
+        p = ten ? (p >> 2 & 0xFF) | (p >> 12 & 0xFF) << 8 | (p >> 22 & 0xFF) << 16 : p & 0xFFFFFF;
+        pixels[k] = (reversed ? (p & 0xFF) << 16 | (p & 0xFF00) | p >> 16 : p) | 0xFF000000u;
     }
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, width * 4, space, kCGImageAlphaNoneSkipLast);

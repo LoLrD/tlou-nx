@@ -41,6 +41,7 @@ void render_print(void);
 
 void gpu_label_write(u64 at, u32 kind, u64 value);
 void gpu_event(u64 id);
+bool gpu_shader_copies(u64 hash);
 bool guest_mapping(u64 at, u64 *start, u64 *end);
 u64 guest_mappings_version(void);
 

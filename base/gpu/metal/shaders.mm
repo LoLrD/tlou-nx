@@ -32,19 +32,6 @@ u64 program_hash(u64 code) {
     return mix(0xCBF29CE484222325ull, words, 256) ^ code;
 }
 
-id<MTLFunction> build_function(const char *source, const char *what) {
-    NSError *error = nil;
-    MTLCompileOptions *how = [MTLCompileOptions new];
-    how.languageVersion = MTLLanguageVersion3_1;
-    how.mathMode = MTLMathModeSafe;
-    id<MTLLibrary> library = [device newLibraryWithSource:[NSString stringWithUTF8String:source] options:how error:&error];
-    if (!library) {
-        if (failures++ < 10) say("Metal refused %s: %.600s", what, error.localizedDescription.UTF8String);
-        return nil;
-    }
-    return [library newFunctionWithName:@"main0"];
-}
-
 Built *build(const GpuState *state, gcn_hw_stage stage, const Stage &use, const gcn_runtime_info &runtime, Program &program) {
     std::vector<const gcn_shader *> pool;
     for (Built *shader : program.variants) pool.push_back(shader->shader);
@@ -78,23 +65,25 @@ Built *build(const GpuState *state, gcn_hw_stage stage, const Stage &use, const 
     for (u32 k = 0; k < shader->info.num_buffers; ++k) gcn_shader_get_buffer(made, k, &shader->buffers[k]);
     for (u32 k = 0; k < shader->info.num_images; ++k) gcn_shader_get_image(made, k, &shader->images[k]);
     for (u32 k = 0; k < shader->info.num_samplers; ++k) gcn_shader_get_sampler(made, k, &shader->samplers[k]);
+    bool rectangle = registers_of(state).primitive_type == AmdGpu::PrimitiveType::RectList;
     char name[64];
     snprintf(name, sizeof name, "shader %llu at %#llx stage %u", shader->number, use.code, stage);
     if (option("DUMP_SHADERS", 0)) {
+        say("%s: hash %#llx, %u bytes", name, shader->info.pgm_hash, shader->info.code_size);
         std::string path = std::string(host_user_folder()) + "/shaders";
         mkdir(path.c_str(), 0755);
         path += "/" + std::to_string(shader->number) + ".metal";
         if (FILE *file = fopen(path.c_str(), "w")) fputs(gcn_shader_msl(made), file), fclose(file);
     }
-    shader->function = build_function(gcn_shader_msl(made), name);
+    shader->function = function_of(gcn_shader_msl(made), stage == GCN_HW_CS ? MTLFunctionTypeKernel : stage == GCN_HW_PS ? MTLFunctionTypeFragment : MTLFunctionTypeVertex, name);
     if (!shader->function) return delete shader, nullptr;
     if (stage == GCN_HW_CS) {
         shader->compute = compute_pipeline(shader->function, name);
         if (!shader->compute) return delete shader, nullptr;
     }
-    if (stage == GCN_HW_VS && gcn_shader_rectlist_msl(made, &options, &shader->rectangles, problem, sizeof problem) == GCN_OK) {
-        shader->capture = build_function(shader->rectangles.capture_msl, name);
-        shader->expand = build_function(shader->rectangles.expand_msl, name);
+    if (stage == GCN_HW_VS && rectangle && gcn_shader_rectlist_msl(made, &options, &shader->rectangles, problem, sizeof problem) == GCN_OK) {
+        shader->capture = function_of(shader->rectangles.capture_msl, MTLFunctionTypeVertex, name);
+        shader->expand = function_of(shader->rectangles.expand_msl, MTLFunctionTypeVertex, name);
     }
     gcn_shader_release_code(made, 1);
     return shader;
@@ -115,7 +104,10 @@ void setup(void) {
 
 id<MTLComputePipelineState> compute_pipeline(id<MTLFunction> function, const char *what) {
     NSError *error = nil;
-    id<MTLComputePipelineState> made = [device newComputePipelineStateWithFunction:function error:&error];
+    MTLComputePipelineDescriptor *about = [MTLComputePipelineDescriptor new];
+    about.computeFunction = function;
+    id<MTLComputePipelineState> made = [device newComputePipelineStateWithDescriptor:about options:MTLPipelineOptionNone reflection:nil error:&error];
+    if (made) library_save(about);
     if (!made && failures++ < 20) say("Metal refused the pipeline of %s: %.300s", what, error.localizedDescription.UTF8String);
     return made;
 }
@@ -159,4 +151,4 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     return true;
 }
 
-void render_print(void) { say("shaders: %llu made for %zu programs, %llu problems", shader_count, programs.size(), failures); }
+void render_print(void) { say("shaders: %llu made for %zu programs, %llu problems", shader_count, programs.size(), failures), library_print(); }

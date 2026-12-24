@@ -138,11 +138,12 @@ void textures_prepare(Stage &stage, Bound &bound) {
     for (size_t k = 0; k < stage.shader->images.size(); ++k) {
         const gcn_image_binding &binding = stage.shader->images[k];
         u32 words[8];
-        Image *image = gcn_shader_fetch_image_sharp(stage.shader->shader, (u32)k, stage.flat.data(), words) ? image_of(words, binding.is_storage) : nullptr;
+        Place place = gcn_shader_fetch_image_sharp(stage.shader->shader, (u32)k, stage.flat.data(), words) ? image_of(words, binding.is_storage) : Place{};
+        Image *image = place.image;
         for (u32 level = 0; level < binding.num_bindings; ++level) {
             u32 slot = binding.msl_texture + level;
             if (slot >= 128) continue;
-            id<MTLTexture> texture = image ? image_view(image, words, binding, level) : nil;
+            id<MTLTexture> texture = image ? image_view(place, words, binding, level) : nil;
             bound.textures[slot] = texture ? texture : image_null(binding);
         }
         if (!image) continue;
@@ -228,19 +229,20 @@ bool targets_find(const GpuState *state, Pass &pass) {
     for (u32 k = 0; k < 8; ++k) {
         const AmdGpu::ColorBuffer &target = registers.color_buffers[k];
         if (!target || !(registers.color_target_mask.GetMask(k) & registers.color_shader_mask.GetMask(k)) || registers.color_control.mode == AmdGpu::ColorControl::OperationMode::Disable) continue;
-        Image *image = image_color(target, width, height);
+        Place place = image_color(target, width, height);
+        Image *image = place.image;
         if (!image) continue;
         Target &out = pass.colors[k];
         out.image = image;
         out.format = color_format(target.GetDataFmt(), target.GetNumberFmt());
-        out.texture = target_view(image, out.format, target.BaseSlice());
+        out.texture = target_view(place, out.format, target.BaseSlice());
         if (target.info.fast_clear && target.CmaskAddress()) {
             meta_register(target.CmaskAddress());
             out.clear = meta_take(target.CmaskAddress());
             out.color = clear_color(target);
         }
-        pass.width = MIN(pass.width, image->surface.width);
-        pass.height = MIN(pass.height, image->surface.height);
+        pass.width = MIN(pass.width, MAX(image->surface.width >> place.level, 1u));
+        pass.height = MIN(pass.height, MAX(image->surface.height >> place.level, 1u));
         any = true;
     }
     if (registers.depth_buffer.DepthValid() && (registers.depth_control.depth_enable || registers.depth_control.stencil_enable || registers.depth_render_control.depth_clear_enable)) {
@@ -248,7 +250,7 @@ bool targets_find(const GpuState *state, Pass &pass) {
         if (image) {
             pass.depth.image = image;
             pass.depth.format = image->format;
-            pass.depth.texture = target_view(image, image->format, registers.depth_view.slice_start);
+            pass.depth.texture = target_view({image, 0}, image->format, registers.depth_view.slice_start);
             pass.stencil = image->format == MTLPixelFormatDepth32Float_Stencil8;
             pass.depth_write = registers.depth_control.depth_write_enable && !registers.depth_view.z_read_only;
             pass.clear_depth = registers.depth_clear;
@@ -369,6 +371,7 @@ id<MTLRenderPipelineState> pipeline(const AmdGpu::Regs &registers, const Pass &p
     id<MTLRenderPipelineState> made = about.vertexFunction ? [device newRenderPipelineStateWithDescriptor:about error:&error] : nil;
     static u32 told;
     if (!made && told++ < 12) say("Metal refused a pipeline, kind %u, shaders %llu and %llu: %.400s", kind, key.vertex, key.fragment, error.localizedDescription.UTF8String);
+    if (made) library_save(about);
     pipelines[key] = made;
     return made;
 }
@@ -517,6 +520,17 @@ bool rectangles(const GpuState *state, const Pass &pass, Stage *stages, const Dr
     return true;
 }
 
+bool buffer_copy(Stage &stage) {
+    gcn_buffer_desc ends[2] = {};
+    for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
+        const gcn_buffer_binding &binding = stage.shader->buffers[k];
+        u32 words[4];
+        if (binding.type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
+        gcn_decode_buffer(words, &ends[binding.is_written]);
+    }
+    return ends[0].size_bytes && ends[0].size_bytes == ends[1].size_bytes && images_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes);
+}
+
 void clears_only(const Pass &pass) {
     bool any = pass.depth.clear;
     for (const Target &color : pass.colors) any |= color.clear;
@@ -610,6 +624,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (groups && (!groups[0] || !groups[1] || !groups[2])) return;
         Stage stage = {};
         if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
+        if (gpu_shader_copies(stage.shader->info.pgm_hash) && buffer_copy(stage)) return;
         Bound bound = {};
         textures_prepare(stage, bound);
         for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
@@ -653,11 +668,12 @@ void render_present(const Screen *screen) {
         if (!every || frame_number % every) return;
         Image *image = image_screen(screen);
         if (!image) return say("frame %llu: no picture at %#llx", frame_number, screen->address);
-        std::string folder = std::string(host_user_folder()) + "/shots";
+        static const char *chosen = getenv("SHOT_FOLDER");
+        std::string folder = chosen ? chosen : std::string(host_user_folder()) + "/shots";
         mkdir(folder.c_str(), 0755);
         char name[64];
         snprintf(name, sizeof name, "/%06llu.png", frame_number);
-        image_save(image->texture, (folder + name).c_str());
+        image_save(image->texture, !(screen->format & 0x2200), (folder + name).c_str());
         say("frame %llu saved: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, pipeline %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[0], skipped[1],
             skipped[2], skipped[3], skipped[4], skipped[5], skipped[6]);
         images_print();

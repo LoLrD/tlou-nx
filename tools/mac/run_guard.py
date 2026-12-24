@@ -139,10 +139,14 @@ def main() -> int:
         return 75
     folder = RUNS / args.name
     folder.mkdir(parents=True, exist_ok=True)
+    shots = folder / "shots"
+    shots.mkdir(exist_ok=True)
+    for old in shots.glob("[0-9]*.png"):
+        old.unlink()
     noisy = build_runs()
     before = unowned()
     with (folder / "stdout.txt").open("wb") as out, (folder / "stderr.txt").open("wb") as err:
-        process = subprocess.Popen(command, stdout=out, stderr=err, start_new_session=True)
+        process = subprocess.Popen(command, stdout=out, stderr=err, start_new_session=True, env={**os.environ, "SHOT_FOLDER": str(shots)})
         try:
             ending, peak = watch(process, args, folder)
         finally:
