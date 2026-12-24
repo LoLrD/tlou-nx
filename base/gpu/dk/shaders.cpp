@@ -17,7 +17,7 @@ struct Program {
     std::vector<Built *> variants;
     std::vector<const gcn_shader *> list;
     std::unordered_map<u64, u32> chosen;
-    bool simple;
+    bool simple, rated;
     u32 missed, drawn_similar, left_out;
     CatalogName name;
     Program *similar;
@@ -108,6 +108,7 @@ void fill(Program &program, const std::vector<const PackEntry *> &entries, u64 c
     for (const PackEntry *entry : entries) {
         program.variants.push_back(build(entry, code));
         program.list.push_back(program.variants.back()->shader);
+        program.rated |= entry->rated;
     }
     program.simple = !program.list.empty() && catalog_simple(program.list.data(), program.list.size());
 }
@@ -172,8 +173,9 @@ void shaders_start(void) {
     say("shaders: %llu variants of %zu programs", head->count, catalog.size());
 }
 
-static bool choose(Program &program, const gcn_runtime_info &runtime, Stage *out) {
+static bool choose(Program &program, gcn_runtime_info runtime, Stage *out) {
     if (program.variants.empty()) return false;
+    if (!program.rated) runtime.vs_sw.step_rate_0 = runtime.vs_sw.step_rate_1 = 1;
     const std::vector<const gcn_shader *> &list = program.list;
     flatten(program.variants[0], out);
     u64 key = program.simple ? catalog_key(list[0], &program.variants[0]->info, out->flat.data(), out->user, out->code, &runtime, guest_read) : 0;

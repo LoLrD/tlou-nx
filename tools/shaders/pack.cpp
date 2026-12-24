@@ -541,6 +541,10 @@ uint32_t program_word(const Bytes &dksh, uint32_t at) {
 uint32_t scratch_of(const Bytes &dksh) { return program_word(dksh, 20); }
 uint32_t registers_of(const Bytes &dksh) { return program_word(dksh, 8); }
 
+bool served(Input &input, const std::vector<gcn_shader *> &pool) {
+    return !pool.empty() && gcn_shader_find_compatible(pool.data(), (uint32_t)pool.size(), input.head.user, &input.head.runtime, replay, &input) >= 0;
+}
+
 gcn_shader *compile(Input &input, const std::vector<gcn_shader *> &pool, std::string &why) {
     static const gcn_profile profile = profile_switch();
     gcn_compile_desc about = {};
@@ -559,6 +563,34 @@ gcn_shader *compile(Input &input, const std::vector<gcn_shader *> &pool, std::st
     if (gcn_compile(&about, &made, problem, sizeof problem) == GCN_OK) return made;
     why = std::string("translator: ") + problem;
     return nullptr;
+}
+
+std::vector<uint32_t> meaning(Input &input, uint32_t first, uint32_t second) {
+    input.head.runtime.vs_sw.step_rate_0 = first;
+    input.head.runtime.vs_sw.step_rate_1 = second;
+    std::string why;
+    gcn_shader *shader = compile(input, {}, why);
+    if (!shader) return {};
+    size_t count;
+    const uint32_t *words = gcn_shader_spirv(shader, &count);
+    std::vector<uint32_t> result(words, words + count);
+    gcn_shader_info info;
+    gcn_shader_get_info(shader, &info);
+    for (uint32_t k = 0; k < info.num_vertex_attribs; ++k) {
+        gcn_vertex_attrib attribute;
+        gcn_shader_get_vertex_attrib(shader, k, &attribute);
+        result.push_back(attribute.divisor);
+    }
+    gcn_shader_destroy(shader);
+    return result;
+}
+
+bool settle_rates(Input &input) {
+    if (input.head.stage != GCN_HW_VS) return false;
+    const auto own = input.head.runtime.vs_sw;
+    bool rated = meaning(input, 5, 7) != meaning(input, 1, 1);
+    if (rated) input.head.runtime.vs_sw = own;
+    return rated;
 }
 
 struct Output {
@@ -586,10 +618,11 @@ struct Fast {
     Table table;
 };
 
-void add(Output &out, const Input &input, uint32_t variant, const gcn_shader *shader, const Made &made, const std::vector<uint8_t> &dksh, const Fast &fast) {
+void add(Output &out, const Input &input, bool rated, uint32_t variant, const gcn_shader *shader, const Made &made, const std::vector<uint8_t> &dksh, const Fast &fast) {
     PackEntry entry = {};
     entry.hash = input.head.hash;
     entry.whole = input.name.whole;
+    entry.rated = rated;
     entry.stage = input.head.stage;
     entry.variant = variant;
     entry.push = made.push;
@@ -679,6 +712,8 @@ int work(const std::vector<std::filesystem::path> &files, const std::filesystem:
         std::string name = path.stem().string(), program = std::to_string(input.name.whole) + "_" + std::to_string(input.head.stage);
         if (std::hash<std::string>{}(program) % parts != part) continue;
         std::vector<gcn_shader *> &pool = pools[program];
+        bool rated = settle_rates(input);
+        if (served(input, pool)) continue;
         std::string why;
         gcn_shader *shader = compile(input, pool, why);
         if (input.other) fprintf(stderr, "%s is not edited: its words are not the expected ones\n", name.c_str());
@@ -712,7 +747,7 @@ int work(const std::vector<std::filesystem::path> &files, const std::filesystem:
         if (dksh.empty()) fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
         if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS) made = {};
         gcn_shader_release_code(shader, 1);
-        add(out, input, (uint32_t)pool.size() - 1, shader, made, dksh, fast);
+        add(out, input, rated, (uint32_t)pool.size() - 1, shader, made, dksh, fast);
     }
     fclose(log);
     std::ofstream file(base + ".bin", std::ios::binary);

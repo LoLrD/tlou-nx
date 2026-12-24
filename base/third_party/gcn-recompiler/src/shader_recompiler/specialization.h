@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <bitset>
 
 #include "common/types.h"
@@ -258,6 +259,11 @@ struct StageSpecialization {
                          spec.lod_bias =
                              profile_.needs_sampler_lod_bias ? u16(sharp.lod_bias.Value()) : 0;
                      });
+        if (std::ranges::none_of(samplers, [](const auto& spec) { return spec.force_degamma; })) {
+            for (auto& spec : images) {
+                spec.is_srgb = false;
+            }
+        }
         for (const auto& table : info->image_tables) {
             for (u32 i = 0; i < table.num_bounds; ++i) {
                 image_tables.push_back(
