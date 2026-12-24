@@ -226,3 +226,9 @@ tlou: **Wide reads and selects** (`uam::compileWide`; `mesa-imported/codegen/nv5
 A skinning shader: 13 loads for a bone became 4, 69 instructions of the loop became 40. Hair: 1041 branches
 became 227. Checked with an interpreter over the printed IR (`UAM_IR_DEBUG=1`), 400 random vertices of each of the four skinning
 shaders: the same words stored.
+
+tlou: **Reads stay on their side of a barrier** (`mesa-imported/glsl/opt_tree_grafting.cpp`). The pass puts an expression where its
+only use is, and `barrier()` did not stop it: a read of shared memory or of a storage buffer could move past the barrier, where
+another part of the group may have written the word already. The branch of `?:` used to end the block before that; with one select
+instead of it (`compileWide`) two of the game's compute shaders read past a barrier. Now such an expression does not pass a
+barrier or a call.

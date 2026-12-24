@@ -68,6 +68,7 @@ public:
       this->graft_var = graft_var;
    }
 
+   virtual ir_visitor_status visit(class ir_barrier *);
    virtual ir_visitor_status visit_leave(class ir_assignment *);
    virtual ir_visitor_status visit_enter(class ir_call *);
    virtual ir_visitor_status visit_enter(class ir_expression *);
@@ -100,6 +101,25 @@ dereferences_variable_callback(ir_instruction *ir, void *data)
 
    if (deref && deref->var == info->var)
       info->found = true;
+}
+
+static void
+reads_memory_callback(ir_instruction *ir, void *data)
+{
+   ir_dereference_variable *deref = ir->as_dereference_variable();
+
+   if (deref && (deref->var->data.mode == ir_var_shader_shared || deref->var->data.mode == ir_var_shader_storage))
+      *(bool *)data = true;
+}
+
+static bool
+reads_memory(ir_instruction *ir)
+{
+   bool found = false;
+
+   visit_tree(ir, reads_memory_callback, &found);
+
+   return found;
 }
 
 static bool
@@ -175,6 +195,13 @@ ir_tree_grafting_visitor::check_graft(ir_instruction *ir, ir_variable *var)
 }
 
 ir_visitor_status
+ir_tree_grafting_visitor::visit(ir_barrier *ir)
+{
+   (void) ir;
+   return reads_memory(this->graft_assign->rhs) ? visit_stop : visit_continue;
+}
+
+ir_visitor_status
 ir_tree_grafting_visitor::visit_leave(ir_assignment *ir)
 {
    if (do_graft(&ir->rhs) ||
@@ -224,6 +251,9 @@ ir_tree_grafting_visitor::visit_enter(ir_call *ir)
    }
 
    if (ir->return_deref && check_graft(ir, ir->return_deref->var) == visit_stop)
+      return visit_stop;
+
+   if (reads_memory(this->graft_assign->rhs))
       return visit_stop;
 
    return visit_continue;
