@@ -20,6 +20,7 @@ bool switch_memory_clear(void *at, uint64_t size);
 _Noreturn void stop(const char *format, ...);
 
 static char *heap_break, *heap_top;
+static uint64_t borrowed;
 static uint32_t heap_lock, chunk_lock, changes, area_count, spare_count, last_result, faults, lost, doubted;
 static SwitchSpace space;
 static uint8_t *states;
@@ -57,6 +58,26 @@ bool switch_memory_spare(uint64_t size) {
     give(&heap_lock);
     return spare;
 }
+
+uint64_t switch_memory_borrow(uint64_t size) {
+    take(&heap_lock);
+    heap_begin();
+    char *start = (char *)(((uintptr_t)heap_break + SWITCH_CHUNK - 1) & ~(uintptr_t)(SWITCH_CHUNK - 1)), *end = start + size;
+    bool fits = end + HEAP_ROOM <= heap_top;
+    if (fits) borrowed = (uint64_t)(end - heap_break), heap_break = end;
+    give(&heap_lock);
+    return fits ? (uint64_t)start : 0;
+}
+
+void switch_memory_borrowed(uint64_t from, uint64_t size) {
+    take(&heap_lock);
+    if (!size) heap_break -= borrowed, borrowed = 0;
+    for (uint64_t at = (from + SWITCH_CHUNK - 1) & ~(uint64_t)(SWITCH_CHUNK - 1); at + SWITCH_CHUNK <= from + size; at += SWITCH_CHUNK) spares[spare_count++] = (void *)at;
+    give(&heap_lock);
+}
+
+static uint64_t heap_used(void) { return (uint64_t)(heap_break - fake_heap_start) - borrowed; }
+static uint64_t heap_left(void) { return (uint64_t)(heap_top - heap_break) + (uint64_t)spare_count * SWITCH_CHUNK; }
 
 static void *chunk_take(void) {
     void *chunk = NULL;
@@ -172,12 +193,12 @@ void *host_reserve(uint64_t size, uint64_t align) {
 void host_release(void *at, uint64_t size) { free(at); }
 
 void host_memory_describe(char *out, size_t size) {
-    uint64_t game = (uint64_t)chunks_used * SWITCH_CHUNK, heap = (uint64_t)(heap_break - fake_heap_start), idle = mallinfo().fordblks;
+    uint64_t game = (uint64_t)chunks_used * SWITCH_CHUNK, heap = heap_used(), idle = mallinfo().fordblks;
     snprintf(out, size, "host footprint %llu MB: game %llu MB, heap %llu MB with %llu MB idle; %llu MB left; %u faults, the system lost the vector registers %u times, maybe %u more", (unsigned long long)(game + heap) >> 20, (unsigned long long)game >> 20, (unsigned long long)heap >> 20,
-             (unsigned long long)idle >> 20, (unsigned long long)(heap_top - heap_break) >> 20, faults, lost, doubted);
+             (unsigned long long)idle >> 20, (unsigned long long)heap_left() >> 20, faults, lost, doubted);
 }
 
 void switch_memory_describe(char *out, size_t size) {
     snprintf(out, size, "game memory %u MB in %u chunks, %u faults; heap %llu MB used, %llu MB free between; space %#llx; last result %#x, process handle %#x", chunks_used * 2, chunks_used, faults,
-             (unsigned long long)(heap_break - fake_heap_start) >> 20, (unsigned long long)(heap_top - heap_break) >> 20, (unsigned long long)space.base, last_result, process);
+             (unsigned long long)heap_used() >> 20, (unsigned long long)heap_left() >> 20, (unsigned long long)space.base, last_result, process);
 }

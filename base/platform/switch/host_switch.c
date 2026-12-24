@@ -50,6 +50,7 @@ void host_start(void) {
     settings_start();
     static const char old_file[] = "settings.txt is not read any more, the settings are in " GAME_NAME ".toml\n";
     if (!access(FOLDER "/settings.txt", F_OK)) host_log(old_file, sizeof old_file - 1);
+    switch_code_move();
     switch_memory_start();
     u64 total = 0, used = 0, mask = 0, program = 0;
     svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
