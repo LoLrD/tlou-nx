@@ -82,9 +82,8 @@ GUEST_AWAIT(16)
 GUEST_AWAIT(32)
 GUEST_AWAIT(64)
 
-#if GUEST_ORDERED
 #define GUEST_STORE(bits)                                                                                              \
-    INLINE void S##bits(u64 a, u##bits v) {                                                                            \
+    INLINE void SO##bits(u64 a, u##bits v) {                                                                           \
         if (__builtin_expect((a & (sizeof(u##bits) - 1)) == 0, 1)) {                                                   \
             __atomic_store_n((u##bits *)a, v, __ATOMIC_RELEASE);                                                       \
             return;                                                                                                    \
@@ -96,10 +95,16 @@ GUEST_STORE(8)
 GUEST_STORE(16)
 GUEST_STORE(32)
 GUEST_STORE(64)
+
+#if GUEST_ORDERED
 #define L8 LA8
 #define L16 LA16
 #define L32 LA32
 #define L64 LA64
+#define S8 SO8
+#define S16 SO16
+#define S32 SO32
+#define S64 SO64
 #else
 #define L8 LS8
 #define L16 LS16

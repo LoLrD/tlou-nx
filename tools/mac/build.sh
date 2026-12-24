@@ -12,7 +12,7 @@ SMALL=40
 start="$(date +%s)"
 if [ -n "${GENERATE:-}" ]; then
   nice -n 5 ../venv/bin/python base/recomp/generate.py ../data/CUSA00557/eboot.bin generated \
-    --replaced games/tlou/config/replaced.txt --patches games/tlou/config/patches.txt --jobs 3
+    --replaced games/tlou/config/replaced.txt --patches games/tlou/config/patches.txt --ordered games/tlou/config/ordered.txt --jobs 3
 fi
 python3 tools/configure.py "$TARGET" ${CONFIGURE_ARGS:-}
 steps="$(ninja -C "out/$TARGET" -n "$@" | grep -c '^\[' || true)"

@@ -227,6 +227,12 @@ _Noreturn void host_abort(void) {
     __builtin_unreachable();
 }
 
+bool host_readable(uint64_t at) {
+    MemoryInfo about;
+    u32 page;
+    return R_SUCCEEDED(svcQueryMemory(&about, &page, at)) && about.perm & Perm_R;
+}
+
 uint64_t host_symbol(uint64_t pc, const char **name) {
     *name = "nro";
     return pc - (uint64_t)_start;

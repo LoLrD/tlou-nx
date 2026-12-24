@@ -171,6 +171,7 @@ void host_log(const char *text, size_t size) {
 
 _Noreturn void host_abort(void) { _exit(3); }
 
+bool host_readable(uint64_t at) { return !msync((void *)(at & ~(uint64_t)0x3FFF), 1, MS_ASYNC); }
 uint64_t host_symbol(uint64_t pc, const char **name) {
     Dl_info info;
     *name = "?";

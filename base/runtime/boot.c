@@ -68,6 +68,13 @@ static void report(u64 pc, u64 address, const u64 *registers) {
     for (int k = 0; k < 28; k += 4) say("  x%-2d %016llx %016llx %016llx %016llx", k, registers[k], registers[k + 1], registers[k + 2], registers[k + 3]);
     if (address >= (u64)guest_image && address < (u64)guest_image + GUEST_IMAGE_SIZE) say("  address is image+%#llx", address - (u64)guest_image);
     print_frames(pc, registers[30], registers[29]);
+    for (int k = 0; k < 29; ++k) {
+        u64 at = registers[k] & ~31ull;
+        if (at < 1 << 20 || !host_readable(at) || !host_readable(at + 95)) continue;
+        const u64 *words = (const u64 *)at;
+        say("  x%d %#llx: %016llx %016llx %016llx %016llx | %016llx %016llx %016llx %016llx | %016llx %016llx %016llx %016llx", k, registers[k], words[0], words[1], words[2], words[3], words[4], words[5], words[6], words[7],
+            words[8], words[9], words[10], words[11]);
+    }
 }
 
 _Noreturn void stop(const char *format, ...) {
