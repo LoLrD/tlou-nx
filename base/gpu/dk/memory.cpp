@@ -13,14 +13,14 @@
 #include "system.h"
 
 DkDevice device;
-u64 batch_number = 1, frame_number = 1, work_order = 1, waited_time, waited_count, waits_full;
+u64 batch_number = 1, frame_number = 1, work_order = 1, waited_time, waited_count, waits_full, cleaned_bytes;
 Hazards hazards;
 
 namespace {
 
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
 constexpr u32 PAUSE = 7;
-constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096;
+constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, BOUNDLESS = 1 << 20;
 
 struct Label {
     u64 at, value, event;
@@ -260,20 +260,21 @@ void chunk_ready(u64 at, bool write) {
 }
 
 void cache_ready(u64 at, u64 size) {
-    if (size <= CACHE_PAGE) return cache_flush_now(at, size);
+    if (size <= CACHE_PAGE) return cache_clean_now(at, size);
     for (u64 page = at / CACHE_PAGE, last = (at + size - 1) / CACHE_PAGE; page <= last;) {
         u64 slot = page - space_base / CACHE_PAGE, run = 0;
         while (page + run <= last && flushed[slot + run] != flush_round) flushed[slot + run++] = flush_round;
-        if (run) cache_flush_now(page * CACHE_PAGE, run * CACHE_PAGE);
+        if (run) cache_clean_now(page * CACHE_PAGE, run * CACHE_PAGE);
         page += run ? run : 1;
     }
 }
 
 }
 
-void cache_flush_now(u64 at, u64 size) {
+void cache_clean_now(u64 at, u64 size) {
     batch_open();
-    put([=](DkCmdBuf) { system_cache_flush((const void *)at, size); });
+    cleaned_bytes += size;
+    put([=](DkCmdBuf) { system_cache_clean((const void *)at, size); });
 }
 
 void batch_open(void) {
@@ -399,12 +400,13 @@ bool guest_read(void *context, u64 at, void *out, u64 size) {
 DkGpuAddr guest_gpu(u64 at, u64 size, bool write) {
     u64 start, end;
     if (at - space_base >= WINDOW || !guest_mapping(at, &start, &end)) return DK_GPU_ADDR_INVALID;
+    u64 clean_end = !write && size > end - at ? at + BOUNDLESS : end;
     size = size ? std::min(size, end - at) : 1;
     for (u64 chunk = at & ~(u64)(SWITCH_CHUNK - 1); chunk < at + size; chunk += SWITCH_CHUNK) {
         chunk_ready(chunk, write);
         if (!switch_memory_committed(chunk)) continue;
-        u64 low = std::max(chunk, at), high = std::min(chunk + SWITCH_CHUNK, at + size);
-        cache_ready(low, high - low);
+        u64 low = std::max(chunk, at), high = std::min({chunk + SWITCH_CHUNK, at + size, clean_end});
+        if (low < high) cache_ready(low, high - low);
     }
     return space_gpu + (at - space_base);
 }

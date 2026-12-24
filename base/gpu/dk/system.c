@@ -18,5 +18,6 @@ uint32_t system_chunk_map(void *device, SystemMap *map, void *cpu, uint32_t size
 }
 
 void system_cache_flush(const void *at, uint64_t size) { armDCacheFlush((void *)at, size); }
+void system_cache_clean(const void *at, uint64_t size) { armDCacheClean((void *)at, size); }
 
 void *system_window(void) { return nwindowGetDefault(); }

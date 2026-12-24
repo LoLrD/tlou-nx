@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <string.h>
+#include <unordered_set>
 
 u64 constants_copied;
 
@@ -31,6 +32,11 @@ void constants_fill(Span block, u32 at, u64 from, u64 room, u32 bytes) {
     put([=](DkCmdBuf to) { dkCmdBufCopyBuffer(to, source, block.gpu + at, inside); });
     barrier_wanted();
     ++constants_copied;
+}
+
+void boundless_tell(u64 hash) {
+    static std::unordered_set<u64> told;
+    if (told.insert(hash).second) say("shader %016llx reads a buffer without bounds, only its first megabyte is written back", hash);
 }
 
 Span global_store;
@@ -118,7 +124,8 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
                 if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = size;
                 break;
             }
-            DkGpuAddr gpu = guest_gpu(about.base_address, size, binding.is_written);
+            if (!binding.is_written && about.size_bytes > end - about.base_address) boundless_tell(pack->hash);
+            DkGpuAddr gpu = guest_gpu(about.base_address, about.size_bytes, binding.is_written);
             if (gpu == DK_GPU_ADDR_INVALID) break;
             extents[slot] = {gpu & ~3ull, (u32)(size + (gpu & 3))};
             if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = (u32)(size + (gpu & 3));

@@ -82,12 +82,12 @@ struct Stage {
 };
 
 extern DkDevice device;
-extern u64 batch_number, frame_number, work_order, waited_time, waited_count, waits_full;
+extern u64 batch_number, frame_number, work_order, waited_time, waited_count, waits_full, cleaned_bytes;
 extern Hazards hazards;
 
 void batch_open(void);
 void image_drop(DkImage *image);
-void cache_flush_now(u64 at, u64 size);
+void cache_clean_now(u64 at, u64 size);
 void barrier_wanted(void);
 void barrier_place(void);
 void hazards_place(bool commands_read);
