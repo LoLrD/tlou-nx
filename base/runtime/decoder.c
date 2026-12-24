@@ -1,6 +1,7 @@
 #include "runtime.h"
 
 #include "atrac9/libatrac9.h"
+#include "minimp3/minimp3.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +51,7 @@ typedef struct {
     Gapless wanted, gapless;
     u64 decoded;
     void *atrac;
+    mp3dec_t *mp3;
     u8 config[4];
 } Decoder;
 
@@ -187,13 +189,13 @@ static u32 frame_output(const Decoder *d) {
 }
 
 static u32 frame_run(Decoder *d, const u8 **input, u64 *left, Output *out) {
-    static bool told;
     static i16 samples_in[FRAME * CHANNELS];
     static u32 samples_out[FRAME * CHANNELS];
     int bytes = 0;
     if (d->codec == CODEC_MP3) {
-        say_once(&told, "MP3 is not connected yet: its frames are timed but silent");
-        memset(samples_in, 0, sizeof samples_in);
+        mp3dec_frame_info_t about;
+        if (!mp3dec_decode_frame(d->mp3, *input, (int)d->block_size, samples_in, &about)) memset(samples_in, 0, sizeof samples_in);
+        bytes = (int)d->block_size;
     } else {
         if (Atrac9Decode(d->atrac, *input, samples_in, &bytes)) return CODEC_FAILED;
     }
@@ -247,6 +249,7 @@ static u32 control(Decoder *d, u64 flags, const u8 *in, const u8 *end) {
     if (flags & CONTROL_RESET) {
         d->decoded = 0;
         if (d->ready) at9_start(d, d->config);
+        if (d->mp3) mp3dec_init(d->mp3);
         gapless_restart(d);
     }
     if (flags & SIDE_FORMAT && in + 24 <= end) in += 24;
@@ -428,6 +431,7 @@ i32 IMPORT(sceAjmInstanceCreate)(u32 context, u32 codec, u64 flags, u32 *out) {
     while (id < INSTANCES && decoders[id].used) ++id;
     if (id < INSTANCES) {
         decoders[id] = (Decoder){.used = true, .codec = codec, .format = (u32)(flags >> 7 & 7), .loops = flags >> 10 & 1, .reads_riff = codec == CODEC_AT9 && flags >> 32 & 1};
+        if (codec == CODEC_MP3) mp3dec_init(decoders[id].mp3 = malloc(sizeof(mp3dec_t)));
         *out = id | codec << 14;
     }
     lock_give(&guard);
@@ -437,7 +441,7 @@ i32 IMPORT(sceAjmInstanceDestroy)(u32 context, u32 id) {
     lock_take(&guard);
     Decoder *d = &decoders[(id & 0x3FFF) % INSTANCES];
     i32 answer = d->used ? 0 : (i32)ERROR_INSTANCE;
-    if (d->used) Atrac9ReleaseHandle(d->atrac);
+    if (d->used) Atrac9ReleaseHandle(d->atrac), free(d->mp3);
     d->used = false;
     lock_give(&guard);
     return answer;
@@ -445,7 +449,7 @@ i32 IMPORT(sceAjmInstanceDestroy)(u32 context, u32 id) {
 i32 IMPORT(sceAjmBatchStartBuffer)(u32 context, u8 *buffer, u32 size, i32 priority, u32 *error, u32 *out) {
     static u32 started;
     lock_take(&line);
-    if (!started++ && !host_thread_start(decode, NULL, 256 << 10, "sound decoder")) stop("cannot start the sound decoder");
+    if (!started++ && !host_thread_start(decode, NULL, 256 << 10, "sound decoder", HOST_PRIORITY_GPU, HOST_ANY_CORE)) stop("cannot start the sound decoder");
     u32 id = issued + 1;
     if (id - __atomic_load_n(&finished, __ATOMIC_ACQUIRE) > BATCHES) {
         lock_give(&line);

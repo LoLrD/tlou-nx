@@ -4,10 +4,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef struct HostThread HostThread;
 typedef struct HostPool HostPool;
 
 #define HOST_FOREVER UINT64_MAX
+#define HOST_ANY_CORE UINT64_MAX
+
+enum { HOST_PRIORITY_GPU = 256, HOST_PRIORITY_NORMAL = 700 };
 
 uint64_t host_now(void);
 void host_sleep(uint64_t ns);
@@ -15,9 +17,8 @@ bool host_wait(uint32_t *at, uint32_t expected, uint64_t ns);
 void host_wake(uint32_t *at, bool all);
 void host_yield(void);
 
-HostThread *host_thread_start(void (*run)(void *), void *argument, size_t stack, const char *name);
-void host_thread_join(HostThread *thread);
-void host_thread_forget(HostThread *thread);
+bool host_thread_start(void (*run)(void *), void *argument, size_t stack, const char *name, uint32_t priority, uint64_t cores);
+_Noreturn void host_thread_exit(void);
 void host_flush_denormals(bool on);
 void *host_thread_local(void);
 void host_set_thread_local(void *value);

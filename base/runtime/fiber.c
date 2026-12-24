@@ -37,7 +37,7 @@ typedef struct {
     u64 margin;
 } FiberInfo;
 
-typedef struct {
+typedef struct Host {
     void *sp;
     GuestFiber *current, *leaving;
     u64 returned;
@@ -49,15 +49,11 @@ void host_stack_start(void);
 static Fiber *spares;
 static u32 spares_lock;
 
-static Host *host_of(GuestThread *thread) {
-    static _Thread_local Host *mine;
-    (void)thread;
-    if (!mine) mine = calloc(1, sizeof *mine);
-    return mine;
-}
 static __attribute__((noinline)) Host *host_now_here(void) {
     __asm__ volatile("" : : : "memory");
-    return host_of(thread_current());
+    GuestThread *thread = thread_current();
+    if (!thread->fibers) thread->fibers = calloc(1, sizeof *thread->fibers);
+    return thread->fibers;
 }
 
 static void settle(void) {

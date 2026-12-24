@@ -294,7 +294,7 @@ void graphics_start(void) {
     rendering = option("RENDER", 1) && render_start();
     say("renderer: %s", rendering ? "on" : "off, commands are only counted");
     for (u32 k = 0; k <= COMPUTE_QUEUES; ++k) lines[k].id = k;
-    if (!host_thread_start(gpu_main, NULL, 1 << 20, "gpu commands")) stop("cannot start the GPU thread");
+    if (!host_thread_start(gpu_main, NULL, 1 << 20, "gpu commands", HOST_PRIORITY_GPU, HOST_ANY_CORE)) stop("cannot start the GPU thread");
 }
 
 static void push(Line *line, Job job) {

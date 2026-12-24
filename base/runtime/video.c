@@ -67,7 +67,7 @@ bool video_screen(i32 index, Screen *out) {
 }
 
 void video_start(void) {
-    if (!host_thread_start(refresh, NULL, 256 << 10, "refresh")) stop("cannot start the refresh thread");
+    if (!host_thread_start(refresh, NULL, 256 << 10, "refresh", HOST_PRIORITY_GPU, HOST_ANY_CORE)) stop("cannot start the refresh thread");
 }
 
 i32 video_submit(i32 index, i64 argument) {

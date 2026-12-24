@@ -18,6 +18,7 @@ MARK = RUNS / "left_memory.json"
 UNITS = {"B": 1 / 1048576, "K": 1 / 1024, "M": 1, "G": 1024, "T": 1048576}
 MB = 1048576
 OUTLIVES_PROCESS = {"_shm_open", "_shmget", "_sem_open"}
+VIRTUAL_MACHINE = "OrbStack Helper"
 BUILD_LOCK = Path.home() / "work" / "gtav" / "build.lock" / "owner"
 
 
@@ -52,8 +53,8 @@ def unowned_once() -> float:
     page = int(re.search(r"page size of (\d+) bytes", stat)[1])
     names = ("Anonymous pages", "Pages stored in compressor")
     pages = sum(int(re.search(rf"{name}:\s+(\d+)", stat)[1]) for name in names)
-    owned = re.findall(r"^([\d.]+)([BKMGT])", output("top", "-l", "1", "-n", "10000", "-stats", "mem,command"), re.M)
-    return pages * page / MB - sum(float(size) * UNITS[unit] for size, unit in owned)
+    rows = re.findall(r"^([\d.]+)([BKMGT])\S*\s+(.*)$", output("top", "-l", "1", "-n", "10000", "-stats", "mem,command"), re.M)
+    return pages * page / MB - sum(float(size) * UNITS[unit] for size, unit, name in rows if not name.startswith(VIRTUAL_MACHINE))
 
 
 def unowned() -> float:

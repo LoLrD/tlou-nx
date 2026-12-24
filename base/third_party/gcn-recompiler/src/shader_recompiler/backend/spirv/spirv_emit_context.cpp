@@ -73,7 +73,7 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
                          Bindings& binding_)
     : Sirit::Module(profile_.supported_spirv), info{info_}, runtime_info{runtime_info_},
       profile{profile_}, hw_stage{info.hw_stage}, sw_stage{info.sw_stage}, binding{binding_} {
-    if (info.uses_dma || info.uses_guest_memory) {
+    if (!profile.deko3d && (info.uses_dma || info.uses_guest_memory)) {
         SetMemoryModel(spv::AddressingModel::PhysicalStorageBuffer64, spv::MemoryModel::GLSL450);
     } else {
         SetMemoryModel(spv::AddressingModel::Logical, spv::MemoryModel::GLSL450);
@@ -174,7 +174,7 @@ void EmitContext::DefineArithmeticTypes() {
     if (info.uses_fp64) {
         frexp_result_f64 = Name(TypeStruct(F64[1], S32[1]), "frexp_result_f64");
     }
-    if (info.uses_dma || info.uses_guest_memory) {
+    if (!profile.deko3d && (info.uses_dma || info.uses_guest_memory)) {
         physical_pointer_type_u32 = TypePointer(spv::StorageClass::PhysicalStorageBuffer, U32[1]);
     }
 }
@@ -243,9 +243,11 @@ void EmitContext::DefineBufferProperties() {
             if (buffer.buffer_type != BufferType::Guest || buffer.binding >= NUM_BUFFERS) {
                 continue;
             }
-            const Id ptr{OpAccessChain(TypePointer(spv::StorageClass::PushConstant, U32[1]),
-                                       push_data_block, ConstU32(PushData::BufSizeIndex),
-                                       ConstU32(buffer.binding))};
+            const Id size_type{TypePointer(spv::StorageClass::PushConstant, U32[1])};
+            const Id ptr{profile.deko3d ? OpAccessChain(size_type, push_data_block, ConstU32(PushData::BufSizeIndex),
+                                                        ConstU32(buffer.binding / 4), ConstU32(buffer.binding % 4))
+                                        : OpAccessChain(size_type, push_data_block, ConstU32(PushData::BufSizeIndex),
+                                                        ConstU32(buffer.binding))};
             const Id size_bytes{OpLoad(U32[1], ptr)};
             Name(size_bytes, fmt::format("buf{}_size", buffer.binding));
             if (True(desc.used_types & IR::Type::U8) ||
@@ -366,7 +368,7 @@ void EmitContext::DefineWorkgroupIndex() {
 }
 
 void EmitContext::DefineInputs() {
-    if (info.uses_lane_id) {
+    if (info.uses_lane_id || (profile.deko3d && (info.uses_group_quad || info.uses_group_shuffle))) {
         subgroup_local_invocation_id = DefineVariable(
             U32[1], spv::BuiltIn::SubgroupLocalInvocationId, spv::StorageClass::Input);
         if (sw_stage != SwStage::Vertex) {
@@ -893,8 +895,10 @@ void EmitContext::DefineOutputs() {
 void EmitContext::DefinePushDataBlock() {
     // Create push constants block for instance steps rates
     // PS4Recomp: + u32 buf_sizes[NUM_BUFFERS] at offset 56 (buffer bounds checks).
-    const Id buf_sizes_type{TypeArray(U32[1], ConstU32(static_cast<u32>(NUM_BUFFERS)))};
-    Decorate(buf_sizes_type, spv::Decoration::ArrayStride, 4U);
+    const u32 sizes_at = profile.deko3d ? 64U : 56U;
+    const Id buf_sizes_type{profile.deko3d ? TypeArray(U32[4], ConstU32(static_cast<u32>(NUM_BUFFERS) / 4))
+                                           : TypeArray(U32[1], ConstU32(static_cast<u32>(NUM_BUFFERS)))};
+    Decorate(buf_sizes_type, spv::Decoration::ArrayStride, profile.deko3d ? 16U : 4U);
     const Id struct_type{Name(
         TypeStruct(F32[1], F32[1], F32[1], F32[1], U32[4], U32[4], U32[2], buf_sizes_type, F32[1],
                    U32[1]),
@@ -915,13 +919,13 @@ void EmitContext::DefinePushDataBlock() {
     MemberDecorate(struct_type, PushData::BufOffsetIndex + 1, spv::Decoration::Offset, 32U);
     MemberDecorate(struct_type, PushData::BufOffsetIndex + 2, spv::Decoration::Offset, 48U);
     MemberName(struct_type, PushData::BufSizeIndex, "buf_sizes");
-    MemberDecorate(struct_type, PushData::BufSizeIndex, spv::Decoration::Offset, 56U);
+    MemberDecorate(struct_type, PushData::BufSizeIndex, spv::Decoration::Offset, sizes_at);
     MemberName(struct_type, PushData::PointSizeIndex, "point_size");
     MemberDecorate(struct_type, PushData::PointSizeIndex, spv::Decoration::Offset,
-                   56U + 4U * static_cast<u32>(NUM_BUFFERS));
+                   sizes_at + 4U * static_cast<u32>(NUM_BUFFERS));
     MemberName(struct_type, PushData::ObjectIdIndex, "object_id");
     MemberDecorate(struct_type, PushData::ObjectIdIndex, spv::Decoration::Offset,
-                   60U + 4U * static_cast<u32>(NUM_BUFFERS));
+                   sizes_at + 4U + 4U * static_cast<u32>(NUM_BUFFERS));
     push_data_block = DefineVar(struct_type, spv::StorageClass::PushConstant);
     Name(push_data_block, "push_data");
     interfaces.push_back(push_data_block);
@@ -1016,13 +1020,18 @@ void EmitContext::DefineBuffers() {
                 DefineBuffer(desc.is_written, is_coherent, 3, desc.buffer_type, U64);
         }
         // (misaligned stores go through the U32 alias with atomics, whatever the data type)
-        if (True(desc.used_types & IR::Type::U32) || (spv_buffer.misalign != 0 && desc.is_written)) {
+        const bool small_types = True(desc.used_types & (IR::Type::U8 | IR::Type::U16));
+        if (True(desc.used_types & IR::Type::U32) || (profile.deko3d && small_types) || (spv_buffer.misalign != 0 && desc.is_written)) {
             spv_buffer.Alias(PointerType::U32) =
                 DefineBuffer(desc.is_written, is_coherent, 2, desc.buffer_type, U32[1]);
         }
         if (True(desc.used_types & IR::Type::F32)) {
             spv_buffer.Alias(PointerType::F32) =
                 DefineBuffer(desc.is_written, is_coherent, 2, desc.buffer_type, F32[1]);
+        }
+        if (profile.deko3d) {
+            ++binding.unified;
+            continue;
         }
         if (True(desc.used_types & IR::Type::U16)) {
             spv_buffer.Alias(PointerType::U16) =
@@ -1406,6 +1415,50 @@ Id EmitContext::DefineGetBdaPointer() {
 // PS4Recomp: guest memory through the page table (GuestMemory in resource.h). Each function
 // checks the 40-bit address, records the 1 MiB page it reads or writes, and records an unmapped
 // 64 MiB page instead of accessing it. In a probe (mode word 1) stores do nothing else.
+void EmitContext::DefineGuestWindows() {
+    const auto [low_id, low_type] = buffers[bda_pagetable_index].Alias(PointerType::U32);
+    const auto [high_id, high_type] = buffers[fault_buffer_index].Alias(PointerType::U32);
+    const auto place = [&](Id address, auto&& access) {
+        const Id index = OpShiftRightLogical(U32[1], OpUConvert(U32[1], address), ConstU32(2U));
+        const Id top = OpUConvert(U32[1], OpShiftRightLogical(U64, address, ConstU32(32U)));
+        const Id is_high = OpINotEqual(U1[1], OpBitwiseAnd(U32[1], top, u32_one_value), u32_zero_value);
+        const Id high_label = OpLabel();
+        const Id low_label = OpLabel();
+        const Id merge_label = OpLabel();
+        OpSelectionMerge(merge_label, spv::SelectionControlMask::MaskNone);
+        OpBranchConditional(is_high, high_label, low_label);
+        AddLabel(high_label);
+        access(OpAccessChain(high_type, high_id, u32_zero_value, index), merge_label);
+        AddLabel(low_label);
+        access(OpAccessChain(low_type, low_id, u32_zero_value, index), merge_label);
+        AddLabel(merge_label);
+    };
+    guest_not_probe = OpFunction(U1[1], spv::FunctionControlMask::MaskNone, TypeFunction(U1[1]));
+    AddLabel();
+    OpReturnValue(true_value);
+    OpFunctionEnd();
+    guest_report = OpFunction(void_id, spv::FunctionControlMask::MaskNone, TypeFunction(void_id, U32[1]));
+    OpFunctionParameter(U32[1]);
+    AddLabel();
+    OpReturn();
+    OpFunctionEnd();
+    guest_load = OpFunction(U32[1], spv::FunctionControlMask::MaskNone, TypeFunction(U32[1], U64));
+    const Id load_address = OpFunctionParameter(U64);
+    Name(guest_load, "guest_load");
+    AddLabel();
+    place(load_address, [&](Id pointer, Id) { OpReturnValue(OpLoad(U32[1], pointer)); });
+    OpUnreachable();
+    OpFunctionEnd();
+    guest_store = OpFunction(void_id, spv::FunctionControlMask::MaskNone, TypeFunction(void_id, U64, U32[1]));
+    const Id store_address = OpFunctionParameter(U64);
+    const Id value = OpFunctionParameter(U32[1]);
+    Name(guest_store, "guest_store");
+    AddLabel();
+    place(store_address, [&](Id pointer, Id merge) { OpStore(pointer, value); OpBranch(merge); });
+    OpReturn();
+    OpFunctionEnd();
+}
+
 void EmitContext::DefineGuestMemoryFunctions() {
     namespace G = GuestMemory;
     const auto& fault_buffer{buffers[fault_buffer_index]};
@@ -1555,7 +1608,9 @@ void EmitContext::DefineFunctions() {
     if (info.uses_dma) {
         get_bda_pointer = DefineGetBdaPointer();
     }
-    if (info.uses_guest_memory) {
+    if (info.uses_guest_memory && profile.deko3d) {
+        DefineGuestWindows();
+    } else if (info.uses_guest_memory) {
         DefineGuestMemoryFunctions();
     }
 

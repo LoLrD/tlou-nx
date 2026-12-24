@@ -16,12 +16,11 @@
 #include <time.h>
 #include <unistd.h>
 
-struct HostThread {
-    pthread_t thread;
+typedef struct {
     void (*run)(void *);
     void *argument;
     char name[64];
-};
+} HostThread;
 
 struct HostPool {
     mach_port_t entry;
@@ -60,13 +59,16 @@ void host_wake(uint32_t *at, bool all) {
 void host_yield(void) { sched_yield(); }
 
 static void *thread_main(void *argument) {
-    HostThread *thread = argument;
-    pthread_setname_np(thread->name);
-    thread->run(thread->argument);
+    HostThread thread = *(HostThread *)argument;
+    free(argument);
+    pthread_setname_np(thread.name);
+    thread.run(thread.argument);
     return NULL;
 }
 
-HostThread *host_thread_start(void (*run)(void *), void *argument, size_t stack, const char *name) {
+bool host_thread_start(void (*run)(void *), void *argument, size_t stack, const char *name, uint32_t priority, uint64_t cores) {
+    (void)priority;
+    (void)cores;
     HostThread *thread = calloc(1, sizeof *thread);
     thread->run = run;
     thread->argument = argument;
@@ -74,24 +76,15 @@ HostThread *host_thread_start(void (*run)(void *), void *argument, size_t stack,
     pthread_attr_t attributes;
     pthread_attr_init(&attributes);
     pthread_attr_setstacksize(&attributes, stack);
-    int problem = pthread_create(&thread->thread, &attributes, thread_main, thread);
+    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+    pthread_t made;
+    int problem = pthread_create(&made, &attributes, thread_main, thread);
     pthread_attr_destroy(&attributes);
-    if (problem) {
-        free(thread);
-        return NULL;
-    }
-    return thread;
+    if (problem) free(thread);
+    return !problem;
 }
 
-void host_thread_join(HostThread *thread) {
-    pthread_join(thread->thread, NULL);
-    free(thread);
-}
-
-void host_thread_forget(HostThread *thread) {
-    pthread_detach(thread->thread);
-    free(thread);
-}
+_Noreturn void host_thread_exit(void) { pthread_exit(NULL); }
 
 void host_flush_denormals(bool on) {
     uint64_t control;

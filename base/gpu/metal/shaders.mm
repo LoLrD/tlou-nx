@@ -127,6 +127,7 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     setup();
     out->shader = nullptr;
     if (!gcn_stage_from_regs(state->registers, REGISTERS, stage, &out->code, out->user) || !guest_present(out->code, 256)) return false;
+    shader_export(state, stage, out->code, out->user);
     Program &program = programs[program_hash(out->code)];
     if (program.failed) return false;
     gcn_sw_stage logical = stage == GCN_HW_CS ? GCN_SW_COMPUTE : stage == GCN_HW_PS ? GCN_SW_FRAGMENT : GCN_SW_VERTEX;

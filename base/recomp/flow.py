@@ -1,4 +1,5 @@
 import struct
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from iced_x86 import Decoder, FlowControl, Instruction, Mnemonic, OpKind, Register
@@ -9,6 +10,7 @@ BRANCHES = (FlowControl.UNCONDITIONAL_BRANCH, FlowControl.CONDITIONAL_BRANCH)
 STOPS = (FlowControl.UNCONDITIONAL_BRANCH, FlowControl.INDIRECT_BRANCH, FlowControl.RETURN, FlowControl.EXCEPTION)
 WINDOW = 24
 LARGEST_MASK = 1024
+LONGEST_WAIT = 64
 READERS = (Mnemonic.CMP, Mnemonic.TEST, Mnemonic.PUSH, Mnemonic.JMP, Mnemonic.CALL, Mnemonic.BT)
 
 
@@ -224,6 +226,32 @@ def find_table(memory: bytes, function: Function, before: Trail, jump: Instructi
             break
         targets.append(entry)
     return Table(index, before[load].ip, targets, count is not None) if targets else None
+
+
+def loops(function: Function) -> list[list[Instruction]]:
+    places = {ip: k for k, ip in enumerate(function.order)}
+    found = []
+    for k, ip in enumerate(function.order):
+        ins = function.code[ip]
+        if ins.flow_control in BRANCHES and ins.near_branch_target in places:
+            first = places[ins.near_branch_target]
+            if first <= k < first + LONGEST_WAIT:
+                found.append([function.code[at] for at in function.order[first:k + 1]])
+    return found
+
+
+def awaited(function: Function, written: Callable[[Instruction], set[str]], stores: Callable[[Instruction], bool]) -> dict[int, str]:
+    kinds = {}
+    for body in loops(function):
+        if any(ins.flow_control in (FlowControl.CALL, FlowControl.INDIRECT_CALL) for ins in body):
+            continue
+        changed = set().union(*map(written, body))
+        kind = "W" if any(map(stores, body)) else "A"
+        for ins in body:
+            address = {full(ins.memory_base), full(ins.memory_index)} - {None}
+            if any(ins.op_kind(k) == OpKind.MEMORY for k in range(ins.op_count)) and ins.mnemonic != Mnemonic.LEA and not address & changed:
+                kinds[ins.ip] = min(kind, kinds.get(ins.ip, kind))
+    return kinds
 
 
 def discover(memory: bytes, start: int, end: int, endless: frozenset[int] = frozenset()) -> Function:

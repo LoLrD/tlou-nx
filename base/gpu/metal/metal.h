@@ -88,6 +88,7 @@ bool guest_read(void *context, u64 at, void *out, u64 size);
 bool guest_present(u64 at, u64 size);
 
 const AmdGpu::Regs &registers_of(const GpuState *state);
+void shader_export(const GpuState *state, gcn_hw_stage stage, u64 code, const u32 *user);
 bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out);
 id<MTLFunction> function_of(const char *source, MTLFunctionType type, const char *what);
 void library_save(MTLComputePipelineDescriptor *about);

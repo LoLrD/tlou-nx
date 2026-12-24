@@ -133,8 +133,7 @@ int main(int count, char **arguments) {
     video_start();
     input_start();
     graphics_start();
-    HostThread *game = host_thread_start(run_game, NULL, 4 << 20, "main");
-    if (!game) stop("cannot start the main thread");
+    if (!host_thread_start(run_game, NULL, 4 << 20, "main", HOST_PRIORITY_NORMAL, 1)) stop("cannot start the main thread");
     heartbeat(option("HEARTBEAT_SECONDS", 5));
     return 0;
 }

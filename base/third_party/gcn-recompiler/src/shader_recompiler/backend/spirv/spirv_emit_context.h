@@ -569,6 +569,7 @@ private:
 
     Id DefineGetBdaPointer();
     void DefineGuestMemoryFunctions();
+    void DefineGuestWindows();
 
     Id DefineReadConst(bool dynamic);
 

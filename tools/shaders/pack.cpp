@@ -1,0 +1,367 @@
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <regex>
+#include <sstream>
+#include <string>
+#include <sys/wait.h>
+#include <tuple>
+#include <unistd.h>
+#include <vector>
+
+#include "gpu/shader/pack.h"
+#include "gpu/shader/profile.h"
+#include "gpu/shader/record.h"
+#include "spirv_glsl.hpp"
+#include "uam_api.h"
+
+namespace {
+
+using Bytes = std::vector<uint8_t>;
+
+struct Combined {
+    uint16_t image, sampler;
+};
+
+struct Made {
+    std::string glsl;
+    std::vector<Combined> textures;
+    std::vector<uint16_t> storage, buffers;
+    uint32_t push;
+};
+
+Bytes read(const std::filesystem::path &path) {
+    std::ifstream file(path, std::ios::binary);
+    return Bytes(std::istreambuf_iterator<char>(file), {});
+}
+
+template <typename Binding, bool (*get)(const gcn_shader *, uint32_t, Binding *)>
+uint16_t find(const gcn_shader *shader, uint32_t count, uint32_t wanted) {
+    for (uint32_t k = 0; k < count; ++k) {
+        Binding binding;
+        get(shader, k, &binding);
+        uint32_t several = 1;
+        if constexpr (requires { binding.num_bindings; }) several = binding.num_bindings;
+        if (wanted >= binding.spirv_binding && wanted < binding.spirv_binding + several) return (uint16_t)k;
+    }
+    return UINT16_MAX;
+}
+
+constexpr char uam_version[] = "uam sw8 bnx tlou1";
+
+constexpr char SUBGROUPS[] = R"(
+#extension GL_ARB_shader_ballot : require
+#extension GL_ARB_shader_group_vote : require
+#define gl_SubgroupInvocationID gl_SubGroupInvocationARB
+#define gl_SubgroupSize 32u
+#define subgroupAny(v) anyInvocationARB(v)
+#define subgroupAll(v) allInvocationsARB(v)
+#define subgroupAllEqual(v) allInvocationsEqualARB(v)
+#define subgroupBallot(v) uvec4(unpackUint2x32(ballotARB(v)), 0u, 0u)
+#define subgroupBallotFindLSB(v) uint(findLSB((v).x))
+#define subgroupBallotFindMSB(v) uint(findMSB((v).x))
+#define subgroupInverseBallot(v) ((((v).x >> gl_SubGroupInvocationARB) & 1u) != 0u)
+#define subgroupBroadcast(v, i) readInvocationARB(v, i)
+#define subgroupBroadcastFirst(v) readFirstInvocationARB(v)
+#define subgroupBarrier() memoryBarrierShared()
+#define subgroupMemoryBarrierShared() memoryBarrierShared()
+#define subgroupMemoryBarrierBuffer() memoryBarrierBuffer()
+#define subgroupMemoryBarrierImage() memoryBarrierImage()
+#define subgroupMemoryBarrier() memoryBarrier()
+)";
+
+std::vector<uint32_t> prepare(const uint32_t *code, size_t words) {
+    constexpr uint32_t DEMOTE = 5380, EMIT_VERTEX = 218;
+    std::vector<uint32_t> out(code, code + words);
+    for (size_t k = 5; k < words; k += out[k] >> 16)
+        if ((out[k] & 0xFFFF) == DEMOTE) out[k] = 1u << 16 | EMIT_VERTEX;
+    return out;
+}
+
+void replace(std::string &text, const std::string &from, const std::string &to) {
+    for (size_t at = 0; (at = text.find(from, at)) != std::string::npos; at += to.size()) text.replace(at, from.size(), to);
+}
+
+std::string adapt(const std::string &source) {
+    std::istringstream lines(source);
+    std::string out, line, block;
+    uint32_t depth = 0;
+    bool wide = source.find("int64_t") != std::string::npos || source.find("Uint2x32") != std::string::npos, groups = false;
+    while (std::getline(lines, line)) {
+        bool start = line.starts_with("#if"), end = line.starts_with("#endif");
+        depth += start;
+        if (!depth) {
+            out += line + "\n";
+            continue;
+        }
+        block += line + "\n";
+        depth -= end;
+        if (depth) continue;
+        groups |= block.find("subgroup") != std::string::npos;
+        block.clear();
+    }
+    size_t body = out.find('\n') + 1;
+    std::string head;
+    if (wide || groups) head += "#extension GL_ARB_gpu_shader_int64 : require\n";
+    if (groups) head += SUBGROUPS;
+    bool small = out.find("int16_t") != std::string::npos || out.find("int8_t") != std::string::npos;
+    if (small) head += "#define uint16_t uint\n#define uint8_t uint\n#define int16_t int\n#define int8_t int\n";
+    out.insert(body, head);
+    if (small) out = std::regex_replace(out, std::regex("\\b([0-9]+)us\\b"), "$1u");
+    replace(out, "EmitVertex();", "discard;");
+    replace(out, " sample in ", " in ");
+    replace(out, " flat sample ", " flat ");
+    return out;
+}
+
+Made translate(const gcn_shader *shader, const gcn_shader_info &info) {
+    size_t words;
+    const uint32_t *code = gcn_shader_spirv(shader, &words);
+    spirv_cross::CompilerGLSL compiler(prepare(code, words));
+    spirv_cross::CompilerGLSL::Options options;
+    options.version = 450;
+    options.es = false;
+    options.vulkan_semantics = false;
+    options.separate_shader_objects = true;
+    options.enable_420pack_extension = true;
+    options.emit_push_constant_as_uniform_buffer = true;
+    options.vertex.support_nonzero_base_instance = false;
+    compiler.set_common_options(options);
+    compiler.build_dummy_sampler_for_combined_images();
+    compiler.build_combined_image_samplers();
+    Made made = {};
+    uint32_t next = 0;
+    for (const auto &pair : compiler.get_combined_image_samplers()) {
+        uint32_t image = compiler.get_decoration(pair.image_id, spv::DecorationBinding);
+        bool sampled = compiler.has_decoration(pair.sampler_id, spv::DecorationBinding);
+        uint32_t sampler = sampled ? compiler.get_decoration(pair.sampler_id, spv::DecorationBinding) : 0;
+        compiler.set_decoration(pair.combined_id, spv::DecorationBinding, next++);
+        made.textures.push_back({find<gcn_image_binding, gcn_shader_get_image>(shader, info.num_images, image),
+                                 sampled ? find<gcn_sampler_binding, gcn_shader_get_sampler>(shader, info.num_samplers, sampler) : (uint16_t)UINT16_MAX});
+    }
+    auto resources = compiler.get_shader_resources();
+    std::map<uint32_t, uint32_t> storage, buffers;
+    for (const auto &image : resources.storage_images) {
+        uint32_t binding = compiler.get_decoration(image.id, spv::DecorationBinding);
+        auto [at, fresh] = storage.try_emplace(binding, (uint32_t)storage.size());
+        if (fresh) made.storage.push_back(find<gcn_image_binding, gcn_shader_get_image>(shader, info.num_images, binding));
+        compiler.set_decoration(image.id, spv::DecorationBinding, at->second);
+    }
+    for (const auto &buffer : resources.storage_buffers) {
+        uint32_t binding = compiler.get_decoration(buffer.id, spv::DecorationBinding);
+        auto [at, fresh] = buffers.try_emplace(binding, (uint32_t)buffers.size());
+        if (fresh) made.buffers.push_back(find<gcn_buffer_binding, gcn_shader_get_buffer>(shader, info.num_buffers, binding));
+        compiler.set_decoration(buffer.id, spv::DecorationBinding, at->second);
+    }
+    for (const auto &block : resources.push_constant_buffers) compiler.set_decoration(block.id, spv::DecorationBinding, 0), made.push = 1;
+    made.glsl = adapt(compiler.compile());
+    return made;
+}
+
+uam::Stage stage_of(uint32_t stage) { return stage == GCN_SW_COMPUTE ? uam::Stage::Compute : stage == GCN_SW_FRAGMENT ? uam::Stage::Fragment : uam::Stage::Vertex; }
+
+struct Input {
+    RecordHead head;
+    std::vector<std::pair<RecordRead, const uint8_t *>> reads;
+    Bytes data;
+};
+
+Input input_of(const std::filesystem::path &path) {
+    Input input;
+    input.data = read(path);
+    memcpy(&input.head, input.data.data(), sizeof input.head);
+    for (size_t at = sizeof input.head; at < input.data.size();) {
+        RecordRead head;
+        memcpy(&head, &input.data[at], sizeof head);
+        input.reads.push_back({head, &input.data[at + sizeof head]});
+        at += sizeof head + head.size;
+    }
+    return input;
+}
+
+bool replay(void *context, uint64_t at, void *out, uint64_t size) {
+    for (const auto &[head, data] : ((const Input *)context)->reads)
+        if (at >= head.at && at + size <= head.at + head.size) return memcpy(out, data + (at - head.at), size), true;
+    return false;
+}
+
+gcn_shader *compile(Input &input, const std::vector<gcn_shader *> &pool, std::string &why) {
+    static const gcn_profile profile = profile_switch();
+    gcn_compile_desc about = {};
+    about.hw_stage = input.head.stage;
+    about.sw_stage = input.head.runtime.sw_stage;
+    about.code_addr = input.head.code;
+    memcpy(about.user_data, input.head.user, sizeof about.user_data);
+    about.runtime = &input.head.runtime;
+    about.profile = &profile;
+    about.read_guest = replay;
+    about.read_ctx = &input;
+    about.pool = pool.data();
+    about.pool_count = (uint32_t)pool.size();
+    char problem[512] = "";
+    gcn_shader *made = nullptr;
+    if (gcn_compile(&about, &made, problem, sizeof problem) == GCN_OK) return made;
+    why = std::string("translator: ") + problem;
+    return nullptr;
+}
+
+struct Output {
+    std::vector<PackEntry> entries;
+    Bytes data;
+
+    uint64_t add(const void *bytes, size_t size, size_t align) {
+        data.resize((data.size() + align - 1) / align * align);
+        uint64_t at = data.size();
+        data.insert(data.end(), (const uint8_t *)bytes, (const uint8_t *)bytes + size);
+        return at;
+    }
+};
+
+void add(Output &out, const Input &input, uint32_t variant, const gcn_shader *shader, const Made &made, const std::vector<uint8_t> &dksh) {
+    PackEntry entry = {};
+    entry.hash = input.head.hash;
+    entry.stage = input.head.stage;
+    entry.variant = variant;
+    entry.push = made.push;
+    entry.texture_count = (uint32_t)made.textures.size();
+    entry.storage_count = (uint32_t)made.storage.size();
+    entry.buffer_count = (uint32_t)made.buffers.size();
+    for (size_t k = 0; k < made.textures.size(); ++k) entry.textures[k][0] = made.textures[k].image, entry.textures[k][1] = made.textures[k].sampler;
+    std::copy(made.storage.begin(), made.storage.end(), entry.storage);
+    std::copy(made.buffers.begin(), made.buffers.end(), entry.buffers);
+    void *blob;
+    size_t size;
+    gcn_shader_serialize(shader, &blob, &size);
+    entry.blob_at = out.add(blob, size, 16);
+    entry.blob_size = (uint32_t)size;
+    gcn_free(blob);
+    entry.code_at = out.add(dksh.data(), dksh.size(), 256);
+    entry.code_size = (uint32_t)dksh.size();
+    out.entries.push_back(entry);
+}
+
+uam::Result compile_cached(const std::filesystem::path &folder, uint32_t stage, const std::string &glsl) {
+    uint64_t hash = 0xCBF29CE484222325ull + stage;
+    for (char letter : glsl + uam_version) hash = (hash ^ (uint8_t)letter) * 0x100000001B3ull;
+    char name[32];
+    snprintf(name, sizeof name, "%016llx.dksh", (unsigned long long)hash);
+    std::filesystem::path path = folder / "cache" / name;
+    uam::Result result;
+    if (std::filesystem::exists(path)) {
+        result.dksh = read(path);
+        result.ok = true;
+        return result;
+    }
+    result = uam::compile(stage_of(stage), glsl.c_str());
+    if (result.ok) std::ofstream(path, std::ios::binary).write((const char *)result.dksh.data(), (std::streamsize)result.dksh.size());
+    return result;
+}
+
+int work(const std::vector<std::filesystem::path> &files, const std::filesystem::path &folder, uint32_t part, uint32_t parts) {
+    std::string base = (folder / ("part" + std::to_string(part))).string();
+    FILE *log = fopen((base + ".log").c_str(), "w");
+    std::map<std::string, std::vector<gcn_shader *>> pools;
+    Output out;
+    uam::init();
+    for (const auto &path : files) {
+        std::string name = path.stem().string(), program = name.substr(0, name.rfind('_'));
+        if (std::hash<std::string>{}(program) % parts != part) continue;
+        Input input = input_of(path);
+        std::vector<gcn_shader *> &pool = pools[program];
+        std::string why;
+        gcn_shader *shader = compile(input, pool, why);
+        if (!shader) {
+            fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
+            continue;
+        }
+        pool.push_back(shader);
+        gcn_shader_info info;
+        gcn_shader_get_info(shader, &info);
+        Made made;
+        std::vector<uint8_t> dksh;
+        try {
+            made = translate(shader, info);
+            std::ofstream(folder / "glsl" / (name + ".glsl")) << made.glsl;
+            if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS)
+                why = "limits: " + std::to_string(made.textures.size()) + " textures, " + std::to_string(made.storage.size()) + " storage images, " + std::to_string(made.buffers.size()) + " buffers";
+            auto begun = std::chrono::steady_clock::now();
+            uam::Result result = why.empty() ? compile_cached(folder, info.sw_stage, made.glsl) : uam::Result{};
+            double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
+            if (spent > 1) fprintf(log, "slow: %s stage %u, %.1f s, %zu KB of text\n", name.c_str(), input.head.stage, spent, made.glsl.size() >> 10);
+            if (result.ok) dksh = result.dksh;
+            else if (why.empty()) why = result.log;
+        } catch (const spirv_cross::CompilerError &error) {
+            why = std::string("spirv-cross: ") + error.what();
+        }
+        if (dksh.empty()) fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
+        if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS) made = {};
+        add(out, input, (uint32_t)pool.size() - 1, shader, made, dksh);
+    }
+    fclose(log);
+    std::ofstream file(base + ".bin", std::ios::binary);
+    uint64_t count = out.entries.size();
+    file.write((const char *)&count, sizeof count);
+    file.write((const char *)out.entries.data(), (std::streamsize)(count * sizeof(PackEntry)));
+    file.write((const char *)out.data.data(), (std::streamsize)out.data.size());
+    return 0;
+}
+
+void join(const std::filesystem::path &folder, uint32_t parts) {
+    std::vector<PackEntry> entries;
+    std::vector<Bytes> bodies;
+    size_t good = 0, total = 0;
+    for (uint32_t part = 0; part < parts; ++part) {
+        Bytes data = read(folder / ("part" + std::to_string(part) + ".bin"));
+        uint64_t count;
+        memcpy(&count, data.data(), 8);
+        for (uint64_t k = 0; k < count; ++k) {
+            PackEntry entry;
+            memcpy(&entry, &data[8 + k * sizeof entry], sizeof entry);
+            entry.blob_at += total;
+            entry.code_at += total;
+            good += entry.code_size > 0;
+            entries.push_back(entry);
+        }
+        bodies.emplace_back(data.begin() + (std::ptrdiff_t)(8 + count * sizeof(PackEntry)), data.end());
+        bodies.back().resize((bodies.back().size() + 255) / 256 * 256);
+        total += bodies.back().size();
+    }
+    PackHead head = {PACK_MARK, sizeof(PackEntry), entries.size(), (sizeof(PackHead) + entries.size() * sizeof(PackEntry) + 255) / 256 * 256};
+    for (PackEntry &entry : entries) entry.blob_at += head.data_at, entry.code_at += head.data_at;
+    std::stable_sort(entries.begin(), entries.end(), [](const PackEntry &a, const PackEntry &b) { return std::tie(a.hash, a.stage, a.variant) < std::tie(b.hash, b.stage, b.variant); });
+    std::ofstream file(folder / "shaders.bin", std::ios::binary);
+    file.write((const char *)&head, sizeof head);
+    file.write((const char *)entries.data(), (std::streamsize)(entries.size() * sizeof(PackEntry)));
+    file.write(std::string(head.data_at - (size_t)file.tellp(), '\0').data(), (std::streamsize)(head.data_at - (size_t)file.tellp()));
+    for (const Bytes &body : bodies) file.write((const char *)body.data(), (std::streamsize)body.size());
+    printf("%zu of %zu shaders compiled, %zu KB\n", good, entries.size(), (size_t)file.tellp() >> 10);
+}
+
+}
+
+int main(int count, char **arguments) {
+    std::filesystem::path from = arguments[1], folder = arguments[2];
+    uint32_t parts = count > 3 ? (uint32_t)atoi(arguments[3]) : 4;
+    std::filesystem::create_directories(folder / "glsl");
+    std::filesystem::create_directories(folder / "cache");
+    std::vector<std::filesystem::path> files;
+    for (const auto &entry : std::filesystem::directory_iterator(from))
+        if (entry.path().extension() == ".rec") files.push_back(entry.path());
+    std::sort(files.begin(), files.end());
+    for (uint32_t part = 0; part < parts; ++part)
+        if (!fork()) _exit(work(files, folder, part, parts));
+    bool failed = false;
+    for (uint32_t part = 0; part < parts; ++part) {
+        int status;
+        wait(&status);
+        failed |= status != 0;
+    }
+    if (failed) return fprintf(stderr, "a worker stopped, see the logs\n"), 1;
+    join(folder, parts);
+    return 0;
+}

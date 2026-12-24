@@ -96,12 +96,20 @@ Ret guest_call(GuestFn *function, u64 a, u64 b, u64 c, u64 d) {
     return guest_call_at((u64)thread->stack + thread->stack_size, &thread->main, function, a, b, c, d);
 }
 
+static _Noreturn void finish(GuestThread *thread, u64 result) {
+    thread->result = result;
+    host_release(thread->stack, thread->stack_size);
+    free(thread->tls);
+    free(thread->fibers);
+    __atomic_store_n(&thread->finished, 1, __ATOMIC_RELEASE);
+    host_wake(&thread->finished, true);
+    host_thread_exit();
+}
+
 static void thread_run(void *argument) {
     GuestThread *thread = argument;
     enter_thread(thread);
-    thread->result = guest_call(thread->entry, thread->argument, 0, 0, 0).rax;
-    __atomic_store_n(&thread->finished, 1, __ATOMIC_RELEASE);
-    host_wake(&thread->finished, true);
+    finish(thread, guest_call(thread->entry, thread->argument, 0, 0, 0).rax);
 }
 
 void guest_int(Thread *c, u64 at, int number) {
@@ -163,8 +171,7 @@ static i32 create(GuestThread **out, Attributes **attributes, GuestFn *entry, u6
     thread->priority = values.priority;
     thread->affinity = values.affinity;
     *out = thread;
-    thread->host = host_thread_start(thread_run, thread, HOST_STACK, thread->name);
-    if (!thread->host) return GUEST_EAGAIN;
+    if (!host_thread_start(thread_run, thread, HOST_STACK, thread->name, thread->priority, thread->affinity)) return GUEST_EAGAIN;
     say("thread %s: stack %llu KB, priority %u, cores %#llx", thread->name, thread->stack_size >> 10, thread->priority, thread->affinity);
     return 0;
 }
@@ -183,13 +190,7 @@ static void join(GuestThread *thread, u64 *result) {
 }
 i32 IMPORT(scePthreadJoin)(GuestThread *thread, u64 *result) { return join(thread, result), 0; }
 i32 IMPORT(pthread_join)(GuestThread *thread, u64 *result) { return join(thread, result), 0; }
-_Noreturn void IMPORT(scePthreadExit)(u64 result) {
-    GuestThread *thread = thread_current();
-    thread->result = result;
-    __atomic_store_n(&thread->finished, 1, __ATOMIC_RELEASE);
-    host_wake(&thread->finished, true);
-    for (;;) host_sleep(1000000000000ull);
-}
+_Noreturn void IMPORT(scePthreadExit)(u64 result) { finish(thread_current(), result); }
 GuestThread *IMPORT(scePthreadSelf)(void) { return thread_current(); }
 GuestThread *IMPORT(pthread_self)(void) { return thread_current(); }
 i32 IMPORT(scePthreadEqual)(GuestThread *a, GuestThread *b) { return a == b; }

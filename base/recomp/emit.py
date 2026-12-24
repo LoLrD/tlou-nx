@@ -3,7 +3,7 @@ from collections.abc import Callable
 from iced_x86 import ConditionCode, FlowControl, Instruction, MemorySizeExt, Mnemonic, OpKind, Register
 
 import flags as fl
-from flow import Function, stops
+from flow import Function, awaited, stops
 from registers import ARGUMENTS, CALLER_SAVED, GENERAL, HIGH, NAMES, UPPERS, VECTORS, XMM, YMM, owner
 
 NAME = {getattr(Mnemonic, key): key for key in dir(Mnemonic) if key.isupper()}
@@ -101,6 +101,7 @@ class Emitter:
         self.weak = {ip for ip, ins in self.code.items() if self.is_weak(ins)}
         self.plan = fl.plan(function.order, self.code, function.following, self.weak)
         self.defined = self.find_defined()
+        self.awaited = awaited(function, world.written, world.stores)
         self.locals: dict[str, str] = {}
         self.used: set[str] = set()
         self.zeroed: set[str] = set()
@@ -173,7 +174,8 @@ class Emitter:
             return "c->fs"
         at = self.address(ins) + (f" + {offset}" if offset else "")
         kind = {8: "8", 16: "16", 32: "32", 64: "64", 128: "V"}[width]
-        return f"L{'S' if self.private(ins) else ''}{kind}({at})"
+        order = "" if width == 128 else self.awaited.get(ins.ip, "S" if self.private(ins) else "")
+        return f"L{order}{kind}({at})"
 
     def store(self, ins: Instruction, width: int, value: str, offset: int = 0) -> str:
         at = self.address(ins) + (f" + {offset}" if offset else "")

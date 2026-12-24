@@ -477,10 +477,41 @@ static Id EmitLoadBufferB32xN(EmitContext& ctx, IR::Inst* inst, u32 handle, Id a
     return result;
 }
 
+static Id SmallShift(EmitContext& ctx, Id address, u32 bits) {
+    const Id inside = ctx.OpBitwiseAnd(ctx.U32[1], address, ctx.ConstU32(32 / bits - 1));
+    return ctx.OpIMul(ctx.U32[1], inside, ctx.ConstU32(bits));
+}
+
+static Id SmallWord(EmitContext& ctx, const EmitContext::BufferDefinition& buffer, Id address, u32 bits) {
+    const auto [id, pointer_type] = buffer.Alias(PointerType::U32);
+    const Id index = ctx.OpShiftRightLogical(ctx.U32[1], address, ctx.ConstU32(bits == 8 ? 2U : 1U));
+    return ctx.OpAccessChain(pointer_type, id, ctx.u32_zero_value, index);
+}
+
+static Id LoadSmall(EmitContext& ctx, const EmitContext::BufferDefinition& buffer, Id address, u32 bits) {
+    const Id word = ctx.OpLoad(ctx.U32[1], SmallWord(ctx, buffer, address, bits));
+    return ctx.OpBitFieldUExtract(ctx.U32[1], word, SmallShift(ctx, address, bits), ctx.ConstU32(bits));
+}
+
+static void StoreSmall(EmitContext& ctx, const EmitContext::BufferDefinition& buffer, Id address, Id value, u32 bits) {
+    const Id pointer = SmallWord(ctx, buffer, address, bits);
+    const Id shift = SmallShift(ctx, address, bits);
+    const Id mask = ctx.OpShiftLeftLogical(ctx.U32[1], ctx.ConstU32((1U << bits) - 1), shift);
+    const Id low = ctx.OpBitwiseAnd(ctx.U32[1], ctx.OpUConvert(ctx.U32[1], value), ctx.ConstU32((1U << bits) - 1));
+    const Id scope = ctx.ConstU32(static_cast<u32>(spv::Scope::Device));
+    ctx.OpAtomicAnd(ctx.U32[1], pointer, scope, ctx.u32_zero_value, ctx.OpNot(ctx.U32[1], mask));
+    ctx.OpAtomicOr(ctx.U32[1], pointer, scope, ctx.u32_zero_value, ctx.OpShiftLeftLogical(ctx.U32[1], low, shift));
+}
+
 Id EmitLoadBufferU8(EmitContext& ctx, IR::Inst* inst, u32 handle, Id address) {
     const auto& spv_buffer = ctx.buffers[handle];
     if (const Id offset = spv_buffer.Offset(PointerSize::B8); Sirit::ValidId(offset)) {
         address = ctx.OpIAdd(ctx.U32[1], address, offset);
+    }
+    if (ctx.profile.deko3d) {
+        const Id small_size = spv_buffer.Size(PointerSize::B8);
+        const Id value = LoadSmall(ctx, spv_buffer, ctx.ClampIndex(address, small_size), 8);
+        return ctx.ZeroIfOutOfBounds(ctx.U8, ctx.u8_zero_value, ctx.OpUConvert(ctx.U8, value), address, small_size);
     }
     const auto [id, pointer_type] = spv_buffer.Alias(PointerType::U8);
     const Id size = spv_buffer.Size(PointerSize::B8);
@@ -498,12 +529,15 @@ Id EmitLoadBufferU16(EmitContext& ctx, IR::Inst* inst, u32 handle, Id address) {
         // 2i + misalign + 1 (read through the U8 alias). It exists iff both are inside the guest
         // buffer (GCN returns 0 for an element crossing the end; the pushed size is the guest
         // size plus misalign).
-        const auto [id8, pointer8] = spv_buffer.Alias(PointerType::U8);
+        const auto [id8, pointer8] = ctx.profile.deko3d ? EmitContext::BufferSpv{} : spv_buffer.Alias(PointerType::U8);
         const Id size8 = spv_buffer.Size(PointerSize::B8);
         const Id lo_at = ctx.OpIAdd(ctx.U32[1], ctx.OpShiftLeftLogical(ctx.U32[1], address, ctx.ConstU32(1U)),
                                     ctx.ConstU32(spv_buffer.misalign));
         const Id hi_at = ctx.OpIAdd(ctx.U32[1], lo_at, ctx.ConstU32(1U));
         const auto load_byte = [&](Id at) {
+            if (ctx.profile.deko3d) {
+                return LoadSmall(ctx, spv_buffer, ctx.ClampIndex(at, size8), 8);
+            }
             const Id ptr{ctx.OpAccessChain(pointer8, id8, ctx.u32_zero_value, ctx.ClampIndex(at, size8))};
             return ctx.OpUConvert(ctx.U32[1], ctx.OpLoad(ctx.U8, ptr));
         };
@@ -513,6 +547,11 @@ Id EmitLoadBufferU16(EmitContext& ctx, IR::Inst* inst, u32 handle, Id address) {
     }
     if (const Id offset = spv_buffer.Offset(PointerSize::B16); Sirit::ValidId(offset)) {
         address = ctx.OpIAdd(ctx.U32[1], address, offset);
+    }
+    if (ctx.profile.deko3d) {
+        const Id small_size = spv_buffer.Size(PointerSize::B16);
+        const Id value = LoadSmall(ctx, spv_buffer, ctx.ClampIndex(address, small_size), 16);
+        return ctx.ZeroIfOutOfBounds(ctx.U16, ctx.u16_zero_value, ctx.OpUConvert(ctx.U16, value), address, small_size);
     }
     const auto [id, pointer_type] = spv_buffer.Alias(PointerType::U16);
     const Id size = spv_buffer.Size(PointerSize::B16);
@@ -628,6 +667,10 @@ void EmitStoreBufferU8(EmitContext& ctx, IR::Inst*, u32 handle, Id address, Id v
     if (const Id offset = spv_buffer.Offset(PointerSize::B8); Sirit::ValidId(offset)) {
         address = ctx.OpIAdd(ctx.U32[1], address, offset);
     }
+    if (ctx.profile.deko3d) {
+        ctx.EmitBoundsCheckedStore(spv_buffer.buffer_type, address, spv_buffer.Size(PointerSize::B8), [&] { StoreSmall(ctx, spv_buffer, address, value, 8); });
+        return;
+    }
     const auto [id, pointer_type] = spv_buffer.Alias(PointerType::U8);
     ctx.EmitBoundsCheckedStore(spv_buffer.buffer_type, address, spv_buffer.Size(PointerSize::B8), [&] {
         const Id ptr{ctx.OpAccessChain(pointer_type, id, ctx.u32_zero_value, address)};
@@ -641,6 +684,10 @@ void EmitStoreBufferU16(EmitContext& ctx, IR::Inst*, u32 handle, Id address, Id 
         UNREACHABLE_MSG("16-bit store at an odd offset of a buffer whose base is not dword aligned (+{})", spv_buffer.misalign);
     if (const Id offset = spv_buffer.Offset(PointerSize::B16); Sirit::ValidId(offset)) {
         address = ctx.OpIAdd(ctx.U32[1], address, offset);
+    }
+    if (ctx.profile.deko3d) {
+        ctx.EmitBoundsCheckedStore(spv_buffer.buffer_type, address, spv_buffer.Size(PointerSize::B16), [&] { StoreSmall(ctx, spv_buffer, address, value, 16); });
+        return;
     }
     const auto [id, pointer_type] = spv_buffer.Alias(PointerType::U16);
     ctx.EmitBoundsCheckedStore(spv_buffer.buffer_type, address, spv_buffer.Size(PointerSize::B16), [&] {

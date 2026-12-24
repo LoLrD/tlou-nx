@@ -66,6 +66,7 @@ struct Profile {
     bool lower_lane_pointers{};
     // PS4Recomp: entries of a T# table bound where nothing bounds its index (LowerDynamicImageTable; 0: none)
     u8 open_table_entries{};
+    bool deko3d{};
     bool wave64_force_fallback{}; // PS4Recomp: testing only (GCN_COMPILE_WAVE64_FALLBACK)
 
     template <typename Stage>

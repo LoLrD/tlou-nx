@@ -29,7 +29,7 @@ typedef struct GuestThread {
     u8 *tls;
     u8 *stack;
     u64 stack_size;
-    HostThread *host;
+    struct Host *fibers;
     GuestFn *entry;
     u64 argument, result;
     u32 id, finished, detached, priority;

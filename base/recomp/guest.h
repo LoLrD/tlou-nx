@@ -69,14 +69,21 @@ typedef float VP __attribute__((vector_size(16), aligned(1), may_alias));
 #define SS64(a, v) (*(u64p *)(a) = (v))
 #define SSV(a, v) (*(VP *)(a) = (v))
 
-#if GUEST_ORDERED
-#define GUEST_LOAD(bits)                                                                                               \
-    INLINE u##bits L##bits(u64 a) {                                                                                    \
+#define GUEST_AWAIT(bits)                                                                                              \
+    INLINE u##bits LA##bits(u64 a) {                                                                                   \
         if (__builtin_expect((a & (sizeof(u##bits) - 1)) == 0, 1)) return __atomic_load_n((u##bits *)a, __ATOMIC_ACQUIRE); \
-        u##bits v = LS##bits(a);                                                                                       \
+        u##bits v = *(const volatile u##bits##p *)a;                                                                   \
         __atomic_thread_fence(__ATOMIC_ACQUIRE);                                                                       \
         return v;                                                                                                      \
     }                                                                                                                  \
+    INLINE u##bits LW##bits(u64 a) { return *(const volatile u##bits##p *)a; }
+GUEST_AWAIT(8)
+GUEST_AWAIT(16)
+GUEST_AWAIT(32)
+GUEST_AWAIT(64)
+
+#if GUEST_ORDERED
+#define GUEST_STORE(bits)                                                                                              \
     INLINE void S##bits(u64 a, u##bits v) {                                                                            \
         if (__builtin_expect((a & (sizeof(u##bits) - 1)) == 0, 1)) {                                                   \
             __atomic_store_n((u##bits *)a, v, __ATOMIC_RELEASE);                                                       \
@@ -85,10 +92,14 @@ typedef float VP __attribute__((vector_size(16), aligned(1), may_alias));
         __atomic_thread_fence(__ATOMIC_RELEASE);                                                                       \
         SS##bits(a, v);                                                                                                \
     }
-GUEST_LOAD(8)
-GUEST_LOAD(16)
-GUEST_LOAD(32)
-GUEST_LOAD(64)
+GUEST_STORE(8)
+GUEST_STORE(16)
+GUEST_STORE(32)
+GUEST_STORE(64)
+#define L8 LA8
+#define L16 LA16
+#define L32 LA32
+#define L64 LA64
 #else
 #define L8 LS8
 #define L16 LS16

@@ -111,5 +111,8 @@ class World:
     def written(self, ins: Instruction) -> set[str]:
         return {owner(used.register) for used in self.info.info(ins).used_registers() if used.access in WRITES} - {None}
 
+    def stores(self, ins: Instruction) -> bool:
+        return any(used.access in WRITES for used in self.info.info(ins).used_memory())
+
     def pointer(self, at: int) -> int:
         return struct.unpack_from("<Q", self.memory, at)[0]

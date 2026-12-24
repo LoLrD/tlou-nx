@@ -19,6 +19,10 @@ Id EmitLaneId(EmitContext& ctx) {
 }
 
 Id EmitQuadBroadcast(EmitContext& ctx, Id value, Id index) {
+    if (ctx.profile.deko3d) {
+        const Id quad{ctx.OpBitwiseAnd(ctx.U32[1], EmitLaneId(ctx), ctx.ConstU32(~3U))};
+        return EmitReadLane(ctx, value, ctx.OpBitwiseOr(ctx.U32[1], quad, index));
+    }
     return ctx.OpGroupNonUniformQuadBroadcast(ctx.U32[1], SubgroupScope(ctx), value, index);
 }
 
@@ -37,10 +41,16 @@ Id EmitReadFirstLane(EmitContext& ctx, Id value, const IR::Value& exec) {
 }
 
 Id EmitShuffle(EmitContext& ctx, Id value, Id index) {
+    if (ctx.profile.deko3d) {
+        return EmitReadLane(ctx, value, index);
+    }
     return ctx.OpGroupNonUniformShuffle(ctx.U32[1], SubgroupScope(ctx), value, index);
 }
 
 Id EmitShuffleXor(EmitContext& ctx, Id value, Id mask) {
+    if (ctx.profile.deko3d) {
+        return EmitReadLane(ctx, value, ctx.OpBitwiseXor(ctx.U32[1], EmitLaneId(ctx), mask));
+    }
     return ctx.OpGroupNonUniformShuffleXor(ctx.U32[1], SubgroupScope(ctx), value, mask);
 }
 

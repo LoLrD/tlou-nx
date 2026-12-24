@@ -256,9 +256,9 @@ void CollectShaderInfoPass(IR::Program& program, const Profile& profile) {
     } else if (info.uses_guest_memory) {
         // PS4Recomp: LowerDynamicBufferAccess (resource patching); see GuestMemory in resource.h
         info.buffers.push_back({
-            .used_types = IR::Type::U64,
+            .used_types = profile.deko3d ? IR::Type::U32 : IR::Type::U64,
             .buffer_type = BufferType::BdaPagetable,
-            .is_written = false,
+            .is_written = profile.deko3d,
         });
         info.buffers.push_back({
             .used_types = IR::Type::U32,

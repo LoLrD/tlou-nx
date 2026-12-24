@@ -152,6 +152,7 @@ typedef struct gcn_profile {
                                                          table of T#s a shader reads, its first n are
                                                          bound (an index past them reads 0, as all
                                                          of them do with 0) */
+    bool deko3d;
 } gcn_profile;
 
 /* supports_expanded_vertex_params: vertex k (0..2) of the primitive's per-vertex parameter at

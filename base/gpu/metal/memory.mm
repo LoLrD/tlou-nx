@@ -97,18 +97,20 @@ void encoder_end(void) {
 }
 
 void render_submit(void) {
-    if (!commands && labels.empty()) return;
-    encoder_end();
-    begin();
-    std::vector<Label> list;
-    list.swap(labels);
-    std::vector<id<MTLBuffer>> used;
-    used.swap(arenas);
-    arena_used = ARENA;
-    u64 number = batch_number++;
-    [commands addCompletedHandler:^(id<MTLCommandBuffer> buffer) { completed_batch(buffer, number, list, used); }];
-    [commands commit];
-    commands = nil;
+    @autoreleasepool {
+        if (!commands && labels.empty()) return;
+        encoder_end();
+        begin();
+        std::vector<Label> list;
+        list.swap(labels);
+        std::vector<id<MTLBuffer>> used;
+        used.swap(arenas);
+        arena_used = ARENA;
+        u64 number = batch_number++;
+        [commands addCompletedHandler:^(id<MTLCommandBuffer> buffer) { completed_batch(buffer, number, list, used); }];
+        [commands commit];
+        commands = nil;
+    }
 }
 
 static void wait_batch(u64 number) {
@@ -117,8 +119,10 @@ static void wait_batch(u64 number) {
 }
 
 void render_drain(void) {
-    render_submit();
-    if (batch_number > 1) wait_batch(batch_number - 1);
+    @autoreleasepool {
+        render_submit();
+        if (batch_number > 1) wait_batch(batch_number - 1);
+    }
 }
 
 void render_label(u64 at, u32 kind, u64 value, u64 event, bool signal) { labels.push_back({at, value, event, kind, signal}); }
@@ -227,46 +231,52 @@ void guest_wait(u64 at, u64 size) {
 }
 
 void render_write(u64 at, const u32 *values, u32 count, bool same) {
-    if (same) values += count - 1, count = 1;
-    Span to = guest_span(at), from = upload(values, count * 4);
-    if (!to.buffer) return;
-    [blit_encoder() copyFromBuffer:from.buffer sourceOffset:from.offset toBuffer:to.buffer destinationOffset:to.offset size:count * 4];
-    guest_written(at, count * 4);
+    @autoreleasepool {
+        if (same) values += count - 1, count = 1;
+        Span to = guest_span(at), from = upload(values, count * 4);
+        if (!to.buffer) return;
+        [blit_encoder() copyFromBuffer:from.buffer sourceOffset:from.offset toBuffer:to.buffer destinationOffset:to.offset size:count * 4];
+        guest_written(at, count * 4);
+    }
 }
 
 void render_copy(u64 to, u64 from, u64 size) {
-    while (size) {
-        Span a = guest_span(to), b = guest_span(from);
-        if (!a.buffer || !b.buffer) return;
-        u64 piece = size < a.room ? size : a.room;
-        piece = piece < b.room ? piece : b.room;
-        [blit_encoder() copyFromBuffer:b.buffer sourceOffset:b.offset toBuffer:a.buffer destinationOffset:a.offset size:piece];
-        guest_written(to, piece);
-        to += piece;
-        from += piece;
-        size -= piece;
+    @autoreleasepool {
+        while (size) {
+            Span a = guest_span(to), b = guest_span(from);
+            if (!a.buffer || !b.buffer) return;
+            u64 piece = size < a.room ? size : a.room;
+            piece = piece < b.room ? piece : b.room;
+            [blit_encoder() copyFromBuffer:b.buffer sourceOffset:b.offset toBuffer:a.buffer destinationOffset:a.offset size:piece];
+            guest_written(to, piece);
+            to += piece;
+            from += piece;
+            size -= piece;
+        }
     }
 }
 
 void render_fill(u64 to, u32 value, u64 size) {
-    if (meta_clear(to, size, value)) return;
-    bool bytes = value == (value & 0xFF) * 0x01010101u;
-    while (size) {
-        Span a = guest_span(to);
-        if (!a.buffer) return;
-        u64 piece = size < a.room ? size : a.room;
-        if (bytes) {
-            [blit_encoder() fillBuffer:a.buffer range:NSMakeRange(a.offset, piece) value:(u8)value];
-        } else {
-            u8 *data;
-            piece = piece < ARENA ? piece : ARENA;
-            Span from = upload_room(piece, &data);
-            for (u64 k = 0; k + 4 <= piece; k += 4) memcpy(data + k, &value, 4);
-            [blit_encoder() copyFromBuffer:from.buffer sourceOffset:from.offset toBuffer:a.buffer destinationOffset:a.offset size:piece];
+    @autoreleasepool {
+        if (meta_clear(to, size, value)) return;
+        bool bytes = value == (value & 0xFF) * 0x01010101u;
+        while (size) {
+            Span a = guest_span(to);
+            if (!a.buffer) return;
+            u64 piece = size < a.room ? size : a.room;
+            if (bytes) {
+                [blit_encoder() fillBuffer:a.buffer range:NSMakeRange(a.offset, piece) value:(u8)value];
+            } else {
+                u8 *data;
+                piece = piece < ARENA ? piece : ARENA;
+                Span from = upload_room(piece, &data);
+                for (u64 k = 0; k + 4 <= piece; k += 4) memcpy(data + k, &value, 4);
+                [blit_encoder() copyFromBuffer:from.buffer sourceOffset:from.offset toBuffer:a.buffer destinationOffset:a.offset size:piece];
+            }
+            guest_written(to, piece);
+            to += piece;
+            size -= piece;
         }
-        guest_written(to, piece);
-        to += piece;
-        size -= piece;
     }
 }
 
