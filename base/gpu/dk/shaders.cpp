@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr u32 CODE_ROOM = 32 << 20, EXPORTS = 600, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
+constexpr u32 KEPT = 512, CODE_ROOM = 32 << 20, EXPORTS = 600, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
 
 struct Program {
     std::vector<Built *> variants;
@@ -20,6 +20,13 @@ struct Program {
     bool simple;
     bool started;
     u32 missed;
+    u64 hash;
+};
+
+struct Kept {
+    u64 code, frame;
+    u32 stage;
+    Program *program;
 };
 
 struct DkshHead {
@@ -30,6 +37,7 @@ gcn_profile profile;
 std::vector<u8> pack;
 std::unordered_map<u64, std::vector<const PackEntry *>> catalog;
 std::unordered_map<u64, Program> programs;
+Kept kept[KEPT];
 std::unordered_map<u64, DkShader> placed;
 DkMemBlock code_block;
 u32 code_used;
@@ -78,6 +86,27 @@ Built *build(const PackEntry *entry, u64 code) {
     return shader;
 }
 
+Program *program_of(u64 code, u32 stage) {
+    Kept &last = kept[(code >> 8 ^ stage) % KEPT];
+    if (last.code == code && last.stage == stage && last.frame == frame_number) return last.program;
+    if (!guest_present(code, 256)) return nullptr;
+    u64 hash = catalog_hash(code, guest_present);
+    Program &program = programs[key_of(hash, stage) ^ code * 0xD6E8FEB86659FD93ull];
+    if (!program.started) {
+        program.started = true;
+        program.hash = hash;
+        auto known = catalog.find(key_of(hash, stage));
+        if (known != catalog.end())
+            for (const PackEntry *entry : known->second) {
+                program.variants.push_back(build(entry, code));
+                program.list.push_back(program.variants.back()->shader);
+            }
+        program.simple = !program.list.empty() && catalog_simple(program.list.data(), program.list.size());
+    }
+    last = {code, frame_number, stage, &program};
+    return &program;
+}
+
 void flatten(const Built *shader, Stage *out) {
     out->flat.resize(shader->info.flatbuf_size_dw > 16 ? shader->info.flatbuf_size_dw : 16);
     guest_reads_begin();
@@ -112,19 +141,10 @@ void shaders_start(void) {
 
 bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     out->shader = nullptr;
-    if (!gcn_stage_from_regs(state->registers, REGISTERS, stage, &out->code, out->user) || !guest_present(out->code, 256)) return false;
-    u64 hash = catalog_hash(out->code, guest_present);
-    Program &program = programs[key_of(hash, stage) ^ out->code * 0xD6E8FEB86659FD93ull];
-    if (!program.started) {
-        program.started = true;
-        auto known = catalog.find(key_of(hash, stage));
-        if (known != catalog.end())
-            for (const PackEntry *entry : known->second) {
-                program.variants.push_back(build(entry, out->code));
-                program.list.push_back(program.variants.back()->shader);
-            }
-        program.simple = !program.list.empty() && catalog_simple(program.list.data(), program.list.size());
-    }
+    if (!gcn_stage_from_regs(state->registers, REGISTERS, stage, &out->code, out->user)) return false;
+    Program *known_program = program_of(out->code, stage);
+    if (!known_program) return false;
+    Program &program = *known_program;
     if (!program.variants.empty()) {
         gcn_runtime_info runtime;
         gcn_runtime_info_from_regs(state->registers, REGISTERS, stage, catalog_stage(stage), &profile, &runtime);
@@ -148,7 +168,7 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
         }
     }
     if (program.missed++ < EXPORTS) shader_export(state, stage, out->code, out->user);
-    if (program.missed == 1 && missing++ < 200) say("missing shader %016llx stage %u, %zu variants known", hash, stage, program.variants.size());
+    if (program.missed == 1 && missing++ < 200) say("missing shader %016llx stage %u, %zu variants known", program.hash, stage, program.variants.size());
     return false;
 }
 
