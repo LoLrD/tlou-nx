@@ -73,7 +73,7 @@ struct Stage {
 };
 
 extern id<MTLDevice> device;
-extern u64 watched_frame, shader_running, batch_number, frame_number, work_order, waited_time, waited_count;
+extern u64 watched_frame, shader_running, batch_number, frame_number, work_order, waited_time, waited_count, flying_most;
 
 id<MTLRenderCommandEncoder> render_encoder(MTLRenderPassDescriptor *pass);
 id<MTLRenderCommandEncoder> render_current(void);
@@ -88,6 +88,8 @@ void use_guest_memory(id<MTLCommandEncoder> encoder, bool write);
 Span guest_pages(void);
 void guest_written(u64 at, u64 size);
 void guest_wait(u64 at, u64 size);
+const void *guest_latest(u64 at, u64 size);
+void guest_copying(u64 to, u64 from, u64 size);
 bool guest_read(void *context, u64 at, void *out, u64 size);
 void guest_reads_begin(void);
 bool guest_read_ready(void *context, u64 at, void *out, u64 size);

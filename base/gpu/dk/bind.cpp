@@ -21,8 +21,8 @@ void constants_fill(Span block, u32 at, u64 from, u64 room, u32 bytes) {
     u32 inside = (u32)std::min<u64>(room, bytes);
     if (inside < bytes) memset(block.cpu + at + inside, 0, bytes - inside);
     if (!inside) return;
-    if (!guest_pending(from, inside)) {
-        memcpy(block.cpu + at, (const void *)from, inside);
+    if (const void *latest = guest_latest(from, inside)) {
+        memcpy(block.cpu + at, latest, inside);
         return;
     }
     DkGpuAddr source = guest_gpu(from, inside, false);
@@ -112,8 +112,9 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
                 break;
             }
             if (!found) break;
-            if (shader->fast && pack->wide >> slot & 1 && about.base_address & 12 && !(about.base_address & 3) && !binding.is_written && size <= COPIED_MOST && !guest_pending(about.base_address, size)) {
-                extents[slot] = {upload((const void *)about.base_address, size).gpu, size};
+            const void *latest = shader->fast && pack->wide >> slot & 1 && about.base_address & 12 && !(about.base_address & 3) && !binding.is_written && size <= COPIED_MOST ? guest_latest(about.base_address, size) : nullptr;
+            if (latest) {
+                extents[slot] = {upload(latest, size).gpu, size};
                 if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = size;
                 break;
             }

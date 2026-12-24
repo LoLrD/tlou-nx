@@ -425,17 +425,21 @@ void guest_written(u64 at, u64 size) {
     images_written(at, size);
 }
 
-bool guest_pending(u64 at, u64 size) { return pending.batch(at, size, batch_done()); }
+const void *guest_latest(u64 at, u64 size) { return pending.latest(at, size, batch_done()); }
+void guest_copying(u64 to, u64 from, u64 size) { pending.copying(to, from, size, batch_done()); }
 
 void guest_reads_begin(void) { pending.mapped(guest_mappings_version()); }
 
 bool guest_read_ready(void *context, u64 at, void *out, u64 size) {
-    if (!pending.is_calm(at, size)) {
-        if (!guest_present(at, size)) return false;
-        guest_wait(at, size);
+    if (pending.is_calm(at, size)) {
+        if (size == 4) memcpy(out, (const void *)at, 4);
+        else memcpy(out, (const void *)at, size);
+        return true;
     }
-    if (size == 4) memcpy(out, (const void *)at, 4);
-    else memcpy(out, (const void *)at, size);
+    if (!guest_present(at, size)) return false;
+    const void *from = guest_latest(at, size);
+    if (!from) guest_wait(at, size), from = (const void *)at;
+    memcpy(out, from, size);
     return true;
 }
 

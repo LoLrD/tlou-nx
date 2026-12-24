@@ -9,7 +9,7 @@
 #include "../pm4/pending.h"
 
 id<MTLDevice> device;
-u64 watched_frame, shader_running, batch_number = 1, frame_number = 1, work_order = 1, waited_time, waited_count;
+u64 watched_frame, shader_running, batch_number = 1, frame_number = 1, work_order = 1, waited_time, waited_count, flying_most;
 
 namespace {
 
@@ -111,6 +111,7 @@ void render_submit(void) {
         used.swap(arenas);
         u64 number = batch_number++;
         pending.finished(completed.load());
+        flying_most = std::max(flying_most, number - completed.load());
         [commands addCompletedHandler:^(id<MTLCommandBuffer> buffer) { completed_batch(buffer, number, list, used); }];
         [commands commit];
         commands = nil;
@@ -235,6 +236,9 @@ void guest_wait(u64 at, u64 size) {
     ++waited_count;
 }
 
+const void *guest_latest(u64 at, u64 size) { return pending.latest(at, size, completed.load()); }
+void guest_copying(u64 to, u64 from, u64 size) { pending.copying(to, from, size, completed.load()); }
+
 static u64 words_read, words_checked, words_wrong;
 
 static void read_check(u64 at, const void *out, u64 size) {
@@ -253,11 +257,10 @@ void guest_reads_begin(void) { pending.mapped(guest_mappings_version()); }
 
 bool guest_read_ready(void *context, u64 at, void *out, u64 size) {
     static const bool check = option(SET_CHECK_READS);
-    if (!pending.is_calm(at, size)) {
-        if (!guest_present(at, size)) return false;
-        guest_wait(at, size);
-    }
-    memcpy(out, (const void *)at, size);
+    if (!guest_present(at, size)) return false;
+    const void *from = guest_latest(at, size);
+    if (!from) guest_wait(at, size), from = (const void *)at;
+    memcpy(out, from, size);
     if (check) read_check(at, out, size);
     return true;
 }

@@ -26,7 +26,11 @@ void waits_print(void) {
     time = waited_time, count = waited_count, frame = frame_number;
 }
 
-bool buffer_copy(Stage &stage) {
+struct Copy {
+    u64 to, from, size;
+};
+
+bool buffer_copy(Stage &stage, u32 count, Copy &copy) {
     gcn_buffer_desc ends[2] = {};
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
         const gcn_buffer_binding &binding = stage.shader->buffers[k];
@@ -37,6 +41,7 @@ bool buffer_copy(Stage &stage) {
     if (!ends[0].size_bytes || ends[0].size_bytes != ends[1].size_bytes) return false;
     if (images_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes)) return true;
     meta_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes);
+    if (count * 4ull >= ends[0].size_bytes) copy = {ends[1].base_address, ends[0].base_address, ends[0].size_bytes};
     return false;
 }
 
@@ -124,8 +129,9 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     static Stage stage;
     static Bound bound;
     if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
-    bool copies = gpu_shader_copies(stage.shader->info.pgm_hash);
-    if (copies && buffer_copy(stage)) return;
+    u32 copies = gpu_shader_copies(stage.shader->info.pgm_hash, stage.user);
+    Copy copy = {};
+    if (copies && buffer_copy(stage, copies, copy)) return;
     bound.written.clear();
     bound.sampled.clear();
     textures_prepare(stage, bound);
@@ -141,6 +147,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     }
     DkGpuAddr indirect = 0;
     if (!groups && (indirect = guest_gpu(arguments, 12, false)) == DK_GPU_ADDR_INVALID) return void(++skipped[SKIP_KIND]);
+    if (copy.size) guest_copying(copy.to, copy.from, copy.size);
     bool aligned = stage_bind(state, stage, bound, DkStage_Compute);
     if (!groups) hazards.range(arguments, 12, false);
     hazards_place(!groups);

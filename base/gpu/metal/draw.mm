@@ -192,11 +192,16 @@ void stage_trace(Stage &stage, const char *what, u32 count) {
 void waits_print(void) {
     static u64 time, count, frame;
     double frames = (double)(frame_number - frame);
-    say("data waits: %.2f a frame, %.2f ms a frame", (double)(waited_count - count) / frames, (double)(waited_time - time) / 1e6 / frames);
+    say("data waits: %.2f a frame, %.2f ms a frame; at most %llu batches in flight", (double)(waited_count - count) / frames, (double)(waited_time - time) / 1e6 / frames, flying_most);
+    flying_most = 0;
     time = waited_time, count = waited_count, frame = frame_number;
 }
 
-bool buffer_copy(Stage &stage) {
+struct Copy {
+    u64 to, from, size;
+};
+
+bool buffer_copy(Stage &stage, u32 count, Copy &copy) {
     gcn_buffer_desc ends[2] = {};
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
         const gcn_buffer_binding &binding = stage.shader->buffers[k];
@@ -207,6 +212,7 @@ bool buffer_copy(Stage &stage) {
     if (!ends[0].size_bytes || ends[0].size_bytes != ends[1].size_bytes) return false;
     if (images_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes)) return true;
     meta_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes);
+    if (count * 4ull >= ends[0].size_bytes) copy = {ends[1].base_address, ends[0].base_address, ends[0].size_bytes};
     return false;
 }
 
@@ -301,8 +307,9 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         Stage stage = {};
         if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
         shader_running = stage.shader->number;
-        bool copies = gpu_shader_copies(stage.shader->info.pgm_hash);
-        if (copies && buffer_copy(stage)) return;
+        u32 copies = gpu_shader_copies(stage.shader->info.pgm_hash, stage.user);
+        Copy copy = {};
+        if (copies && buffer_copy(stage, copies, copy)) return;
         Bound bound = {};
         textures_prepare(stage, bound);
         layers_settle(bound);
@@ -318,6 +325,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         stage_trace(stage, "dispatch", groups ? groups[0] * groups[1] * groups[2] : 0);
         id<MTLComputeCommandEncoder> to = compute_encoder();
         [to setComputePipelineState:stage.shader->compute];
+        if (copy.size) guest_copying(copy.to, copy.from, copy.size);
         buffers_bind(state, stage, to, true, [&](id<MTLBuffer> buffer, u64 offset, u32 slot) { [to setBuffer:buffer offset:offset atIndex:slot]; });
         for (u32 k = 0; k < stage.shader->info.msl_num_textures && k < 128; ++k)
             if (bound.textures[k]) [to setTexture:bound.textures[k] atIndex:k];
