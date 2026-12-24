@@ -16,11 +16,14 @@ KINDS = {
 TROUBLE = re.compile(r"STAND TROUBLE (\w+): (.*)")
 TIME = re.compile(r"^\[ *(\d+\.\d+)\]")
 COUNTS = re.compile(r"STAND: (\d+ draws, .*)")
-LAST_SECONDS = 30
-SHADERS = {"the shaders of the whole game": "shaders: the whole set from", "the small set of the program": "shaders: no whole set at"}
+RUNS = {
+    "whole": ("the shaders of the whole game", r"shaders: the whole set from", 30),
+    "small": ("the small set of the program", r"shaders: no whole set at", 30),
+    "long": ("few shaders kept, the long way", r"made and [1-9]\d* dropped", 200),
+}
 
 
-def judge(journal: Path, stages: list[list[str]], shaders: str) -> bool:
+def judge(journal: Path, stages: list[list[str]], title: str, needed: str, least: int) -> bool:
     lines = journal.read_text(errors="replace").splitlines()
     text = "\n".join(lines)
     reasons = {}
@@ -29,8 +32,8 @@ def judge(journal: Path, stages: list[list[str]], shaders: str) -> bool:
     for line in lines:
         if re.search(r"\] (?:STOP|CRASH):|ASSERTION", line):
             reasons.setdefault("the port stopped", []).append(line)
-    if SHADERS[shaders] not in text:
-        reasons.setdefault(f"the run did not take {shaders}", []).append("; ".join(re.findall(r"shaders: (.* (?:small|whole) .*)", text)) or "the journal does not say what it took")
+    if not re.search(needed, text):
+        reasons.setdefault("the journal does not show what this run is for", []).append(f"no line like {needed}")
     now, reached, last, last_at = 0.0, {}, "no commands were counted", 0.0
     for line in lines:
         found = TIME.match(line)
@@ -43,12 +46,12 @@ def judge(journal: Path, stages: list[list[str]], shaders: str) -> bool:
     last_stage = stages[-1][0]
     if last_stage not in reached:
         reasons.setdefault(f"the run did not get to \"{last_stage}\", so it proves nothing about it", []).append("reached: " + (", ".join(reached) or "nothing"))
-    elif last_at - reached[last_stage] < LAST_SECONDS:
-        reasons.setdefault(f"the GPU worked too little in \"{last_stage}\"", []).append(f"{max(last_at - reached[last_stage], 0):.0f} s of {LAST_SECONDS}")
+    elif last_at - reached[last_stage] < least:
+        reasons.setdefault(f"the GPU worked too little in \"{last_stage}\"", []).append(f"{max(last_at - reached[last_stage], 0):.0f} s of {least}")
     jobs = re.findall(r"STAND JOB (\w+): (\d+) runs", text)
     if not jobs:
         reasons.setdefault("no compute shader ran, so writes past buffers were not looked for", []).append("see out/stand/code")
-    print(f"\nWith {shaders}:")
+    print(f"\nWith {title}:")
     for name, _ in stages:
         print(f"  {name}: {f'{reached[name]:.0f} s' if name in reached else 'not reached'}")
     print(f"  by {last_at:.0f} s: {last}")
@@ -63,9 +66,13 @@ def judge(journal: Path, stages: list[list[str]], shaders: str) -> bool:
     return not reasons
 
 
+def stages_of(path: str) -> list[list[str]]:
+    return [line.split("|") for line in Path(path).read_text().splitlines()]
+
+
 def main() -> int:
-    stages = [line.split("|") for line in Path(sys.argv[1]).read_text().splitlines()]
-    good = [judge(Path(journal), stages, shaders) for journal, shaders in zip(sys.argv[2:], SHADERS)]
+    usual, long = stages_of(sys.argv[2]), stages_of(sys.argv[3])
+    good = [judge(Path(f"{sys.argv[1]}-{name}/stdout.txt"), long if name == "long" else usual, *about) for name, about in RUNS.items()]
     print("\nYES: this build may go to the console" if all(good) else "\nNO: do not put this build on the console")
     return not all(good)
 

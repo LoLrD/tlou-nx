@@ -12,7 +12,7 @@
 namespace {
 
 constexpr u32 KEPT = 512, CODE_BLOCK = 4 << 20, SIMILAR = 16, DROPS = 8, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
-constexpr u64 IDLE_FRAMES = 1800, IDLE_LOOK = 60;
+constexpr u64 IDLE_LOOK = 60;
 
 struct Program {
     std::vector<Built *> variants;
@@ -145,7 +145,10 @@ void drop(Program &program) {
 
 u64 loaded(void) { return built_count - dropped_count; }
 
-bool idle(const Program &program) { return program.filled && program.used + IDLE_FRAMES < frame_number; }
+bool idle(const Program &program) {
+    static const u64 frames = option(SET_SHADERS_IDLE);
+    return program.filled && program.used + frames < frame_number;
+}
 
 Program *program_ready(Program *program, u64 code) {
     program->used = frame_number;

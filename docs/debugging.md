@@ -40,7 +40,8 @@ packing, the stand refuses texts of another pack.
 The command first makes sure that the code here is the code of that build and that its translator is the one that made the shaders:
 otherwise the port stops at the first shader. Then it builds this folder for the Mac with the renderer of the Switch and deko3d, and puts
 a program in the place of the GPU. The game plays its scenario from the title screen to the first room, once with the
-shaders of the whole game from `all.bin` and once with the small set of the program. The stand
+shaders of the whole game from `all.bin` and once with the small set of the program. A third run starts on the road and keeps only 300
+shaders and only for 60 frames, so that they leave memory and come back. The stand
 
 - runs every command word, compares it with what it was when it was sent, and watches whether an old one could still be in the cache;
 - checks that buffers, constants, pictures, targets, copies and indices lie in memory the GPU was given and end inside it, that wide
@@ -48,8 +49,8 @@ shaders of the whole game from `all.bin` and once with the small set of the prog
 - really runs the compute shaders that write buffers, on the data of the game, and checks every address they touch.
 
 The last line is `YES` or `NO`. `NO` also comes when the game did not get to the room or the GPU worked in it for less than 30 seconds:
-then nothing is known about it. It takes about six minutes and a place in the queue. `INPUT` names another way through the game,
-`STAND_PIECE_US` the speed of the GPU. To see that it still notices: `STAND_BREAK_DRAW=3000` or `STAND_BREAK_JOB=6000` breaks one call
+then nothing is known about it. It takes about twelve minutes and a place in the queue.
+`STAND_PIECE_US` is the speed of the GPU. To see that it still notices: `STAND_BREAK_DRAW=3000` or `STAND_BREAK_JOB=6000` breaks one call
 on purpose, and `out/stand/gpu-stop.bin` is then a record for `stopped.py`. Memory gets the same GPU addresses as on the console. Shaders
 that are missing in the pack are saved in `export` of the user folder, as on the console.
 
