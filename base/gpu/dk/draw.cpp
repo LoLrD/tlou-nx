@@ -2,11 +2,13 @@
 
 #include <algorithm>
 
+#include "../shader/effect.h"
+
 Late<Stage> late;
 
 namespace {
 
-enum { SKIP_SHADER, SKIP_TARGET, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE, SKIPS };
+enum { SKIP_SHADER, SKIP_TARGET, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE, SKIP_EFFECT, SKIPS };
 
 u64 skipped[SKIPS], drawn, dispatched, dispatched_fast, unaligned, programs_kept, far_away;
 
@@ -40,6 +42,14 @@ void images_fill(Stage &stage, const u32 *groups) {
 struct Copy {
     u64 to, from, size;
 };
+
+Image *image_first(Stage &stage, bool written) {
+    for (size_t k = 0; k < stage.shader->images.size(); ++k) {
+        u32 words[8];
+        if (stage.shader->images[k].is_storage == written && gcn_shader_fetch_image_sharp(stage.shader->shader, (u32)k, stage.flat.data(), words)) return image_of(words, written).image;
+    }
+    return nullptr;
+}
 
 bool buffer_copy(Stage &stage, u32 count, Copy &copy) {
     gcn_buffer_desc ends[2] = {};
@@ -189,6 +199,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     static Stage stage;
     static Bound bound;
     if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
+    if (effect_skip(stage.shader->info.pgm_hash, stage.flat.data(), [&](bool written) { return image_first(stage, written); })) return void(++skipped[SKIP_EFFECT]);
     u32 copies = gpu_shader_copies(stage.shader->info.pgm_hash, stage.user);
     Copy copy = {};
     if (copies && buffer_copy(stage, copies, copy)) return;
@@ -223,8 +234,8 @@ void render_present(const Screen *screen) {
     gpu_watch();
     static u64 every = option(SET_PRINT_EVERY);
     if (frame_number % every) return;
-    say("frame %llu: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[SKIP_SHADER], skipped[SKIP_TARGET], skipped[SKIP_STAGES],
-        skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE]);
+    say("frame %llu: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, stages %llu, kind %llu, empty %llu, mode %llu, empty effects %llu", frame_number, drawn, dispatched, skipped[SKIP_SHADER], skipped[SKIP_TARGET], skipped[SKIP_STAGES],
+        skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE], skipped[SKIP_EFFECT]);
     say("waits: %llu of %llu calls had to wait, %llu in full; %llu states and %llu programs kept, %llu waits for the recorder, %llu constants copied by the GPU", hazards.placed, hazards.asked, waits_full, states_kept, programs_kept, stream_waits(), constants_copied);
     say("fast compute: %llu of %llu dispatches, %llu kept from it by an address", dispatched_fast, dispatched, unaligned);
     say("far depth: %llu quads left out", far_away);

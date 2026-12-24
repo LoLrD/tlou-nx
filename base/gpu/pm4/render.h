@@ -58,6 +58,11 @@ u32 gpu_shader_copies(u64 hash, const u32 *user);
 u32 gpu_shader_fills(u64 hash, const u32 *user, u32 *value);
 const SkinShader *gpu_shader_skin(u64 hash);
 const FarShader *gpu_shader_far(u64 hash);
+
+typedef enum { EFFECT_NONE, EFFECT_FIRST, EFFECT_INSIDE, EFFECT_SOURCE, EFFECT_LAST } EffectStep;
+
+EffectStep gpu_effect_step(u64 hash);
+bool gpu_effect_empty(const u32 *flat);
 bool guest_mapping(u64 at, u64 *start, u64 *end);
 u64 guest_mappings_version(void);
 

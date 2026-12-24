@@ -4,6 +4,8 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "../shader/effect.h"
+
 Hazards hazards;
 u64 drawn;
 Late<Stage> late;
@@ -12,7 +14,7 @@ namespace {
 
 using AmdGpu::PrimitiveType;
 
-enum { SKIP_SHADER, SKIP_TARGET, SKIP_PIPELINE, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE };
+enum { SKIP_SHADER, SKIP_TARGET, SKIP_PIPELINE, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE, SKIP_EFFECT };
 
 u64 skipped[16], dispatched, far_away, scene_since;
 id<MTLBuffer> global_store, fault_store, zeros;
@@ -216,6 +218,14 @@ struct Copy {
     u64 to, from, size;
 };
 
+Image *image_first(Stage &stage, bool written) {
+    for (size_t k = 0; k < stage.shader->images.size(); ++k) {
+        u32 words[8];
+        if (stage.shader->images[k].is_storage == written && gcn_shader_fetch_image_sharp(stage.shader->shader, (u32)k, stage.flat.data(), words)) return image_of(words, written).image;
+    }
+    return nullptr;
+}
+
 bool buffer_copy(Stage &stage, u32 count, Copy &copy) {
     gcn_buffer_desc ends[2] = {};
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
@@ -392,6 +402,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (groups && (!groups[0] || !groups[1] || !groups[2])) return;
         Stage stage = {};
         if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
+        if (effect_skip(stage.shader->info.pgm_hash, stage.flat.data(), [&](bool written) { return image_first(stage, written); })) return void(++skipped[SKIP_EFFECT]);
         shader_running = stage.shader->number;
         u32 copies = gpu_shader_copies(stage.shader->info.pgm_hash, stage.user);
         Copy copy = {};
@@ -442,8 +453,8 @@ void render_present(const Screen *screen) {
         char name[64];
         snprintf(name, sizeof name, "/%06llu.png", frame_number);
         image_save(image->texture, !(screen->format & 0x2200), (folder + name).c_str(), true);
-        say("frame %llu saved: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, pipeline %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[0], skipped[1],
-            skipped[2], skipped[3], skipped[4], skipped[5], skipped[6]);
+        say("frame %llu saved: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, pipeline %llu, stages %llu, kind %llu, empty %llu, mode %llu, empty effects %llu", frame_number, drawn, dispatched, skipped[0], skipped[1],
+            skipped[2], skipped[3], skipped[4], skipped[5], skipped[6], skipped[7]);
         say("waits: %llu of %llu calls had to wait", hazards.placed, hazards.asked);
         say("far depth: %llu quads left out", far_away);
         waits_print();

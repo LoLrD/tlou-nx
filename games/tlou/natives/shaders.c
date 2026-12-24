@@ -2,6 +2,7 @@
 #include "../../../base/gpu/shader/edit.h"
 
 enum { COPY_WORDS = 0x82C46B8B, COPY_FEW_WORDS = 0x3F8BAC22, COUNT = 6, FILL = 0x3F8640E, FILL_BYTES = 8, VALUE = 4 };
+enum { DEPTH_BLUR_FIRST = 0xE772672A, DEPTH_BLUR_ACROSS = 0x1C79578B, DEPTH_BLUR_DOWN = 0x0506B946 };
 
 const ShaderEdit shader_edits[] = {{0x42CB16A5, 69, 0x00060010, 0x00060F10}};
 const u32 shader_edit_count = sizeof shader_edits / sizeof *shader_edits;
@@ -23,4 +24,19 @@ u32 gpu_shader_copies(u64 hash, const u32 *user) { return hash == COPY_WORDS || 
 u32 gpu_shader_fills(u64 hash, const u32 *user, u32 *value) {
     *value = user[VALUE];
     return hash == FILL && user[VALUE] == user[VALUE + 1] ? FILL_BYTES : 0;
+}
+
+EffectStep gpu_effect_step(u64 hash) {
+    static const u32 inside[] = {0x87B83D2B, 0x3D93B98C, 0x619CC0F6, 0xD2EA072C, 0xA9205019, 0xB220BBCA, 0x1AB61E6D, 0xACA0953E, 0x55B99965};
+    if (hash == DEPTH_BLUR_FIRST) return EFFECT_FIRST;
+    if (hash == DEPTH_BLUR_ACROSS) return EFFECT_SOURCE;
+    if (hash == DEPTH_BLUR_DOWN) return EFFECT_LAST;
+    for (u32 k = 0; k < sizeof inside / sizeof *inside; ++k)
+        if (inside[k] == hash) return EFFECT_INSIDE;
+    return EFFECT_NONE;
+}
+
+bool gpu_effect_empty(const u32 *flat) {
+    const float *widest = (const float *)&flat[52];
+    return widest[0] == 0 && widest[1] == 0;
 }

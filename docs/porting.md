@@ -49,8 +49,9 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 
 `games/<name>/natives` is C linked into the program. It must define `game_patch`, `game_report`, `gpu_shader_copies`,
 `shader_edits`, `game_settings` and `game_items`, the entries of its own in the menu; empty bodies are fine to begin with. A
-replaced function is `GUEST Ret f_<7 digits>(…)`. `shader_edits` changes single words of the game's shaders by hash, for the Mac
-and for `tools/shaders/pack.sh`.
+replaced function is `GUEST Ret f_<7 digits>(…)`. `gpu_effect_step` names the shaders of an effect and `gpu_effect_empty` tells
+from its constants that it changes nothing: the renderer then copies the picture instead (`SKIP_EMPTY_EFFECTS`).
+`shader_edits` changes single words of the game's shaders by hash, for the Mac and for `tools/shaders/pack.sh`.
 
 ## 2. Code
 
