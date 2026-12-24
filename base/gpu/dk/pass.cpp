@@ -131,6 +131,10 @@ bool pass_continues(const Pass &pass, const Bound *bounds) {
 }
 
 void pass_begin(const Pass &pass) {
+    u32 clears = pass.depth.clear;
+    for (const Target &color : pass.colors) clears += color.clear;
+    batch_open();
+    gpu_call(0, CALL_PASS, clears, pass.width, pass.height);
     for (const Target &color : pass.colors)
         if (color.image) hazards.image(color.image->marks, Use::Draw);
     if (pass.depth.image) hazards.image(pass.depth.image->marks, Use::Draw);

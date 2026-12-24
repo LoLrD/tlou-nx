@@ -99,7 +99,7 @@ u8 *mapped;
 SystemMap *maps;
 u64 mapped_chunks, image_bytes, arena_count;
 bool lists_known, light_cache;
-constexpr u32 CALLS = 65536, CALLS_APART = 16, CALLS_SHOWN = 40, PASSED = 2 * sizeof(Stamp);
+constexpr u32 CALLS = 65536, CALLS_SHOWN = 40, CALLS_BEFORE = 12, PASSED = 2 * sizeof(Stamp);
 Call calls[CALLS];
 u32 calls_made, calls_marked;
 bool computed;
@@ -215,9 +215,11 @@ void batch_dissect(const Batch *batch) {
     system_gpu_problem(text, sizeof text);
     say("the GPU stopped: %s; batch %llu, %u of %u calls surely finished", text, batch->number, passed - batch->first_call, batch->last_call - batch->first_call);
     std::string all;
-    for (u32 k = passed; k != batch->last_call && k - passed < CALLS_SHOWN; ++k) {
+    u32 before = std::min(passed - batch->first_call, CALLS_BEFORE);
+    for (u32 k = passed - before; k != batch->last_call && k - passed + before < CALLS_SHOWN; ++k) {
         const Call &call = calls[k % CALLS];
-        snprintf(text, sizeof text, "  call %u: %s %016llx, vertex shader %016llx, count %u, %ux%u\n", k - batch->first_call, call.vertex ? "draw" : "compute", call.hash, call.vertex, call.count, call.width, call.height);
+        const char *kind = call.vertex == CALL_COMPUTE ? "compute" : call.vertex == CALL_PASS ? "pass" : "draw";
+        snprintf(text, sizeof text, "  call %u%s: %s %016llx, vertex shader %016llx, count %u, %ux%u\n", k - batch->first_call, k == passed ? " <- not finished" : "", kind, call.hash, call.vertex, call.count, call.width, call.height);
         all += text;
     }
     host_log(all.data(), all.size());
@@ -690,7 +692,7 @@ void gpu_stamp(u64 hash, u32 stage, u32 width, u32 height) {
 }
 
 void gpu_call(u64 hash, u64 vertex, u32 count, u32 width, u32 height) {
-    if (computed == !!vertex || calls_made - calls_marked >= (computed ? CALLS : CALLS_APART)) {
+    if (computed == !!vertex || (vertex && calls_made != calls_marked)) {
         put([made = calls_made, at = current->stamps.gpu + PASSED](DkCmdBuf to) { dkCmdBufReportValue(to, made, at); });
         calls_marked = calls_made;
         computed = !vertex;
