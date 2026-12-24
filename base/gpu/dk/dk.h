@@ -81,7 +81,7 @@ struct Stage {
 };
 
 extern DkDevice device;
-extern u64 batch_number, frame_number, work_order, waited_time, waited_count;
+extern u64 batch_number, frame_number, work_order, waited_time, waited_count, waits_full;
 extern Hazards hazards;
 
 void batch_open(void);

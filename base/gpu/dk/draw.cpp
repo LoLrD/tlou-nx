@@ -77,7 +77,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
     if (pass.depth.image) hazards.image(pass.depth.image->marks, pass.depth_write || registers.depth_control.stencil_enable ? Use::Draw : Use::Sample);
     if (draw->indexed) hazards.range(index_at, index_size, false);
     if (draw->indirect) hazards.range(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20), false);
-    hazards_place(draw->indirect || draw->indexed);
+    hazards_place(draw->indirect);
     gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
     state_set(registers, pass);
     const DkShader *vertex = &stages[0].shader->code, *fragment = stages[1].shader ? &stages[1].shader->code : NULL;
@@ -162,7 +162,7 @@ void render_present(const Screen *screen) {
     if (frame_number % every) return;
     say("frame %llu: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[SKIP_SHADER], skipped[SKIP_TARGET], skipped[SKIP_STAGES],
         skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE]);
-    say("waits: %llu of %llu calls had to wait; %llu states kept, %llu waits for the recorder, %llu constants copied by the GPU", hazards.placed, hazards.asked, states_kept, stream_waits(), constants_copied);
+    say("waits: %llu of %llu calls had to wait, %llu in full; %llu states kept, %llu waits for the recorder, %llu constants copied by the GPU", hazards.placed, hazards.asked, waits_full, states_kept, stream_waits(), constants_copied);
     say("fast compute: %llu of %llu dispatches, %llu kept from it by an address", dispatched_fast, dispatched, unaligned);
     waits_print();
     render_print();

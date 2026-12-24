@@ -13,7 +13,7 @@
 #include "system.h"
 
 DkDevice device;
-u64 batch_number = 1, frame_number = 1, work_order = 1, waited_time, waited_count;
+u64 batch_number = 1, frame_number = 1, work_order = 1, waited_time, waited_count, waits_full;
 Hazards hazards;
 
 namespace {
@@ -286,6 +286,7 @@ void image_drop(DkImage *image) {
 }
 
 static void barrier_emit(bool full) {
+    waits_full += full;
     put([=](DkCmdBuf to) { dkCmdBufBarrier(to, full ? DkBarrier_Full : DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | (full ? DkInvalidateFlags_L2Cache : 0)); });
 }
 
