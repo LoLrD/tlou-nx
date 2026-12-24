@@ -6,6 +6,8 @@
 #include <string.h>
 #include <unordered_map>
 
+#include "../../menu/panel.h"
+
 #import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
 
@@ -85,6 +87,7 @@ void load(Image *image) {
         Span span = upload_room(slice * level.slices, &data);
         if (image->filled) std::fill_n((u32 *)data, (slice * level.slices + 3) / 4, image->fill);
         else for (u32 s = 0; s < level.slices; ++s) surface_read(&surface, &level, from, s, data + slice * s, row);
+        if (!k) picture_loaded(image->address, surface.width, surface.height, surface.bits, data, row);
         u32 width = surface.width >> k ? surface.width >> k : 1, height = surface.height >> k ? surface.height >> k : 1;
         MTLBlitOption how = image->format == MTLPixelFormatDepth32Float_Stencil8 ? MTLBlitOptionDepthFromDepthStencil : MTLBlitOptionNone;
         for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s)
@@ -620,6 +623,8 @@ void image_save(id<MTLTexture> texture, bool reversed, const char *path, bool pa
     CGContextRelease(context);
     CGColorSpaceRelease(space);
 }
+
+void render_reload(u64 at, u64 size) { images_written(at, size); }
 
 void images_written(u64 at, u64 size) {
     overlapping(at, size, [&](Image *image) {

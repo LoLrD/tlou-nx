@@ -50,6 +50,7 @@ void render_pace(void);
 void render_drain(void);
 void render_present(const Screen *screen);
 void render_print(void);
+void render_reload(u64 at, u64 size);
 
 void gpu_label_write(u64 at, u32 kind, u64 value);
 void gpu_event(u64 id);

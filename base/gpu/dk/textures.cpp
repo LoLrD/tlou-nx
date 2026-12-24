@@ -5,6 +5,8 @@
 #include <string.h>
 #include <unordered_map>
 
+#include "../../menu/panel.h"
+
 namespace {
 
 using AmdGpu::DataFormat;
@@ -106,6 +108,7 @@ void load(Image *image) {
             Span span = upload_room(slice * level.slices, &data);
             if (image->filled) std::fill_n((u32 *)data, (slice * level.slices + 3) / 4, image->fill);
             else for (u32 s = 0; s < level.slices; ++s) surface_read(&surface, &level, from, s, data + slice * s, row);
+            if (!k) picture_loaded(image->address, surface.width, surface.height, surface.bits, data, row);
             for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s) {
                 DkImageView view = part(image, k, s);
                 DkImageRect rect = {0, 0, 0, shrink(surface.width, k), shrink(surface.height, k), surface.volume ? level.slices : 1};
@@ -666,6 +669,8 @@ u32 sampler_of(const u32 *words, bool compare) {
     made.compareOp = (DkCompareOp)(about.depth_compare_func + 1);
     return at->second = descriptor_sampler(made);
 }
+
+void render_reload(u64 at, u64 size) { images_written(at, size); }
 
 void images_written(u64 at, u64 size) {
     overlapping(at, size, [&](Image *image) {

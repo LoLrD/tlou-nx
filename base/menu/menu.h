@@ -30,6 +30,7 @@ extern const MenuItem base_items[], game_items[];
 extern const u32 base_item_count, game_item_count;
 
 void menu_frame(void);
+void icons_changed(void);
 bool menu_takes(u32 buttons, const u8 *stick);
 void panel_drawn(Panel *panel, u64 began);
 const Panel *counter_panel(void);

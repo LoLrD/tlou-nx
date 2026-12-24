@@ -13,3 +13,4 @@ void render_job(void) {}
 void render_pace(void) {}
 void render_present(const Screen *screen) {}
 void render_print(void) {}
+void render_reload(u64 at, u64 size) {}

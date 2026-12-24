@@ -100,6 +100,8 @@ static void released(PadState *out) {
     out->left[0] = out->left[1] = out->right[0] = out->right[1] = 128;
 }
 
+bool buttons_by_letter(void) { return !strcmp(option_text(SET_BUTTONS), "nintendo"); }
+
 static u32 laid(u32 buttons, bool by_letter) {
     if (!by_letter) return buttons;
     return (buttons & ~(u32)(CIRCLE | CROSS)) | (buttons & CIRCLE ? CROSS : 0) | (buttons & CROSS ? CIRCLE : 0);
@@ -113,7 +115,7 @@ static void pad_read(PadState *out) {
     out->connected = 1;
     out->connections = 1;
     out->time = host_now() / 1000;
-    bool by_letter = !strcmp(option_text(SET_BUTTONS), "nintendo");
+    bool by_letter = buttons_by_letter();
     HostPad pad;
     if (host_pad(&pad)) {
         out->buttons = laid(pad.buttons, by_letter);

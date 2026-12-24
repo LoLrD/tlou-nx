@@ -2,8 +2,9 @@
 
 const MenuItem base_items[] = {
     {PAGE_GAME, SET_BUTTONS, {"Buttons", "Кнопки"},
-     {"PS4: by place, the bottom button confirms. Nintendo: A confirms, B goes back.", "PS4: по месту, подтверждает нижняя кнопка. Nintendo: A подтверждает, B возвращает."},
-     CHOICES({"ps4", {"PS4", "PS4"}}, {"nintendo", {"Nintendo", "Nintendo"}}), false, NULL},
+     {"Nintendo: A confirms, B goes back, hints show the buttons of the console. PS4: by place, the bottom button confirms, signs of the PS4.",
+      "Nintendo: A подтверждает, B возвращает, в подсказках кнопки консоли. PS4: по месту, подтверждает нижняя, в подсказках знаки PS4."},
+     CHOICES({"nintendo", {"Nintendo", "Nintendo"}}, {"ps4", {"PS4", "PS4"}}), false, icons_changed},
     {PAGE_PICTURE, SET_FRAME_LIMIT, {"Frame limit", "Предел кадров"},
      {"The most frames a second. 30 is steadier where the game cannot hold 60.", "Больше этого кадров в секунду не будет. 30 ровнее там, где игра не держит 60."},
      CHOICES({"60", {0}}, {"30", {0}}, {"20", {0}}), false, NULL},

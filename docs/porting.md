@@ -47,11 +47,20 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 | `patches.txt` | address, old bytes, new bytes |
 | `ordered.txt` | start and end of code that needs the memory order of the PS4 |
 
-`games/<name>/natives` is C linked into the program. It must define `game_patch`, `game_report`, `gpu_shader_copies`,
-`shader_edits`, `game_settings` and `game_items`, the entries of its own in the menu; empty bodies are fine to begin with. A
-replaced function is `GUEST Ret f_<7 digits>(…)`. `gpu_effect_step` names the shaders of an effect and `gpu_effect_empty` tells
-from its constants that it changes nothing: the renderer then copies the picture instead (`SKIP_EMPTY_EFFECTS`).
-`shader_edits` changes single words of the game's shaders by hash, for the Mac and for `tools/shaders/pack.sh`.
+`games/<name>/natives` is C linked into the program. It must define all of these; empty bodies and lists are fine to begin with:
+
+| Name | What it is |
+| --- | --- |
+| `game_patch`, `game_report` | changes to the loaded image; what to print when the port stops |
+| `game_settings`, `game_items` | usual values of settings for this game; its own entries in the menu |
+| `game_icons` | the picture where the game keeps the signs of the buttons |
+| `shader_edits` | single words of the game's shaders to change by hash, for the Mac and for `tools/shaders/pack.sh` |
+| `gpu_shader_copies`, `gpu_shader_fills` | shaders that only copy a buffer or fill it with one value |
+| `gpu_shader_skin` | shaders that bend meshes, which can wait until somebody draws the mesh (`LATE_SKINNING`) |
+| `gpu_shader_far` | shaders of depth quads that may turn out to change nothing (`SKIP_FAR`) |
+| `gpu_effect_step`, `gpu_effect_empty` | the shaders of an effect, and whether its constants say it changes nothing (`SKIP_EMPTY_EFFECTS`) |
+
+A replaced function is `GUEST Ret f_<7 digits>(…)`.
 
 ## 2. Code
 
