@@ -9,17 +9,18 @@
 #include <switch.h>
 
 enum { ABORT_READ = 0x24, ABORT_WRITE = 0x25, NOT_MAPPED = 1, NOT_ALLOWED = 3 };
-enum { AREAS = 64, SPACE = 6, HEAP_ROOM = 16 << 20, HEAP_SPARE = 64 << 20, SPARES = 2048 };
+enum { AREAS = 64, SPACE = 6, HEAP_ROOM = 16 << 20, HEAP_SPARE = 64 << 20, SPARES = 2048, SLOW_TICKS = 40 };
 
 typedef struct {
     uint64_t start, end;
 } Area;
 
 extern char *fake_heap_start, *fake_heap_end;
+bool switch_memory_clear(void *at, uint64_t size);
 _Noreturn void stop(const char *format, ...);
 
 static char *heap_break, *heap_top;
-static uint32_t heap_lock, chunk_lock, changes, area_count, spare_count, last_result, faults;
+static uint32_t heap_lock, chunk_lock, changes, area_count, spare_count, last_result, faults, lost, doubted;
 static SwitchSpace space;
 static uint8_t *states;
 static void **sources;
@@ -114,7 +115,7 @@ static bool wanted(uint64_t start, uint64_t end) {
 static void chunk_map(uint64_t at, uint64_t slot) {
     void *source = chunk_take();
     if (!source) stop("out of memory: nothing left for the game at %#llx", (unsigned long long)at);
-    memset(source, 0, SWITCH_CHUNK);
+    lost += !switch_memory_clear(source, SWITCH_CHUNK);
     last_result = svcMapProcessCodeMemory(process, at, (uint64_t)source, SWITCH_CHUNK);
     if (R_SUCCEEDED(last_result)) last_result = svcSetProcessMemoryPermission(process, at, SWITCH_CHUNK, Perm_Rw);
     if (R_FAILED(last_result)) stop("the system refused memory for the game at %#llx: %#x", (unsigned long long)at, last_result);
@@ -135,12 +136,13 @@ bool switch_memory_commit(uint64_t at) {
     return ready;
 }
 
-int switch_fault(uint32_t kind, const uint64_t *frame) {
+int switch_fault(uint32_t kind, const uint64_t *frame, uint64_t ticks) {
     const uint32_t *parts = (const uint32_t *)(frame + 12);
     uint32_t reason = parts[3] >> 26, why = parts[3] >> 2 & 15;
     if (reason != ABORT_READ && reason != ABORT_WRITE) return 0;
     if ((why != NOT_MAPPED && why != NOT_ALLOWED) || !switch_memory_commit(frame[14])) return 0;
     ++faults;
+    doubted += ticks > SLOW_TICKS;
     return 1;
 }
 
@@ -171,8 +173,8 @@ void host_release(void *at, uint64_t size) { free(at); }
 
 void host_memory_describe(char *out, size_t size) {
     uint64_t game = (uint64_t)chunks_used * SWITCH_CHUNK, heap = (uint64_t)(heap_break - fake_heap_start), idle = mallinfo().fordblks;
-    snprintf(out, size, "host footprint %llu MB: game %llu MB, heap %llu MB with %llu MB idle; %llu MB left", (unsigned long long)(game + heap) >> 20, (unsigned long long)game >> 20, (unsigned long long)heap >> 20,
-             (unsigned long long)idle >> 20, (unsigned long long)(heap_top - heap_break) >> 20);
+    snprintf(out, size, "host footprint %llu MB: game %llu MB, heap %llu MB with %llu MB idle; %llu MB left; %u faults, the system lost the vector registers %u times, maybe %u more", (unsigned long long)(game + heap) >> 20, (unsigned long long)game >> 20, (unsigned long long)heap >> 20,
+             (unsigned long long)idle >> 20, (unsigned long long)(heap_top - heap_break) >> 20, faults, lost, doubted);
 }
 
 void switch_memory_describe(char *out, size_t size) {

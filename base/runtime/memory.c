@@ -91,7 +91,7 @@ void memory_print(void) {
     u64 direct = 0, soft = 0;
     for (u32 k = 0; k < physical.count; ++k) direct += physical.items[k].end - physical.items[k].start;
     for (u32 k = 0; k < flexible.count; ++k) soft += flexible.items[k].end - flexible.items[k].start;
-    char host[160];
+    char host[256];
     host_memory_describe(host, sizeof host);
     say("memory: direct %llu MB, flexible %llu MB, %u mappings, %s", direct >> 20, soft >> 20, mapped.count, host);
     game_memory_print();
