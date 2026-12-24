@@ -1,4 +1,4 @@
-#include "runtime.h"
+#include "packed.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -8,6 +8,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "../platform/packed.h"
 
 enum { FILES = 512, OPEN_CREATE = 0x200, OPEN_TRUNCATE = 0x400, OPEN_EXCLUSIVE = 0x800, OPEN_APPEND = 8, OPEN_FOLDER = 0x20000 };
 
@@ -29,6 +31,8 @@ typedef struct {
 typedef struct {
     int host;
     DIR *folder;
+    Packed *packed;
+    u64 at;
     bool used;
     char path[256];
 } File;
@@ -108,6 +112,7 @@ static i32 open_file(const char *path, i32 flags, bool posix) {
     char real[1024];
     int host = -1;
     DIR *folder = NULL;
+    Packed *packed = NULL;
     if (!guest_path(path, real, sizeof real)) {
         errno = ENOENT;
     } else {
@@ -125,6 +130,11 @@ static i32 open_file(const char *path, i32 flags, bool posix) {
             if (flags & OPEN_EXCLUSIVE) wanted |= O_EXCL;
             if (flags & OPEN_APPEND) wanted |= O_APPEND;
             host = open(real, wanted, 0644);
+            if (host < 0 && errno == ENOENT && !(flags & 3)) {
+                strlcat(real, PACKED_SUFFIX, sizeof real);
+                host = open(real, O_RDONLY);
+                if (host >= 0 && !(packed = packed_open(host))) stop("%s cannot be unpacked", real);
+            }
         }
     }
     if (option("TRACE_FILES", 0)) say("open %s flags %#x: %s", path, flags, host < 0 ? strerror(errno) : "ok");
@@ -133,7 +143,7 @@ static i32 open_file(const char *path, i32 flags, bool posix) {
     i32 id = 3;
     while (id < FILES && files[id].used) ++id;
     if (id == FILES) stop("too many open files");
-    files[id] = (File){host, folder, true, ""};
+    files[id] = (File){host, folder, packed, 0, true, ""};
     strlcpy(files[id].path, path, sizeof files[id].path);
     lock_give(&files_lock);
     return id;
@@ -142,6 +152,7 @@ static i32 open_file(const char *path, i32 flags, bool posix) {
 static i32 close_file(i32 id, bool posix) {
     File *file = file_of(id);
     if (!file) return errno = EBADF, (i32)done(-1, posix);
+    if (file->packed) packed_close(file->packed);
     int problem = file->folder ? closedir(file->folder) : close(file->host);
     file->used = false;
     return (i32)done(problem, posix);
@@ -163,9 +174,29 @@ i32 IMPORT(sceKernelOpen)(const char *path, i32 flags, u16 mode) { return open_f
 i32 IMPORT(open)(const char *path, i32 flags, u16 mode) { return open_file(path, flags, true); }
 i32 IMPORT(sceKernelClose)(i32 id) { return close_file(id, false); }
 i32 IMPORT(close)(i32 id) { return close_file(id, true); }
-i64 IMPORT(sceKernelRead)(i32 id, void *out, u64 size) { return host_memory_ready(out, size), done(read(host_file(id), out, size), false); }
-i64 IMPORT(read)(i32 id, void *out, u64 size) { return host_memory_ready(out, size), done(read(host_file(id), out, size), true); }
-i64 IMPORT(sceKernelPread)(i32 id, void *out, u64 size, i64 at) { return done(host_read_at(host_file(id), out, size, at), false); }
+
+static i64 read_file(i32 id, void *out, u64 size) {
+    File *file = file_of(id);
+    host_memory_ready(out, size);
+    if (!file || !file->packed) return read(host_file(id), out, size);
+    i64 got = packed_read(file->packed, out, size, file->at);
+    if (got > 0) file->at += (u64)got;
+    return got;
+}
+static i64 read_file_at(i32 id, void *out, u64 size, i64 at) {
+    File *file = file_of(id);
+    return file && file->packed ? packed_read(file->packed, out, size, (u64)at) : host_read_at(host_file(id), out, size, at);
+}
+static i64 seek_file(i32 id, i64 at, i32 from) {
+    File *file = file_of(id);
+    if (!file || !file->packed) return lseek(host_file(id), at, from);
+    u64 start = from == SEEK_SET ? 0 : from == SEEK_CUR ? file->at : packed_size(file->packed);
+    return (i64)(file->at = start + (u64)at);
+}
+
+i64 IMPORT(sceKernelRead)(i32 id, void *out, u64 size) { return done(read_file(id, out, size), false); }
+i64 IMPORT(read)(i32 id, void *out, u64 size) { return done(read_file(id, out, size), true); }
+i64 IMPORT(sceKernelPread)(i32 id, void *out, u64 size, i64 at) { return done(read_file_at(id, out, size, at), false); }
 i64 IMPORT(sceKernelWrite)(i32 id, const void *in, u64 size) {
     if (id == 1 || id == 2) return host_log(in, size), (i64)size;
     return done(write(host_file(id), in, size), false);
@@ -175,19 +206,32 @@ i64 IMPORT(write)(i32 id, const void *in, u64 size) {
     return done(write(host_file(id), in, size), true);
 }
 i64 IMPORT(sceKernelPwrite)(i32 id, const void *in, u64 size, i64 at) { return done(host_write_at(host_file(id), in, size, at), false); }
-i64 IMPORT(sceKernelLseek)(i32 id, i64 at, i32 from) { return done(lseek(host_file(id), at, from), false); }
-i64 IMPORT(lseek)(i32 id, i64 at, i32 from) { return done(lseek(host_file(id), at, from), true); }
+i64 IMPORT(sceKernelLseek)(i32 id, i64 at, i32 from) { return done(seek_file(id, at, from), false); }
+i64 IMPORT(lseek)(i32 id, i64 at, i32 from) { return done(seek_file(id, at, from), true); }
 i32 IMPORT(sceKernelFstat)(i32 id, GuestStat *out) {
     struct stat about;
+    const File *file = file_of(id);
     int problem = fstat(host_file(id), &about);
+    if (!problem && file && file->packed) about.st_size = (off_t)packed_size(file->packed);
     if (!problem) describe(&about, out);
     return (i32)done(problem, false);
+}
+static int stat_file(char *real, size_t room, struct stat *about) {
+    if (!stat(real, about)) return 0;
+    strlcat(real, PACKED_SUFFIX, room);
+    int file = open(real, O_RDONLY);
+    if (file < 0) return errno = ENOENT, -1;
+    PackedHead head;
+    int problem = fstat(file, about);
+    if (host_read_at(file, &head, sizeof head, 0) == sizeof head) about->st_size = (off_t)head.size;
+    close(file);
+    return problem;
 }
 i32 IMPORT(sceKernelStat)(const char *path, GuestStat *out) {
     char real[1024];
     struct stat about;
     int problem = -1;
-    if (guest_path(path, real, sizeof real)) problem = stat(real, &about);
+    if (guest_path(path, real, sizeof real)) problem = stat_file(real, sizeof real, &about);
     else errno = ENOENT;
     if (!problem) describe(&about, out);
     if (option("TRACE_FILES", 0)) say("stat %s: %s", path, problem ? strerror(errno) : "ok");
@@ -223,6 +267,8 @@ i32 IMPORT(sceKernelGetdirentries)(i32 id, u8 *out, i32 size, i64 *base) {
         long before = telldir(file->folder);
         struct dirent *entry = readdir(file->folder);
         if (!entry) break;
+        char *suffix = strstr(entry->d_name, PACKED_SUFFIX);
+        if (suffix && !suffix[sizeof PACKED_SUFFIX - 1]) *suffix = 0;
         u32 length = (u32)strlen(entry->d_name), record = (8 + length + 1 + 3) & ~3u;
         if (used + (i32)record > size) {
             seekdir(file->folder, before);

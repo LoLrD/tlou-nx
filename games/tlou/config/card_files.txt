@@ -5,10 +5,6 @@ build/ps4/main/common.psarc
 build/ps4/main/core.psarc
 build/ps4/main/movie1/camera.txt
 build/ps4/main/movie1/hom-intro.bsf
-build/ps4/main/movie1/lak-intro-david.bsf
-build/ps4/main/movie1/lak-kill-david-titles.bsf
-build/ps4/main/movie1/mal-dlc-dep-store-watergun-intro.bsf
-build/ps4/main/movie1/mal-dlc-intro.bsf
 build/ps4/main/movie1/subtitles.txt
 build/ps4/main/movie1/texture.txt
 build/ps4/main/pak32.txt
@@ -21,9 +17,7 @@ build/ps4/main/world-home-textures.psarc
 build/ps4/main/world-home.psarc
 data.psarc
 discname.txt
-eboot.bin
 patch.psarc
-sce_discmap.plt
 sce_module/libSceFios2.prx
 sce_module/libc.prx
 sce_sys/about/right.sprx
