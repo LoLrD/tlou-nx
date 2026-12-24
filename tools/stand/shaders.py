@@ -82,7 +82,7 @@ def translate(path: Path, code: str, variant: int) -> str:
     text = SHARED.sub(r"static \1 \2[\3];\n", text)
     head, main = text.split("void main()\n{", 1)
     names = {"gl_LocalInvocationID": "L.local", "gl_WorkGroupID": "L.group", "gl_LocalInvocationIndex": "L.index", "gl_SubgroupInvocationID": "(L.index & 31u)", "gl_SubgroupSize": "32u"}
-    main = body(main[:main.rindex("}")])
+    head, main = body(head), body(main[:main.rindex("}")])
     for name, value in names.items():
         main = re.sub(rf"\b{name}\b", value, main)
     main = re.sub(r"\breturn;", "co_return;", main)

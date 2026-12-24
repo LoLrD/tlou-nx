@@ -171,6 +171,7 @@ inline float fma(float a, float b, float c) { return fmaf(a, b, c); }
 inline float pow(float a, float b) { return powf(a, b); }
 inline float dot(vec3 a, vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline float dot(vec4 a, vec4 b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
+inline vec3 cross(vec3 a, vec3 b) { return make<vec3>(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
 inline bool isnan(float x) { return __builtin_isnan(x); }
 inline bool isinf(float x) { return __builtin_isinf(x); }
 inline float abs(float x) { return fabsf(x); }

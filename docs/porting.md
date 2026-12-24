@@ -129,6 +129,11 @@ the memory the translator reads) and packs them after the recorded ones; a state
 `layouts.txt` next to it lists the vertex layouts of the game, the stride of streams of three floats and of four: a vertex shader seen
 with one of them is packed with the others too, because the same mesh comes bent by a compute shader as well.
 
+The translation of a shader can be too big for the compiler of the console: a shader that keeps an array in registers and indexes it
+turns into thousands of comparisons. The log of `pack.sh` then says `scratch: … bytes`, and the console journal `has no code`. Such a
+shader can be written by hand: `games/<name>/shaders/<hash>.glsl` is compiled instead of the translation, with the same bindings,
+which `pack.sh` checks. Compare it with the original on made-up inputs before trusting it.
+
 One run writes two files. `all.bin` has everything and lies on the card beside the NRO as `<APP>-shaders.bin`; `shaders.bin` goes
 into the NRO and has the recorded shaders and the levels `SHADER_LEVELS` in `game.env` names, by the names of their archives. The
 console takes the file on the card if the same translator and packer made it, else the one in the NRO, and says which in the journal.

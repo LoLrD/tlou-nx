@@ -26,4 +26,4 @@ if [ -f "$STATES" ] && { [ ! -f "$FORESEEN/done" ] || [ ! -f "$FORESEEN/levels.t
   touch "$FORESEEN/done"
 fi
 [ -f "$STATES" ] || : > "$FORESEEN/levels.txt"
-nice -n 10 out/tools/pack out/shaders 4 "$USER_DATA/export" "$FORESEEN" "${SHADER_LEVELS:-}"
+nice -n 10 out/tools/pack out/shaders 4 "$USER_DATA/export" "$FORESEEN" "${SHADER_LEVELS:-}" "$GAME_FOLDER/shaders"

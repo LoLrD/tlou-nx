@@ -756,6 +756,24 @@ void gather(const std::filesystem::path &from, const Levels &levels, bool record
     }
 }
 
+std::unordered_map<uint64_t, std::string> own_texts;
+
+void read_own_texts(const std::filesystem::path &folder) {
+    if (!std::filesystem::exists(folder)) return;
+    for (const auto &entry : std::filesystem::directory_iterator(folder)) {
+        if (entry.path().extension() != ".glsl") continue;
+        std::ifstream file(entry.path());
+        own_texts[std::stoull(entry.path().stem().string(), nullptr, 16)] = std::string(std::istreambuf_iterator<char>(file), {});
+    }
+}
+
+const std::string &same_places(const std::string &own, const std::string &translated) {
+    static const std::regex place("layout\\((binding|local_size_x)[^\n]*");
+    for (std::sregex_iterator found(own.begin(), own.end(), place), last; found != last; ++found)
+        if (translated.find(found->str()) == std::string::npos) throw spirv_cross::CompilerError("the own text has another place: " + found->str());
+    return own;
+}
+
 const char *format_of(const uint32_t *image) {
     static const std::map<std::pair<uint32_t, uint32_t>, const char *> names = {
         {{1, 0}, "r8"}, {{2, 7}, "r16f"}, {{3, 0}, "rg8"}, {{4, 7}, "r32f"}, {{5, 7}, "rg16f"}, {{6, 7}, "r11f_g11f_b10f"}, {{10, 0}, "rgba8"}, {{12, 7}, "rgba16f"}, {{14, 7}, "rgba32f"},
@@ -805,6 +823,7 @@ void pack_one(const std::filesystem::path &path, const std::filesystem::path &fo
     try {
         made = translate(shader, info);
         name_formats(made, shader, info, input);
+        if (auto own = own_texts.find(input.name.name); own != own_texts.end()) made.glsl = same_places(own->second, made.glsl);
         std::ofstream(folder / "glsl" / (name + ".glsl")) << made.glsl;
         if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS)
             why = "limits: " + std::to_string(made.textures.size()) + " textures, " + std::to_string(made.storage.size()) + " storage images, " + std::to_string(made.buffers.size()) + " buffers";
@@ -1018,6 +1037,7 @@ int main(int, char **arguments) {
     Levels levels;
     Groups groups;
     levels.read(foreseen / "levels.txt");
+    read_own_texts(arguments[6]);
     gather(recorded, levels, true, groups);
     gather(foreseen, levels, false, groups);
     for (uint32_t part = 0; part < parts; ++part)
