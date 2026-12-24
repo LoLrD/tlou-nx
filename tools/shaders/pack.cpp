@@ -653,6 +653,7 @@ uam::Result compile_cached(const std::filesystem::path &folder, uint32_t stage, 
 Fast fast_code(const std::filesystem::path &folder, uint32_t stage, std::string glsl, size_t plain) {
     uint32_t split = groups_split(glsl);
     uam::Result result = compile_cached(folder, stage, glsl, Way::Wide);
+    if (!result.ok) fprintf(stderr, "no fast code: %.400s\n", result.log.c_str());
     if (!result.ok || scratch_of(result.dksh) > PACK_SCRATCH || (split == 1 && !result.wide && result.dksh.size() >= plain)) return {{}, 1, 0, {}};
     return {result.dksh, split, result.wide, {}};
 }

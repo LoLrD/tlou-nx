@@ -1290,6 +1290,11 @@ nv50_ir_generate_code(struct nv50_ir_prog_info *info)
    if (prog->dbgFlags & 1)
       prog->print();
 
+   if (!nv50_ir::barriersWhole(prog)) {
+      ret = -7;
+      goto out;
+   }
+
    if (!prog->registerAllocation()) {
       ret = -4;
       goto out;

@@ -1354,6 +1354,8 @@ public:
    void releaseValue(Value *);
 };
 
+bool barriersWhole(Program *);
+
 // TODO: add const version
 class Pass
 {

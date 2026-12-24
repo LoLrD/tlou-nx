@@ -232,3 +232,10 @@ only use is, and `barrier()` did not stop it: a read of shared memory or of a st
 another part of the group may have written the word already. The branch of `?:` used to end the block before that; with one select
 instead of it (`compileWide`) two of the game's compute shaders read past a barrier. Now such an expression does not pass a
 barrier or a call.
+
+tlou: **A barrier for the whole group only** (`mesa-imported/codegen/nv50_ir_barriers.cpp`, called from `nv50_ir_generate_code`).
+On Maxwell a wave waits forever at a barrier that a part of its threads, or another wave of the group, does not reach. A compute
+shader does not compile (error -7, the reason is in the log) when a barrier depends on a branch whose condition may differ inside
+the group, or when the threads such a branch parts can reach a barrier before they join again: `nv50_ir_from_tgsi.cpp` makes no
+join deeper than six branches. A word of shared memory counts as the same for the group when its address is and nothing writes shared
+memory between the two barriers around the read.
