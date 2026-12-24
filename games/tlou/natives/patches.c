@@ -1,6 +1,6 @@
 #include "runtime.h"
 
-enum { JOB_SYSTEM = 0x1AA4780, HANG_SECONDS = 0x1177810 };
+enum { JOB_SYSTEM = 0x1AA4780, HANG_SECONDS = 0x1177810, SOUND_CACHE = 0x1163FF8, ANIMATION_CACHE = 0x1164008, TEXTURE_CACHE = 0x1164018, CACHE_ENTRY = 0x40, CACHE_HEAD = 0x1000 };
 
 #define AREA_STEP (2ull << 20)
 
@@ -24,9 +24,15 @@ GUEST Ret f_0c7b920(Area *area, u64 size, u32 kind, u64 more) {
 
 const u8 *game_image(void) { return game; }
 
+static u64 cache_size(u64 blocks, u64 block) { return blocks * (block + CACHE_ENTRY) + CACHE_HEAD; }
+
 void game_patch(u8 *image) {
     game = image;
     *(float *)(image + HANG_SECONDS) = 60;
+    if (!option(SET_SMALL_FILE_CACHE)) return;
+    *(u64 *)(image + SOUND_CACHE) = cache_size(32, 512 << 10);
+    *(u64 *)(image + ANIMATION_CACHE) = cache_size(32, 512 << 10);
+    *(u64 *)(image + TEXTURE_CACHE) = cache_size(8, 1 << 20);
 }
 
 void game_report(void) {
