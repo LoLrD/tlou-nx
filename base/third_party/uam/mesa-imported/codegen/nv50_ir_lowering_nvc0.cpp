@@ -28,6 +28,8 @@
 
 #include <limits>
 
+extern "C" unsigned nv50_ir_get_banjo_flags2();
+
 namespace nv50_ir {
 
 #define QOP_ADD  0
@@ -1327,10 +1329,39 @@ NVC0LoweringPass::handleManualTXD(TexInstruction *i)
    return true;
 }
 
+static bool
+isZero(Value *value)
+{
+   Instruction *from = value->getUniqueInsn();
+   while (from && from->op == OP_MOV && !from->src(0).mod) {
+      value = from->getSrc(0);
+      from = value->getUniqueInsn();
+   }
+   return value->asImm() && !value->reg.data.u32;
+}
+
+static bool
+isFlat(const TexInstruction *txd, int dim)
+{
+   for (int c = 0; c < dim; ++c)
+      if (!isZero(txd->dPdx[c].get()) || !isZero(txd->dPdy[c].get()))
+         return false;
+   return true;
+}
+
 bool
 NVC0LoweringPass::handleTXD(TexInstruction *txd)
 {
    int dim = txd->tex.target.getDim() + txd->tex.target.isCube();
+   if ((nv50_ir_get_banjo_flags2() & 32) && isFlat(txd, dim)) {
+      for (int c = 0; c < dim; ++c) {
+         txd->dPdx[c].set(NULL);
+         txd->dPdy[c].set(NULL);
+      }
+      txd->op = OP_TEX;
+      txd->tex.levelZero = true;
+      return handleTEX(txd);
+   }
    unsigned arg = txd->tex.target.getArgCount();
    unsigned expected_args = arg;
    const int chipset = prog->getTarget()->getChipset();

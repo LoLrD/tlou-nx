@@ -21,6 +21,7 @@ extern "C" {
     X(SYSTEM, BATCHES_AHEAD, NUMBER, "3", "Switch: commands leave every millisecond only while the GPU has fewer batches than this, 0 always") \
     X(SYSTEM, RENDER_THREADS, NUMBER, "2", "Switch: 1 records GPU commands on the thread that decodes them") \
     X(SYSTEM, FAST_COMPUTE, SWITCH, "1", "Switch: read the buffers of compute shaders sixteen bytes at a time and split their groups") \
+    X(SYSTEM, FAST_PIXELS, SWITCH, "1", "Switch: use the second, faster code of pixel shaders, with small tables of game memory in constants") \
     X(SYSTEM, LIGHT_CACHE, SWITCH, "1", "Switch: write the processor cache back without dropping it, and only the first megabyte of a buffer without an end") \
     X(SYSTEM, LIGHT_WAITS, SWITCH, "1", "Switch: stop the whole GPU only for the arguments of indirect calls") \
     X(SYSTEM, LATE_SKINNING, SWITCH, "1", "Leave the meshes nobody draws unbent until somebody draws them") \

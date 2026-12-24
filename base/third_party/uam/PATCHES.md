@@ -209,6 +209,11 @@ tlou: **Storage buffers 16 to 31** (`mesa-imported/codegen/nv50_ir_lowering_nvc0
 address of buffer 16 + k is read from uniform buffer 1 instead, 16 bytes each (address, size, padding);
 the renderer fills it. Only with a constant index. Shaders with 16 buffers or fewer do not change.
 
+tlou: **Zero gradients** (`mesa-imported/codegen/nv50_ir_lowering_nvc0.cpp`, `handleTXD`). Only in `uam::compileWide`.
+SPIRV-Cross writes a shadow sample of level zero in an array as `textureGrad` with `vec2(0.0)`, GLSL having no `textureLod`
+there. `handleManualTXD` made four samples and 47 other instructions of it. With both gradients zero it is one sample of level
+zero now.
+
 tlou: **Wide reads and selects** (`uam::compileWide`; `mesa-imported/codegen/nv50_ir_peephole.cpp`,
 `mesa-imported/glsl/ast_to_hir.cpp`). Off in `uam::compile`, whose bytes stay the same.
 - `AddressMasks` drops masks and shift pairs that clear bits known to be zero and joins shifts, so the words of one element

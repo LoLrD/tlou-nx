@@ -140,9 +140,10 @@ void render_draw(const GpuState *state, const Draw *draw) {
     }
     for (const Bound &bound : bounds) layers_settle(bound);
     if (!pass_continues(pass, bounds)) pass_begin(pass);
+    const DkShader *codes[2] = {};
     auto bind = [&] {
         for (u32 k = 0; k < 2; ++k)
-            if (stages[k].shader) stage_bind(state, stages[k], bounds[k], k ? DkStage_Fragment : DkStage_Vertex);
+            if (Built *shader = stages[k].shader) codes[k] = stage_bind(state, stages[k], bounds[k], k ? DkStage_Fragment : DkStage_Vertex) && shader->fast ? shader->fast : shader->code;
         for (const Target &color : pass.colors)
             if (color.image) hazards.image(color.image->marks, Use::Draw);
         if (pass.depth.image) hazards.image(pass.depth.image->marks, pass.depth_write || registers.depth_control.stencil_enable ? Use::Draw : Use::Sample);
@@ -155,7 +156,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
     hazards_place(draw->indirect || (draw->indexed && !light));
     gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
     state_set(registers, pass);
-    programs_set(stages[0].shader->code, stages[1].shader ? stages[1].shader->code : nullptr);
+    programs_set(codes[0], codes[1]);
     DkPrimitive shape = primitive(registers.primitive_type);
     bool indexed = draw->indexed, wide = draw->index_type;
     if (indexed) put([=](DkCmdBuf to) { dkCmdBufBindIdxBuffer(to, wide ? DkIdxFormat_Uint32 : DkIdxFormat_Uint16, indices); });

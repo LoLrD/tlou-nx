@@ -34,6 +34,15 @@ void constants_fill(Span block, u32 at, u64 from, u64 room, u32 bytes) {
     ++constants_copied;
 }
 
+bool table_ready(const Stage &stage, u64 *at) {
+    const PackEntry *pack = stage.shader->pack;
+    u64 start, end;
+    if (!stage.shader->fast || !pack->table_words) return false;
+    if (pack->table_slot != PACK_POINTER) return true;
+    *at = stage.flat[pack->table_from] | (u64)stage.flat[pack->table_from + 1] << 32;
+    return !(*at & 3) && guest_mapping(*at, &start, &end) && end - *at >= pack->table_words * 4;
+}
+
 void boundless_tell(u64 hash) {
     static std::unordered_set<u64> told;
     if (told.insert(hash).second) say("shader %016llx reads a buffer without bounds, only its first megabyte is written back", hash);
@@ -91,14 +100,18 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
     push.point_size = 1;
     DkBufExtents extents[PACK_BUFFERS] = {};
     Span constants = {};
-    u32 filled = pack->flat * 4;
-    if (pack->words) {
+    u32 filled = pack->flat * 4, table = pack->table_words * 4;
+    u64 table_at = 0;
+    bool tabled = table_ready(stage, &table_at), pointed = tabled && pack->table_slot == PACK_POINTER;
+    u32 room = pack->words * 4 + (tabled ? table : 0);
+    if (room) {
         u8 *data;
-        constants = upload_room(pack->words * 4, &data);
+        constants = upload_room(room, &data);
         u32 size = std::min<u32>((u32)stage.flat.size() * 4, filled);
         memcpy(data, stage.flat.data(), size);
         memset(data + size, 0, filled - size);
     }
+    if (pointed) constants_fill(constants, pack->words * 4, table_at, table, table);
     for (u32 slot = 0; slot < pack->buffer_count; ++slot) {
         const gcn_buffer_binding &binding = shader->buffers[pack->buffers[slot]];
         extents[slot] = {global_store.gpu, 256};
@@ -117,6 +130,10 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
             if (where != DkStage_Compute && binding.is_written) late.wrote(about.base_address, size, false);
             if (bytes) {
                 constants_fill(constants, at, found ? (about.base_address & ~3ull) + first : 0, size > first ? size - first : 0, bytes);
+                break;
+            }
+            if (tabled && slot == pack->table_slot) {
+                constants_fill(constants, pack->words * 4, found ? about.base_address & ~3ull : 0, size, table);
                 break;
             }
             if (!found) break;
@@ -141,8 +158,12 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
             break;
         }
         case GCN_BUFFER_GDS: extents[slot] = {global_store.gpu, 65536}, hazards.image(global_marks, Use::Store); break;
-        case GCN_BUFFER_BDA_PAGETABLE: guest_window_ready(), hazards.everything(where == DkStage_Compute), extents[slot] = {guest_window(0), ~0u}; break;
-        case GCN_BUFFER_FAULT_BUFFER: extents[slot] = {guest_window(1), ~0u}; break;
+        case GCN_BUFFER_BDA_PAGETABLE:
+            if (!pointed) guest_window_ready(), hazards.everything(where == DkStage_Compute), extents[slot] = {guest_window(0), ~0u};
+            break;
+        case GCN_BUFFER_FAULT_BUFFER:
+            if (!pointed) extents[slot] = {guest_window(1), ~0u};
+            break;
         case GCN_BUFFER_CLIP_PLANES: extents[slot] = {upload(&registers.clip_user_data[0], 96).gpu, 96}; break;
         default: break;
         }
@@ -157,9 +178,9 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
         put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, PACK_REST, gpu, sizeof(u64[PACK_BUFFERS - PACK_BOUND][2])); });
     }
     if (bound_count) put_list(extents, bound_count, [=](DkCmdBuf to, const DkBufExtents *list, u32 count) { dkCmdBufBindStorageBuffers(to, where, 0, list, count); });
-    if (pack->words) {
+    if (room) {
         DkGpuAddr gpu = constants.gpu;
-        u32 size = (pack->words * 4 + 255) & ~255u;
+        u32 size = (room + 255) & ~255u;
         put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, PACK_FLAT, gpu, size); });
     }
     if (pack->push) {
@@ -181,5 +202,5 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
     if (pack->storage_count) put_list(storage, pack->storage_count, [=](DkCmdBuf to, const DkResHandle *list, u32 count) { dkCmdBufBindImages(to, where, 0, list, count); });
     for (Image *image : bound.sampled) hazards.image(image->marks, Use::Sample);
     for (Image *image : bound.written) hazards.image(image->marks, Use::Store);
-    return aligned;
+    return aligned && tabled == (pack->table_words > 0);
 }

@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -55,7 +56,7 @@ uint16_t find(const gcn_shader *shader, uint32_t count, uint32_t wanted) {
     return UINT16_MAX;
 }
 
-constexpr char uam_version[] = "uam sw8 bnx 2", wide_version[] = " wide 2";
+constexpr char uam_version[] = "uam sw8 bnx 2", wide_version[] = " wide 3", bare_version[] = " wide 3 branches";
 
 constexpr char SUBGROUPS[] = R"(
 #extension GL_ARB_shader_ballot : require
@@ -282,6 +283,203 @@ Made translate(const gcn_shader *shader, const gcn_shader_info &info) {
     return made;
 }
 
+struct Line {
+    std::string name;
+    uint32_t scale, rest;
+};
+
+struct Table {
+    std::string glsl;
+    uint32_t slot, from, words;
+};
+
+class Tables {
+    static constexpr uint32_t MOST = 1024, ALL = 16384, FAR = 1u << 16;
+
+    struct Change {
+        size_t from, size;
+        Line line;
+    };
+
+    const Made &made;
+    const std::string &text;
+    std::map<std::string, std::string> meanings;
+    std::vector<Change> changes;
+    uint32_t last = 0;
+
+    static uint32_t number(const std::string &from) { return from.size() > 6 ? FAR : (uint32_t)std::stoul(from); }
+
+    std::optional<Line> unit(const std::string &from, size_t &at) const {
+        if (from[at] == '(') {
+            std::optional<Line> line = sum(from, ++at);
+            return line && from[at++] == ')' ? line : std::nullopt;
+        }
+        size_t start = at;
+        while (isalnum((uint8_t)from[at]) || from[at] == '_') ++at;
+        std::string word = from.substr(start, at - start);
+        if (word.empty()) return std::nullopt;
+        if (isdigit((uint8_t)word[0])) {
+            word.resize(word.find_first_not_of("0123456789") == std::string::npos ? word.size() : word.find_first_not_of("0123456789"));
+            return Line{"", 0, number(word)};
+        }
+        auto known = meanings.find(word);
+        if (known == meanings.end()) return std::nullopt;
+        std::optional<Line> line = whole(known->second);
+        return line ? line : Line{word, 1, 0};
+    }
+
+    std::optional<Line> product(const std::string &from, size_t &at) const {
+        std::optional<Line> line = unit(from, at);
+        while (line && from.compare(at, 3, " * ") == 0) {
+            std::optional<Line> other = unit(from, at += 3);
+            if (!other || (!line->name.empty() && !other->name.empty())) return std::nullopt;
+            if (line->name.empty()) std::swap(line, other);
+            uint64_t scale = (uint64_t)line->scale * other->rest, rest = (uint64_t)line->rest * other->rest;
+            if (scale >= FAR || rest >= FAR) return std::nullopt;
+            line->scale = (uint32_t)scale, line->rest = (uint32_t)rest;
+        }
+        return line;
+    }
+
+    std::optional<Line> sum(const std::string &from, size_t &at) const {
+        std::optional<Line> line = product(from, at);
+        while (line && from.compare(at, 3, " + ") == 0) {
+            std::optional<Line> other = product(from, at += 3);
+            if (!other || (!line->name.empty() && !other->name.empty())) return std::nullopt;
+            if (line->name.empty()) line->name = other->name, line->scale = other->scale;
+            line->rest += other->rest;
+            if (line->rest >= FAR) return std::nullopt;
+        }
+        return line;
+    }
+
+    std::optional<Line> whole(const std::string &from) const {
+        size_t at = 0;
+        std::optional<Line> line = sum(from, at);
+        return line && at == from.size() ? line : std::nullopt;
+    }
+
+    std::optional<uint32_t> most(const std::string &name) const {
+        static const std::regex bits("uintBitsToFloat\\(([\\w.\\[\\]]+)\\)"), test("float\\([\\w.\\[\\]]+ [<>]=? [\\w.\\[\\]]+\\)");
+        if (name.empty()) return 0;
+        std::string plain = std::regex_replace(meanings.at(name), bits, "$1"), rest = std::regex_replace(plain, test, "");
+        if (rest.find_first_not_of("uint()+ ") != std::string::npos) return std::nullopt;
+        return (uint32_t)std::distance(std::sregex_iterator(plain.begin(), plain.end(), test), std::sregex_iterator());
+    }
+
+    bool add(size_t from, size_t size, const std::optional<Line> &line) {
+        std::optional<uint32_t> times = line ? most(line->name) : std::nullopt;
+        if (!times || line->scale % 4) return false;
+        last = std::max(last, line->scale * *times + line->rest);
+        changes.push_back({from, size, *line});
+        return last < MOST;
+    }
+
+    bool buffer(uint32_t slot, const std::vector<Block> &blocks) {
+        changes.clear(), last = 0;
+        for (const Block &block : blocks) {
+            if (block.slot != slot) continue;
+            if (!block.readonly || (block.kind != "uint" && block.kind != "float")) return false;
+            std::string start = block.name + ".data[";
+            for (size_t at = block.from + block.size; (at = text.find(block.name, at)) != std::string::npos;) {
+                size_t end = text.find(']', at);
+                if (text.compare(at, start.size(), start) || !add(at, end + 1 - at, whole(text.substr(at + start.size(), end - at - start.size())))) return false;
+                at = end;
+            }
+        }
+        return !changes.empty();
+    }
+
+    bool pointer(uint32_t &from) {
+        static const std::regex call("= guest_load\\((_\\d+) \\+ (?:(_\\d+)|\\((_\\d+) \\+ (\\d+)ul\\))\\);");
+        static const std::regex shape("packUint2x32\\(uvec2\\((_\\d+), constants_1\\.data\\[(\\d+)u\\]\\.([yw]) \\+ uint\\((_\\d+) < constants_1\\.data\\[(\\d+)u\\]\\.([xz])\\)\\)\\) \\+ uint64_t\\(0u\\)");
+        changes.clear(), last = 0, from = UINT32_MAX;
+        size_t calls = 0;
+        for (size_t at = 0; (at = text.find("guest_load(", at)) != std::string::npos; ++at) ++calls;
+        for (std::sregex_iterator at(text.begin(), text.end(), call), end; at != end; ++at) {
+            std::smatch about;
+            const std::string &meaning = meanings[(*at)[2].matched ? (*at)[2] : (*at)[3]];
+            if (meanings[(*at)[1]] != "packUint2x32(uvec2(0u))" || !std::regex_match(meaning, about, shape)) return false;
+            if (about[1] != about[4] || about[2] != about[5] || (about[3] == "y") != (about[6] == "x")) return false;
+            uint32_t word = number(about[2]) * 4 + (about[6] == "x" ? 0 : 2);
+            std::string low = "constants_1.data[" + about[2].str() + "u]." + about[6].str() + " + ", address = meanings[about[1]];
+            if (word + 1 >= made.flat || (from != UINT32_MAX && word != from) || !address.starts_with(low)) return false;
+            from = word;
+            std::optional<Line> line = whole(address.substr(low.size()));
+            if (!line) return false;
+            line->rest += (*at)[4].matched ? number((*at)[4]) : 0;
+            if (line->rest % 4 || line->scale % 4) return false;
+            line->rest /= 4, line->scale /= 4;
+            if (!add((size_t)at->position() + 2, (size_t)at->length() - 3, line)) return false;
+        }
+        return !changes.empty() && changes.size() + 1 == calls;
+    }
+
+    std::string written(uint32_t words) const {
+        std::string out, size = "std140) uniform constants\n{\n    uvec4 data[", start = "layout(binding = " + std::to_string(PACK_FLAT) + ", " + size;
+        std::vector<Change> order = changes;
+        std::sort(order.begin(), order.end(), [](const Change &a, const Change &b) { return a.from < b.from; });
+        size_t from = 0;
+        for (const Change &change : order) {
+            uint32_t word = made.words + change.line.rest;
+            std::string index = (change.line.name.empty() ? "" : "(" + change.line.name + " * " + std::to_string(change.line.scale / 4) + "u) + ") + std::to_string(word / 4) + "u";
+            std::string value = "constants_1.data[" + index + "]." + "xyzw"[word % 4];
+            bool bits = text.compare(change.from, 11, "guest_load(") && text.find("float data[];\n} " + text.substr(change.from, text.find('.', change.from) - change.from) + ";") != std::string::npos;
+            out.append(text, from, change.from - from);
+            out += bits ? "uintBitsToFloat(" + value + ")" : value;
+            from = change.from + change.size;
+        }
+        out.append(text, from);
+        std::string all = std::to_string((made.words + words) / 4) + "]";
+        size_t at = out.find(start);
+        if (at == std::string::npos) return out.insert(out.find("layout(binding = "), start + all + ";\n} constants_1;\n\n");
+        at += start.size();
+        return out.replace(at, out.find(']', at) + 1 - at, all);
+    }
+
+public:
+    explicit Tables(const Made &from) : made(from), text(from.glsl) {
+        static const std::regex shape("\\n *(?:uint|uint64_t) (_\\d+) = (.*);"), again("\\n *(_\\d+) = ");
+        for (std::sregex_iterator at(text.begin(), text.end(), shape), end; at != end; ++at) meanings[(*at)[1]] = (*at)[2];
+        for (std::sregex_iterator at(text.begin(), text.end(), again), end; at != end; ++at) meanings.erase((*at)[1]);
+    }
+
+    Table find(void) {
+        std::vector<Block> blocks = blocks_of(text);
+        uint32_t from = 0, slot = UINT32_MAX;
+        for (const Block &block : blocks)
+            if (slot == UINT32_MAX && buffer(block.slot, blocks)) slot = block.slot;
+        if (slot == UINT32_MAX && !pointer(from)) return {};
+        uint32_t words = (last + 4) & ~3u;
+        if (made.words + words > ALL) return {};
+        Table table = {written(words), slot == UINT32_MAX ? PACK_POINTER : slot, from, words};
+        if (table.slot == PACK_POINTER) table.glsl = std::regex_replace(table.glsl, std::regex("\\(unpackUint2x32\\(_\\d+\\)\\.x & 3u\\) != 0u"), "false");
+        return table;
+    }
+};
+
+std::string discards_first(std::string text) {
+    static const std::string END = "\n    }\n    discard;\n}\n", OPEN = "\n    {\n", RETURN = "\n    return;\n";
+    static const std::regex test("    if \\((!?)(_\\d+)\\)");
+    text.resize(text.find_last_not_of('\n') + 1);
+    text += '\n';
+    while (text.ends_with(END)) {
+        size_t close = text.size() - END.size(), open = text.rfind(OPEN, close), line = text.rfind('\n', open - 1) + 1;
+        std::smatch about;
+        std::string head = text.substr(line, open - line), body, row;
+        if (!std::regex_match(head, about, test)) break;
+        std::string name = about[2], stop = "    if (" + std::string(about[1].length() ? "" : "!") + name + ")\n    {\n        discard;\n    }\n";
+        std::istringstream rows(text.substr(open + OPEN.size(), close + 1 - open - OPEN.size()));
+        while (std::getline(rows, row)) body += (row.starts_with("    ") ? row.substr(4) : row) + "\n";
+        if (("\n" + body).ends_with(RETURN)) body.resize(body.size() + 1 - RETURN.size());
+        else body += "    discard;\n";
+        size_t set = text.find(" " + name + " = ");
+        if (text.find(" " + name + " = ", set + 1) == std::string::npos) replace(body, stop, "");
+        text = text.substr(0, line) + stop + body + "}\n";
+    }
+    return text;
+}
+
 uint32_t groups_split(std::string &text) {
     constexpr uint32_t SMALL = 128;
     static const std::regex shape("layout\\(local_size_x = (\\d+), local_size_y = 1, local_size_z = 1\\) in;"), whole("gl_WorkGroupID|gl_LocalInvocation|gl_NumWorkGroups|gl_SubGroup|barrier|Barrier|shared |ARB");
@@ -339,12 +537,15 @@ uint64_t hash_of(const Input &input) {
     return words[0] == CATALOG_HEADED ? input.head.hash : catalog_words(words);
 }
 
-uint32_t scratch_of(const std::vector<uint8_t> &dksh) {
-    uint32_t program, scratch;
+uint32_t program_word(const Bytes &dksh, uint32_t at) {
+    uint32_t program, word;
     memcpy(&program, &dksh[16], 4);
-    memcpy(&scratch, &dksh[program + 20], 4);
-    return scratch;
+    memcpy(&word, &dksh[program + at], 4);
+    return word;
 }
+
+uint32_t scratch_of(const Bytes &dksh) { return program_word(dksh, 20); }
+uint32_t registers_of(const Bytes &dksh) { return program_word(dksh, 8); }
 
 gcn_shader *compile(Input &input, const std::vector<gcn_shader *> &pool, std::string &why) {
     static const gcn_profile profile = profile_switch();
@@ -388,6 +589,7 @@ struct Output {
 struct Fast {
     std::vector<uint8_t> dksh;
     uint32_t split, wide;
+    Table table;
 };
 
 void add(Output &out, const Input &input, uint32_t variant, const gcn_shader *shader, const Made &made, const std::vector<uint8_t> &dksh, const Fast &fast) {
@@ -418,12 +620,18 @@ void add(Output &out, const Input &input, uint32_t variant, const gcn_shader *sh
     entry.fast_size = (uint32_t)fast.dksh.size();
     entry.split = fast.split;
     entry.wide = fast.wide;
+    entry.table_slot = fast.table.slot;
+    entry.table_from = fast.table.from;
+    entry.table_words = fast.table.words;
     out.entries.push_back(entry);
 }
 
-uam::Result compile_cached(const std::filesystem::path &folder, uint32_t stage, const std::string &glsl, bool wide) {
+enum class Way { Plain, Wide, Branches };
+
+uam::Result compile_cached(const std::filesystem::path &folder, uint32_t stage, const std::string &glsl, Way way) {
     uint64_t hash = 0xCBF29CE484222325ull + stage;
-    for (char letter : glsl + uam_version + (wide ? wide_version : "")) hash = (hash ^ (uint8_t)letter) * 0x100000001B3ull;
+    bool wide = way != Way::Plain;
+    for (char letter : glsl + uam_version + (way == Way::Wide ? wide_version : wide ? bare_version : "")) hash = (hash ^ (uint8_t)letter) * 0x100000001B3ull;
     char name[32];
     snprintf(name, sizeof name, "%016llx.dksh", (unsigned long long)hash);
     std::filesystem::path path = folder / "cache" / name;
@@ -434,7 +642,7 @@ uam::Result compile_cached(const std::filesystem::path &folder, uint32_t stage, 
         if (wide) memcpy(&result.wide, &result.dksh[result.dksh.size() - 4], 4), result.dksh.resize(result.dksh.size() - 4);
         return result;
     }
-    result = wide ? uam::compileWide(stage_of(stage), glsl.c_str()) : uam::compile(stage_of(stage), glsl.c_str());
+    result = wide ? uam::compileWide(stage_of(stage), glsl.c_str(), way == Way::Wide) : uam::compile(stage_of(stage), glsl.c_str());
     if (!result.ok) return result;
     std::ofstream file(path, std::ios::binary);
     file.write((const char *)result.dksh.data(), (std::streamsize)result.dksh.size());
@@ -444,9 +652,21 @@ uam::Result compile_cached(const std::filesystem::path &folder, uint32_t stage, 
 
 Fast fast_code(const std::filesystem::path &folder, uint32_t stage, std::string glsl, size_t plain) {
     uint32_t split = groups_split(glsl);
-    uam::Result result = compile_cached(folder, stage, glsl, true);
-    if (!result.ok || scratch_of(result.dksh) > PACK_SCRATCH || (split == 1 && !result.wide && result.dksh.size() >= plain)) return {{}, 1, 0};
-    return {result.dksh, split, result.wide};
+    uam::Result result = compile_cached(folder, stage, glsl, Way::Wide);
+    if (!result.ok || scratch_of(result.dksh) > PACK_SCRATCH || (split == 1 && !result.wide && result.dksh.size() >= plain)) return {{}, 1, 0, {}};
+    return {result.dksh, split, result.wide, {}};
+}
+
+Fast pixels_code(const std::filesystem::path &folder, uint32_t stage, Made made, const Bytes &plain) {
+    constexpr uint32_t CHEAP_REGISTERS = 32;
+    made.glsl = discards_first(made.glsl);
+    Table table = Tables(made).find();
+    if (!table.words) table.glsl = made.glsl;
+    uam::Result best = compile_cached(folder, stage, table.glsl, Way::Wide), other = compile_cached(folder, stage, table.glsl, Way::Branches);
+    if (!best.ok || !other.ok) throw spirv_cross::CompilerError("the fast code: " + best.log + other.log);
+    if (registers_of(best.dksh) > std::max(CHEAP_REGISTERS, registers_of(other.dksh))) best = other;
+    if (scratch_of(best.dksh) > PACK_SCRATCH || best.dksh == plain) return {{}, 1, 0, {}};
+    return {best.dksh, 1, best.wide, table};
 }
 
 int work(const std::vector<std::filesystem::path> &files, const std::filesystem::path &folder, uint32_t part, uint32_t parts) {
@@ -473,20 +693,21 @@ int work(const std::vector<std::filesystem::path> &files, const std::filesystem:
         gcn_shader_get_info(shader, &info);
         Made made;
         std::vector<uint8_t> dksh;
-        Fast fast = {{}, 1, 0};
+        Fast fast = {{}, 1, 0, {}};
         try {
             made = translate(shader, info);
             std::ofstream(folder / "glsl" / (name + ".glsl")) << made.glsl;
             if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS)
                 why = "limits: " + std::to_string(made.textures.size()) + " textures, " + std::to_string(made.storage.size()) + " storage images, " + std::to_string(made.buffers.size()) + " buffers";
             auto begun = std::chrono::steady_clock::now();
-            uam::Result result = why.empty() ? compile_cached(folder, info.sw_stage, made.glsl, false) : uam::Result{};
+            uam::Result result = why.empty() ? compile_cached(folder, info.sw_stage, made.glsl, Way::Plain) : uam::Result{};
             double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
             if (spent > 1) fprintf(log, "slow: %s stage %u, %.1f s, %zu KB of text\n", name.c_str(), input.head.stage, spent, made.glsl.size() >> 10);
             if (result.ok && scratch_of(result.dksh) > PACK_SCRATCH) why = "scratch: " + std::to_string(scratch_of(result.dksh)) + " bytes";
             else if (result.ok) dksh = result.dksh;
             else if (why.empty()) why = result.log;
-            if (!dksh.empty() && info.sw_stage == GCN_SW_COMPUTE) fast = fast_code(folder, info.sw_stage, made.glsl, dksh.size());
+            if (!dksh.empty()) fast = info.sw_stage == GCN_SW_COMPUTE ? fast_code(folder, info.sw_stage, made.glsl, dksh.size()) : info.sw_stage == GCN_SW_FRAGMENT ? pixels_code(folder, info.sw_stage, made, dksh) : fast;
+            if (!fast.table.glsl.empty()) std::ofstream(folder / "glsl" / (name + ".fast")) << fast.table.glsl;
         } catch (const spirv_cross::CompilerError &error) {
             why = std::string("spirv-cross: ") + error.what();
         }

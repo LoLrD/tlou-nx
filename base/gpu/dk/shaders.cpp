@@ -79,7 +79,7 @@ Built *build(const PackEntry *entry, u64 code) {
     for (u32 k = 0; k < shader->info.num_samplers; ++k) gcn_shader_get_sampler(shader->shader, k, &shader->samplers[k]);
     shader->pack = entry;
     shader->code = code_place(entry->code_at, entry->code_size);
-    shader->fast = option(SET_FAST_COMPUTE) ? code_place(entry->fast_at, entry->fast_size) : nullptr;
+    shader->fast = option(entry->stage == GCN_HW_CS ? SET_FAST_COMPUTE : SET_FAST_PIXELS) ? code_place(entry->fast_at, entry->fast_size) : nullptr;
     if (!shader->code && broken++ < 20) say("shader %016llx variant %u has no code", entry->hash, entry->variant);
     gcn_shader_release_code(shader->shader, 1);
     ++built_count;
