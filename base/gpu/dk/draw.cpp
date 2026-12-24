@@ -26,6 +26,15 @@ void waits_print(void) {
     time = waited_time, count = waited_count, bytes = cleaned_bytes, frame = frame_number;
 }
 
+void images_fill(Stage &stage, const u32 *groups) {
+    u32 value, words[4], bytes = gpu_shader_fills(stage.shader->info.pgm_hash, stage.user, &value);
+    gcn_buffer_desc about;
+    if (!bytes || !groups || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, 0, stage.flat.data(), stage.code, words)) return;
+    gcn_decode_buffer(words, &about);
+    u64 threads = groups[3] >> 5 & 1 ? groups[0] : (u64)groups[0] * stage.shader->info.workgroup_size[0];
+    images_filled(about.base_address, std::min<u64>(about.size_bytes, threads * bytes), value);
+}
+
 struct Copy {
     u64 to, from, size;
 };
@@ -150,6 +159,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     if (!groups && (indirect = guest_gpu(arguments, 12, false)) == DK_GPU_ADDR_INVALID) return void(++skipped[SKIP_KIND]);
     if (copy.size) guest_copying(copy.to, copy.from, copy.size);
     bool aligned = stage_bind(state, stage, bound, DkStage_Compute);
+    images_fill(stage, groups);
     if (!groups) hazards.range(arguments, 12, false);
     hazards_place(!groups);
     gpu_stamp(stage.shader->pack->hash, 6, 0, 0);

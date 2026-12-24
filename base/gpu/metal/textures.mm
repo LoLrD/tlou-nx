@@ -66,7 +66,7 @@ void reason(const char *what, const Image *image, const Image *other) {
 }
 
 void load(Image *image) {
-    guest_wait(image->address, image->bytes);
+    if (!image->filled) guest_wait(image->address, image->bytes);
     const Surface &surface = image->surface;
     const u8 *from = (const u8 *)image->address;
     for (u32 k = 0; k < surface.levels; ++k) {
@@ -74,19 +74,21 @@ void load(Image *image) {
         u64 row = (u64)level.columns * surface.bits / 8, slice = row * level.rows;
         u8 *data;
         Span span = upload_room(slice * level.slices, &data);
-        for (u32 s = 0; s < level.slices; ++s) surface_read(&surface, &level, from, s, data + slice * s, row);
+        if (image->filled) std::fill_n((u32 *)data, (slice * level.slices + 3) / 4, image->fill);
+        else for (u32 s = 0; s < level.slices; ++s) surface_read(&surface, &level, from, s, data + slice * s, row);
         u32 width = surface.width >> k ? surface.width >> k : 1, height = surface.height >> k ? surface.height >> k : 1;
         MTLBlitOption how = image->format == MTLPixelFormatDepth32Float_Stencil8 ? MTLBlitOptionDepthFromDepthStencil : MTLBlitOptionNone;
         for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s)
             [blit_encoder() copyFromBuffer:span.buffer sourceOffset:span.offset + slice * s sourceBytesPerRow:row sourceBytesPerImage:slice sourceSize:MTLSizeMake(width, height, surface.volume ? level.slices : 1)
                                  toTexture:image->texture destinationSlice:s destinationLevel:k destinationOrigin:MTLOriginMake(0, 0, 0) options:how];
     }
-    image->print = fingerprint(image->address, image->bytes);
+    image->print = image->filled ? 0 : fingerprint(image->address, image->bytes);
     image->order = ++work_order;
     image->checked = frame_number;
     image->on_gpu = false;
     image->stale = false;
     image->blank_slices = 0;
+    image->filled = 0;
     ++loads;
 }
 
@@ -147,6 +149,7 @@ void refresh(Image *image, Access access) {
         image->seen = work_order;
         if (newest && (!image->on_gpu || whole)) {
             reason("read", image, newest);
+            if (newest->order > image->filled) image->filled = 0;
             store(newest);
             return load(image);
         }
@@ -470,7 +473,7 @@ void image_touch(Image *image) {
     image->stale = false;
     image->order = ++work_order;
     image->fresh = false;
-    image->twin = 0;
+    image->twin = image->filled = 0;
     for (u64 page = image->address >> 16; page <= (image->address + image->bytes - 1) >> 16; ++page) touched[page % PAGES] = work_order;
 }
 
@@ -590,8 +593,17 @@ void image_save(id<MTLTexture> texture, bool reversed, const char *path, bool pa
 
 void images_written(u64 at, u64 size) {
     overlapping(at, size, [&](Image *image) {
+        image->filled = 0;
         u64 start = MAX(at, image->address), end = MIN(at + size, image->address + image->bytes);
         if (!image->on_gpu || (end - start) * 8 >= image->bytes) image->stale = true;
+    });
+}
+
+void images_filled(u64 at, u64 size, u32 value) {
+    overlapping(at, size, [&](Image *image) {
+        u32 bits = image->surface.bits;
+        bool even = bits >= 32 || (value >> 16 == (value & 0xFFFF) && (bits == 16 || (value >> 8 & 0xFF) == (value & 0xFF)));
+        if (even && image->stale && !image->is_depth && at <= image->address && at + size >= image->address + image->bytes) image->filled = work_order, image->fill = value;
     });
 }
 

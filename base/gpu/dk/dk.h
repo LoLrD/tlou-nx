@@ -48,10 +48,10 @@ struct Image {
     Room room;
     std::vector<View> views;
     bool on_gpu, is_depth, stale;
-    u64 stencil, twin, used, htile;
+    u64 stencil, twin, filled, used, htile;
     u32 blank_slices;
     float empty;
-    u32 skipped;
+    u32 skipped, fill;
     Marks marks;
 };
 
@@ -142,6 +142,7 @@ u32 meta_waiting(u64 at, u32 slices);
 void image_touch(Image *image);
 DkImageFormat color_format(AmdGpu::DataFormat data, AmdGpu::NumberFormat number);
 void images_written(u64 at, u64 size);
+void images_filled(u64 at, u64 size, u32 value);
 void images_print(void);
 
 void frame_end(const Screen *screen);

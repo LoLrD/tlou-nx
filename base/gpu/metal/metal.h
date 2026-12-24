@@ -38,8 +38,8 @@ struct Image {
     id<MTLTexture> texture;
     std::vector<View> views;
     bool on_gpu, is_depth, fresh, stale;
-    u64 stencil, twin, used, htile;
-    u32 blank_slices;
+    u64 stencil, twin, filled, used, htile;
+    u32 blank_slices, fill;
     float empty;
     Marks marks;
 };
@@ -127,3 +127,4 @@ CGImageRef panels_over(CGImageRef picture, CGColorSpaceRef space);
 MTLPixelFormat color_format(AmdGpu::DataFormat data, AmdGpu::NumberFormat number);
 void images_print(void);
 void images_written(u64 at, u64 size);
+void images_filled(u64 at, u64 size, u32 value);
