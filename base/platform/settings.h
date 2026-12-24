@@ -8,7 +8,7 @@ extern "C" {
 
 #define SETTINGS(X) \
     X(GAME, GAME_LANGUAGE, TEXT, "auto", "Language the game is told: auto takes the one of the console, or a PS4 number: 1 English, 8 Russian") \
-    X(PICTURE, FRAME_LIMIT, NUMBER, "60", "Frames a second, for games whose patches can change it") \
+    X(PICTURE, FRAME_LIMIT, NUMBER, "60", "Most frames a second on the screen: 60, 30, 20") \
     X(SYSTEM, GAME_DATA, TEXT, "", "Folder with the game's files, its usual place when empty") \
     X(SYSTEM, GAME_USER, TEXT, "", "Folder for saves and caches, its usual place when empty") \
     X(SYSTEM, DIRECT_MB, NUMBER, "4608", "Direct memory the game sees") \

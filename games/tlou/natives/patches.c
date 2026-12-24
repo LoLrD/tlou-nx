@@ -1,6 +1,6 @@
 #include "runtime.h"
 
-enum { JOB_SYSTEM = 0x1AA4780, FRAME_LIMIT = 0x1177810 };
+enum { JOB_SYSTEM = 0x1AA4780, HANG_SECONDS = 0x1177810 };
 
 #define AREA_STEP (2ull << 20)
 
@@ -26,7 +26,7 @@ const u8 *game_image(void) { return game; }
 
 void game_patch(u8 *image) {
     game = image;
-    *(float *)(image + FRAME_LIMIT) = (float)option(SET_FRAME_LIMIT);
+    *(float *)(image + HANG_SECONDS) = 60;
 }
 
 void game_report(void) {

@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-enum { BUFFERS = 16, WAITERS = 8, FLIP_EVENT = 6, REFRESH_NS = 16683350 };
+enum { BUFFERS = 16, WAITERS = 8, FLIP_EVENT = 6, REFRESH_NS = 16683350, REFRESH_RATE = 60 };
 
 typedef struct {
     u32 format, tiling, aspect, width, height, pitch;
@@ -34,14 +34,24 @@ u64 *video_labels(void) { return labels; }
 
 u64 video_flips(void) { return __atomic_load_n(&flips, __ATOMIC_RELAXED); }
 
+static u64 flip_gap(void) {
+    u64 limit = option(SET_FRAME_LIMIT), least = limit ? REFRESH_RATE / limit : 1;
+    return least > rate + 1 ? least : rate + 1;
+}
+
+static u64 next_due(u64 due, u64 tick) {
+    u64 gap = flip_gap();
+    return (tick - due < gap ? due : tick) + gap;
+}
+
 static void refresh(void *unused) {
-    u64 next = host_now();
+    u64 next = host_now(), due = 0;
     for (u64 tick = 0;; ++tick) {
         next += REFRESH_NS;
         u64 now = host_now();
         if (next > now) host_sleep(next - now);
         else next = now;
-        if (rate && tick % (rate + 1)) continue;
+        if (tick < due) continue;
         i64 argument = 0;
         bool flipped = false;
         lock_take(&guard);
@@ -55,6 +65,7 @@ static void refresh(void *unused) {
         }
         lock_give(&guard);
         if (!flipped) continue;
+        due = next_due(due, tick);
         __atomic_add_fetch(&flips, 1, __ATOMIC_RELAXED);
         for (u32 k = 0; k < waiting; ++k) queue_trigger(waiters[k].queue, FLIP_EVENT, FILTER_VIDEO, argument << 16, NULL);
     }
