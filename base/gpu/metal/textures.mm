@@ -64,12 +64,21 @@ MTLPixelFormat linear(MTLPixelFormat format) {
     }
 }
 
-void retire(Image *image) {
-    ++changes;
+void levels_forget(Image *image) {
     for (u32 k = 1; k < image->surface.levels; ++k) {
         auto parts = smaller.equal_range(image->address + image->levels[k].offset);
         for (auto at = parts.first; at != parts.second;) at = at->second.image == image ? smaller.erase(at) : std::next(at);
     }
+}
+
+void levels_remember(Image *image) {
+    if (image->surface.block || image->surface.volume) return;
+    for (u32 k = 1; k < image->surface.levels; ++k) smaller.emplace(image->address + image->levels[k].offset, Place{image, k});
+}
+
+void retire(Image *image) {
+    ++changes;
+    levels_forget(image);
     auto range = images.equal_range(image->address);
     for (auto at = range.first; at != range.second; ++at)
         if (at->second == image) {
@@ -254,19 +263,23 @@ bool fits(const Image *image, const Surface &wanted, const Level &level, MTLPixe
            have.levels >= wanted.levels && have.layers >= wanted.layers && have.depth >= wanted.depth && have.tile_mode == wanted.tile_mode && (!depth || image->is_depth) && (!wanted.block || linear(image->format) == linear(format));
 }
 
+u32 levels_most(const Surface &surface) { return 32 - (u32)__builtin_clz(MAX(MAX(surface.width, surface.height), surface.volume ? surface.depth : 1)); }
+
 void resize(Image *image, const Surface &wanted) {
     Surface surface = image->surface;
     u32 layers = surface.layers;
     surface.width = wanted.width;
     surface.height = wanted.height;
     surface.layers = MAX(layers, wanted.layers);
+    surface.levels = MIN(surface.levels, levels_most(surface));
+    levels_forget(image);
     id<MTLTexture> texture = create(surface, image->format, image->is_depth);
     id<MTLTexture> from = image->texture;
     image->texture = texture;
     image->surface = surface;
     image->views.clear();
     if (image->is_depth) layers_empty(image);
-    for (u32 k = 0; k < surface.levels; ++k)
+    for (u32 k = 0; k < surface.levels && !compressed(image->format); ++k)
         for (u32 s = 0; s < layers; ++s) {
             u32 width = MIN(from.width >> k, texture.width >> k), height = MIN(from.height >> k, texture.height >> k);
             [blit_encoder() copyFromTexture:from sourceSlice:s sourceLevel:k sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(width ? width : 1, height ? height : 1, 1)
@@ -276,6 +289,8 @@ void resize(Image *image, const Surface &wanted) {
     image->bytes = surface_layout(&surface, image->levels);
     bytes_total += image->bytes;
     longest = MAX(longest, image->bytes);
+    levels_remember(image);
+    if (compressed(image->format)) return load(image);
     image->print = fingerprint(image->address, image->bytes);
 }
 
@@ -318,8 +333,7 @@ Place find(u64 address, const Surface &wanted, MTLPixelFormat format, bool depth
     image->fresh = true;
     image->texture = create(wanted, format, depth);
     images.emplace(address, image);
-    if (!wanted.block && !wanted.volume)
-        for (u32 k = 1; k < wanted.levels; ++k) smaller.emplace(address + levels[k].offset, Place{image, k});
+    levels_remember(image);
     longest = MAX(longest, bytes);
     bytes_total += bytes;
     ++made;
