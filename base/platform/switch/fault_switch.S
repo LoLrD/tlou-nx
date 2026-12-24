@@ -2,6 +2,7 @@
 #define SAVED 144
 #define SLOW 40
 #define TRIES 8
+#define LINES_OF_64 4
 
 .macro vectors operation
     \operation q8, q9, [x4, #256]
@@ -91,11 +92,24 @@ __wrap___libnx_exception_entry:
 switch_memory_clear:
     mrs x2, cntpct_el0
     fmov d16, x2
+    mrs x3, dczid_el0
+    cmp x3, #LINES_OF_64
+    b.ne 2f
 1:
     dc zva, x0
     add x0, x0, #64
     subs x1, x1, #64
     b.ne 1b
+    b 3f
+2:
+    stp xzr, xzr, [x0]
+    stp xzr, xzr, [x0, #16]
+    stp xzr, xzr, [x0, #32]
+    stp xzr, xzr, [x0, #48]
+    add x0, x0, #64
+    subs x1, x1, #64
+    b.ne 2b
+3:
     fmov x3, d16
     cmp x2, x3
     cset w0, eq

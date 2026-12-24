@@ -26,11 +26,12 @@ def read(path: Path) -> list[tuple[dict[int, tuple[int, str]], list[tuple[int, i
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("file", type=Path)
+    parser.add_argument("elf", type=Path, help="the ELF of the build that was on the console")
     parser.add_argument("--last", type=int, default=2)
     parser.add_argument("--top", type=int, default=25)
     parser.add_argument("--threads", type=int, default=8)
     args = parser.parse_args()
-    known = names()
+    known = names(args.elf)
     starts = [address for address, _ in known]
 
     def name(address: int) -> str:
