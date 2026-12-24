@@ -1,3 +1,4 @@
+import bisect
 import re
 import struct
 from collections import defaultdict
@@ -5,6 +6,7 @@ from pathlib import Path
 
 from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, Instruction, OpAccess, OpKind
 
+import flow
 import image as images
 from registers import owner
 
@@ -14,7 +16,7 @@ ENDLESS = ("__stack_chk_fail", "abort", "exit", "_exit", "sceKernelDebugRaiseExc
 
 
 class World:
-    def __init__(self, image: images.Image, names: Path):
+    def __init__(self, image: images.Image, names: Path, loose: list[int] | None = None):
         self.image = image
         self.memory = bytes(image.memory)
         self.functions = dict(image.functions)
@@ -30,8 +32,13 @@ class World:
         self.info = InstructionInfoFactory()
         self.stubs: dict[int, str] = {}
         self.missing: set[int] = set()
-        self.add_loose_functions()
-        self.endless = frozenset(at for at, name in self.stubs.items() if name in ENDLESS)
+        self.endless = self.find_endless()
+        self.add_loose_functions(self.find_loose_functions() if loose is None else loose)
+
+    def find_endless(self) -> frozenset[int]:
+        start = (self.code_end + 15) & ~15
+        stubs = range(start, start + 16 * (len(self.imports) + 1), 16)
+        return frozenset(at for at in stubs if self.stub(at) in ENDLESS)
 
     def stub(self, at: int) -> str | None:
         if at in self.stubs:
@@ -43,26 +50,39 @@ class World:
             return self.stubs[at]
         return None
 
-    def add_loose_functions(self) -> None:
-        code = self.image.code
-        targets = {value for _, value in self.image.relative if value < self.code_end}
+    def jumps(self, start: int, end: int) -> set[int]:
+        found = set()
+        for ins in flow.discover(self.memory, start, end, self.endless).code.values():
+            if ins.flow_control in (FlowControl.CALL, FlowControl.UNCONDITIONAL_BRANCH, FlowControl.CONDITIONAL_BRANCH):
+                target = ins.near_branch_target
+                if not start <= target < end and target < self.code_end:
+                    found.add(target)
+        return found
+
+    def find_loose_functions(self) -> list[int]:
         starts = sorted(self.functions)
-        for start in starts:
-            for ins in Decoder(64, self.memory[start:start + self.functions[start]], ip=start):
-                if ins.flow_control in (FlowControl.CALL, FlowControl.UNCONDITIONAL_BRANCH, FlowControl.CONDITIONAL_BRANCH):
-                    target = ins.near_branch_target
-                    if target not in self.functions and target < code.file_size \
-                            and images.function_at(starts, self.functions, target) is None and not self.stub(target):
-                        targets.add(target)
-                elif ins.is_ip_rel_memory_operand and ins.op_count == 2 and ins.op1_kind == OpKind.MEMORY:
-                    target = ins.ip_rel_memory_address
-                    if self.image.tags[images.DT_FINI] == target:
-                        targets.add(target)
+        bounds = [*starts, self.code_end]
+
+        def outside(targets: set[int]) -> set[int]:
+            return {t for t in targets if t < self.code_end and images.function_at(starts, self.functions, t) is None}
+
+        targets = {value for _, value in self.image.relative}
         targets.update((self.image.tags[images.DT_INIT], self.image.tags[images.DT_FINI], self.image.entry))
-        self.loose = sorted(t for t in targets if images.function_at(starts, self.functions, t) is None)
-        bounds = sorted({*starts, *self.loose, self.code_end})
-        for start in self.loose:
-            self.functions[start] = next(b for b in bounds if b > start) - start
+        for start in starts:
+            targets |= self.jumps(start, start + self.functions[start])
+        found, waiting = set(), outside(targets)
+        while waiting:
+            start = waiting.pop()
+            found.add(start)
+            end = bounds[bisect.bisect_right(bounds, start)]
+            waiting |= outside(self.jumps(start, end)) - found
+        return sorted(found)
+
+    def add_loose_functions(self, loose: list[int]) -> None:
+        self.loose = loose
+        bounds = sorted({*self.functions, *loose, self.code_end})
+        for start in loose:
+            self.functions[start] = bounds[bisect.bisect_right(bounds, start)] - start
 
     def name(self, start: int) -> str:
         return f"f_{start:07x}"

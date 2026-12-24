@@ -656,6 +656,11 @@ def multiply(e: Emitter, ins: Instruction, name: str) -> list[str]:
             p, first = e.capture(ins, "p", kind, f"({kind})({'i' if signed else 'u'}32){a} * ({'i' if signed else 'u'}32){value}")
             lines = [first, f"{a} = (u32){p};", f"{d} = (u32)((u64){p} >> 32);"]
             carry = f"{p} != (i32){p}" if signed else f"({p} >> 32) != 0"
+        elif width == 8:
+            kind = "i16" if signed else "u16"
+            p, first = e.capture(ins, "p", kind, f"({kind})({kind[0]}8){a} * ({kind[0]}8){value}")
+            lines = [first, f"{a} = ({a} & ~0xffffull) | (u16){p};"]
+            carry = f"{p} != (i8){p}" if signed else f"({p} >> 8) != 0"
         else:
             raise Unsupported(f"{name} {width}")
     else:
@@ -798,7 +803,13 @@ def bit_extract(e: Emitter, ins: Instruction, name: str) -> list[str]:
 def bit_count(e: Emitter, ins: Instruction, name: str) -> list[str]:
     width = e.width(ins, 0)
     if width == 16:
-        raise Unsupported(f"{name} 16")
+        if name != "LZCNT":
+            raise Unsupported(f"{name} 16")
+        a, first = e.capture(ins, "a", "u16", e.read(ins, 1))
+        r, second = e.capture(ins, "r", "u32", f"{a} ? __builtin_clz({a}) - 16 : 16")
+        lines = [first, second, e.write(ins, 0, r)]
+        setter = fl.Setter(ins.ip, {"z": f"{r} == 0", "c": f"{a} == 0"})
+        return lines + (e.set_flags(ins, setter) if e.wants_flags(ins) else [])
     long = "ll" if width == 64 else ""
     a, first = e.capture(ins, "a", f"u{width}", e.read(ins, 1))
     if name == "POPCNT":
@@ -826,9 +837,34 @@ def carry_flag(e: Emitter, ins: Instruction, name: str) -> list[str]:
     return e.set_flags(ins, fl.Setter(ins.ip, {"c": {"STC": "1", "CLC": "0", "CMC": "!cf"}[name]}))
 
 
+PACKED_FLAGS = {"c": 0, "p": 2, "z": 6, "s": 7, "o": 11}
+
+
+def flag_word(e: Emitter, ins: Instruction, name: str) -> list[str]:
+    kept = [flag for flag in PACKED_FLAGS if name in ("PUSHFQ", "POPFQ") or flag != "o"]
+    word = " | ".join(f"(u64){e.local(flag + 'f', 'bool')} << {PACKED_FLAGS[flag]}" for flag in kept)
+    if name == "PUSHFQ":
+        e.register("rsp")
+        return [f"rsp -= 8; SS64(rsp, 2 | {word});"]
+    if name == "LAHF":
+        a = e.register("rax", ins.ip)
+        return [f"{a} = ({a} & ~0xff00ull) | (2 | {word}) << 8;"]
+    source = "LS64(rsp)" if name == "POPFQ" else f"({e.register('rax', ins.ip)} >> 8)"
+    w, first = e.capture(ins, "w", "u64", source)
+    setter = fl.Setter(ins.ip, {flag: f"({w} >> {PACKED_FLAGS[flag]}) & 1" for flag in kept})
+    after = [f"{e.register('rsp')} += 8;"] if name == "POPFQ" else []
+    return [first, *after, *(e.set_flags(ins, setter) if e.wants_flags(ins) else [])]
+
+
 def strings(e: Emitter, ins: Instruction, name: str) -> list[str]:
     size = {"B": 1, "W": 2, "D": 4, "Q": 8}[name[-1]]
     kind = f"u{size * 8}p"
+    if name.startswith("LODS"):
+        source = e.register("rsi", ins.ip)
+        value = f"*(const {kind} *){source}"
+        a = e.register("rax", ins.ip)
+        keep = f"({a} & ~{(1 << size * 8) - 1:#x}ull) | {value}" if size < 4 else value
+        return [f"{a} = {keep}; {source} += {size};"]
     target = e.register("rdi", ins.ip)
     if name.startswith("MOVS"):
         source = e.register("rsi", ins.ip)
@@ -964,7 +1000,10 @@ def change_precision(e: Emitter, ins: Instruction, name: str) -> list[str]:
 
 def packed_precision(e: Emitter, ins: Instruction, name: str) -> list[str]:
     if e.width(ins, 0) == 256:
-        raise Unsupported(f"{name} 256")
+        if name != "VCVTPH2PS":
+            raise Unsupported(f"{name} 256")
+        lines = e.write_vector(ins, 0, "v_half(m)", 0) + e.write_vector(ins, 0, "v_half(SHUFFLE(m, m, 2, 3, 2, 3))", 1)
+        return [f"{{ V m = {e.vector(ins, 1)}; {' '.join(lines)} }}"]
     source = f"v_low64({e.load(ins, 64)})" if ins.op1_kind == OpKind.MEMORY else e.vector(ins, 1)
     if name == "VCVTPS2PD":
         return [f"{{ V m = {source}; {' '.join(e.write_vector(ins, 0, '(V)(VD){m[0], m[1]}'))} }}"]
@@ -1219,7 +1258,8 @@ HANDLERS |= dict.fromkeys(("BT", "BTS", "BTR", "BTC"), bit_test)
 HANDLERS |= dict.fromkeys(("ANDN", "BEXTR", "BLSI", "BLSR", "BLSMSK"), bit_extract)
 HANDLERS |= dict.fromkeys(("POPCNT", "LZCNT", "TZCNT", "BSF", "BSR"), bit_count)
 HANDLERS |= dict.fromkeys(("STC", "CLC", "CMC"), carry_flag)
-HANDLERS |= dict.fromkeys(("MOVSB", "MOVSW", "MOVSD", "MOVSQ", "STOSB", "STOSW", "STOSD", "STOSQ"), strings)
+HANDLERS |= dict.fromkeys(("MOVSB", "MOVSW", "MOVSD", "MOVSQ", "STOSB", "STOSW", "STOSD", "STOSQ", "LODSB", "LODSW", "LODSD", "LODSQ"), strings)
+HANDLERS |= dict.fromkeys(("PUSHFQ", "POPFQ", "LAHF", "SAHF"), flag_word)
 HANDLERS |= dict.fromkeys(PACKED, packed)
 HANDLERS |= dict.fromkeys(UNARY, unary)
 HANDLERS |= dict.fromkeys(PLAIN_MOVES, move_vector)

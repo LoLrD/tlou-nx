@@ -26,9 +26,9 @@ def write(path: Path, text: str) -> bool:
     return True
 
 
-def prepare(executable: Path, names: Path) -> None:
+def prepare(executable: Path, names: Path, loose: list[int] | None = None) -> None:
     global WORLD
-    WORLD = World(images.load(executable), names)
+    WORLD = World(images.load(executable), names, loose)
 
 
 def translate(start: int) -> str:
@@ -107,7 +107,7 @@ def main() -> int:
     tables(WORLD, folder)
     jobs = [(number, starts, folder) for number, starts in sorted(buckets.items(), key=lambda item: -len(item[1]))]
     unsupported, missing, changed = defaultdict(list), set(), 0
-    with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(args.executable, args.names)) as pool:
+    with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(args.executable, args.names, WORLD.loose)) as pool:
         for result in pool.map(bucket, jobs, chunksize=2):
             changed += result["changed"]
             missing.update(result["missing"])
