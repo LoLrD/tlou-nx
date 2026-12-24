@@ -132,6 +132,14 @@ template <typename To, typename From> To same_bits(From from) {
 inline uint floatBitsToUint(float value) { return same_bits<uint>(value); }
 inline int floatBitsToInt(float value) { return same_bits<int>(value); }
 inline float uintBitsToFloat(uint value) { return same_bits<float>(value); }
+inline vec2 uintBitsToFloat(uvec2 value) { return same_bits<vec2>(value); }
+inline uvec2 floatBitsToUint(vec2 value) { return same_bits<uvec2>(value); }
+inline vec3 uintBitsToFloat(uvec3 value) { return same_bits<vec3>(value); }
+inline uvec3 floatBitsToUint(vec3 value) { return same_bits<uvec3>(value); }
+inline vec4 uintBitsToFloat(uvec4 value) { return same_bits<vec4>(value); }
+inline uvec4 floatBitsToUint(vec4 value) { return same_bits<uvec4>(value); }
+inline vec4 uintBitsToFloat(vec4 grey) { return grey; }
+inline vec2 unpackHalf2x16(uint value) { return vec2{(float)same_bits<__fp16>((uint16_t)value), (float)same_bits<__fp16>((uint16_t)(value >> 16))}; }
 inline float intBitsToFloat(int value) { return same_bits<float>(value); }
 inline uint64_t packUint2x32(uvec2 value) { return value.x | (uint64_t)value.y << 32; }
 inline uvec2 unpackUint2x32(uint64_t value) { return make<uvec2>((uint)value, (uint)(value >> 32)); }

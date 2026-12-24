@@ -17,10 +17,11 @@ TROUBLE = re.compile(r"STAND TROUBLE (\w+): (.*)")
 TIME = re.compile(r"^\[ *(\d+\.\d+)\]")
 COUNTS = re.compile(r"STAND: (\d+ draws, .*)")
 LAST_SECONDS = 30
+SHADERS = {"the shaders of the whole game": "shaders: the whole set from", "the small set of the program": "shaders: no whole set at"}
 
 
-def main() -> int:
-    lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+def judge(journal: Path, stages: list[list[str]], shaders: str) -> bool:
+    lines = journal.read_text(errors="replace").splitlines()
     text = "\n".join(lines)
     reasons = {}
     for kind, what in TROUBLE.findall(text):
@@ -28,7 +29,8 @@ def main() -> int:
     for line in lines:
         if re.search(r"\] (?:STOP|CRASH):|ASSERTION", line):
             reasons.setdefault("the port stopped", []).append(line)
-    stages = [line.split("|") for line in Path(sys.argv[2]).read_text().splitlines()]
+    if SHADERS[shaders] not in text:
+        reasons.setdefault(f"the run did not take {shaders}", []).append("; ".join(re.findall(r"shaders: (.* (?:small|whole) .*)", text)) or "the journal does not say what it took")
     now, reached, last, last_at = 0.0, {}, "no commands were counted", 0.0
     for line in lines:
         found = TIME.match(line)
@@ -46,19 +48,26 @@ def main() -> int:
     jobs = re.findall(r"STAND JOB (\w+): (\d+) runs", text)
     if not jobs:
         reasons.setdefault("no compute shader ran, so writes past buffers were not looked for", []).append("see out/stand/code")
+    print(f"\nWith {shaders}:")
     for name, _ in stages:
         print(f"  {name}: {f'{reached[name]:.0f} s' if name in reached else 'not reached'}")
     print(f"  by {last_at:.0f} s: {last}")
     print(f"  compute shaders run with every address checked: {len({name for name, _ in jobs})}")
     missing = sorted(set(re.findall(r"missing shader (\w+)", text)))
     if missing:
-        print(f"  shaders the pack does not have: {len(missing)}, things drawn with them will not be seen")
+        print(f"  shaders the pack does not have: {len(missing)}, things drawn with them will not be seen: {', '.join(missing[:8])}")
     for reason, all_of in reasons.items():
-        print(f"\n{reason}: {len(all_of)} lines")
+        print(f"\n  {reason}: {len(all_of)} lines")
         for one in list(dict.fromkeys(all_of))[:5]:
-            print(f"  {one}")
-    print("\nNO: do not put this build on the console" if reasons else "\nYES: this build may go to the console")
-    return bool(reasons)
+            print(f"    {one}")
+    return not reasons
+
+
+def main() -> int:
+    stages = [line.split("|") for line in Path(sys.argv[1]).read_text().splitlines()]
+    good = [judge(Path(journal), stages, shaders) for journal, shaders in zip(sys.argv[2:], SHADERS)]
+    print("\nYES: this build may go to the console" if all(good) else "\nNO: do not put this build on the console")
+    return not all(good)
 
 
 if __name__ == "__main__":

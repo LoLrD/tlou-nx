@@ -9,6 +9,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "shaders"))
+from pack_file import Library
+
+COMPUTE = 6
 VECTORS = r"[iu]?vec[234]"
 BLOCK = re.compile(r"layout\(binding = (\d+), std(?:140|430)\) (uniform|(?:\w+ )*buffer) \w+\n\{\n(.*?)\n\} (\w+);\n", re.S)
 PICTURE = re.compile(r"layout\([^)]*binding = (\d+)[^)]*\) uniform (?:(?:writeonly|readonly|coherent|restrict) )*\w+ (\w+)(\[\d+\])?;\n")
@@ -114,7 +118,7 @@ def variants(texts: Path) -> list[tuple[Path, str, int]]:
     seen = Counter()
     out = []
     for path in sorted(texts.glob("*_6_*.glsl")):
-        code = path.stem.split("_")[0]
+        code = path.stem.split("_")[-3]
         out.append((path, code, seen[code]))
         seen[code] += 1
     return out
@@ -136,10 +140,15 @@ def build(one: tuple[Path, str, int], folder: Path) -> tuple[Path, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Turns the compute shaders that write buffers into code of the Mac, with every address checked")
     parser.add_argument("texts", type=Path, help="out/shaders/glsl")
+    parser.add_argument("pack", type=Path, help="out/shaders/all.bin")
     parser.add_argument("folder", type=Path)
     args = parser.parse_args()
     args.folder.mkdir(parents=True, exist_ok=True)
     every = variants(args.texts)
+    packed = sum(variants for _, _, _, stage, variants, *_ in Library(args.pack).programs.values() if stage == COMPUTE)
+    if packed != len(every):
+        print(f"{args.texts} holds the texts of another pack: {len(every)} compute shaders, {args.pack.name} has {packed}")
+        return 1
     writing = [one for one in every if writes_buffers(one[0])]
     with ThreadPoolExecutor(3) as pool:
         made = list(pool.map(lambda one: build(one, args.folder), writing))

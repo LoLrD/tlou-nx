@@ -1,66 +1,111 @@
 #include "programs.h"
 
+#include <algorithm>
 #include <stdio.h>
 #include <string.h>
 #include <unordered_map>
 #include <vector>
 
 #include "../../base/gpu/shader/pack.h"
+#include "../../base/third_party/lz4/lz4.h"
 
-extern "C" const char *switch_shader_file(void);
+extern "C" {
+const char *switch_shader_file(void);
+const char *switch_library_file(void);
+}
 uint8_t *cpu_of(uint64_t at, uint64_t size);
+void trouble(const char *kind, const char *format, ...);
 
 namespace {
 
-constexpr u32 CODE_ALIGN = 256;
+constexpr u32 CODE_ALIGN = 256, OPENING = 32;
 
 struct Head {
     u32 mark, head_size, control_size, code_size, programs_at, programs;
 };
 
-std::vector<u8> pack;
-std::unordered_map<u64, Found> found;
+struct Code {
+    Found found;
+    u64 sum;
+    u32 inside, size;
+};
 
-bool lies_at(u64 at, u64 in_pack, u32 size, u32 *registers) {
-    if (!size) return false;
+std::unordered_map<u64, std::vector<Code>> codes;
+std::unordered_map<u64, Found> met;
+
+u64 sum_of(const u8 *data, size_t size) {
+    u64 sum = 0xCBF29CE484222325ull;
+    for (size_t k = 0; k < size; ++k) sum = (sum ^ data[k]) * 0x100000001B3ull;
+    return sum;
+}
+
+std::vector<u8> file_read(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (!file) return {};
+    fseek(file, 0, SEEK_END);
+    std::vector<u8> data((size_t)ftell(file));
+    fseek(file, 0, SEEK_SET);
+    data.resize(fread(data.data(), 1, data.size(), file));
+    fclose(file);
+    return data;
+}
+
+void code_add(const PackEntry &entry, const u8 *dksh, bool fast) {
     Head head;
     u32 about[3];
-    memcpy(&head, pack.data() + in_pack, sizeof head);
-    memcpy(about, pack.data() + in_pack + head.programs_at, sizeof about);
-    if ((at - about[1]) % CODE_ALIGN) return false;
-    const u8 *there = cpu_of(at - about[1], head.code_size);
-    *registers = about[2];
-    return there && !memcmp(there, pack.data() + in_pack + head.control_size, head.code_size);
+    memcpy(&head, dksh, sizeof head);
+    memcpy(about, dksh + head.programs_at, sizeof about);
+    const u8 *code = dksh + head.control_size;
+    Found found = {entry.hash, entry.whole, entry.variant, fast ? entry.split : 1, fast ? entry.wide : 0, entry.buffer_count, entry.texture_count, entry.storage_count, about[2], true, fast};
+    codes[sum_of(code + about[1], OPENING)].push_back({found, sum_of(code, head.code_size), about[1], head.code_size});
+}
+
+bool pack_read(void) {
+    std::vector<u8> data = file_read(switch_library_file());
+    if (data.empty()) data = file_read(switch_shader_file());
+    PackHead head = {};
+    memcpy(&head, data.data(), std::min(sizeof head, data.size()));
+    if (head.mark != PACK_MARK || head.entry_size != sizeof(PackEntry) || head.bytes != data.size()) {
+        trouble("stand", "the pack of shaders has another layout than this code");
+        return false;
+    }
+    const PackProgram *programs = (const PackProgram *)&data[sizeof head];
+    const char *dictionary = (const char *)(programs + head.programs);
+    std::vector<u8> plain;
+    for (u32 k = 0; k < head.programs; ++k) {
+        const PackProgram &program = programs[k];
+        plain.resize(program.plain);
+        int size = LZ4_decompress_safe_usingDict((const char *)&data[program.at], (char *)plain.data(), (int)program.packed, (int)program.plain, dictionary, (int)head.dictionary);
+        if (size != (int)program.plain) {
+            trouble("stand", "shader %016llx is broken in the pack", program.hash);
+            continue;
+        }
+        const PackEntry *entries = (const PackEntry *)plain.data();
+        for (u32 n = 0; n < program.variants; ++n) {
+            if (entries[n].code_size) code_add(entries[n], &plain[entries[n].code_at], false);
+            if (entries[n].fast_size) code_add(entries[n], &plain[entries[n].fast_at], true);
+        }
+    }
+    return true;
 }
 
 Found search(u64 at) {
-    const PackHead *head = (const PackHead *)pack.data();
-    const PackEntry *entries = (const PackEntry *)(head + 1);
-    for (u64 k = 0; k < head->count; ++k) {
-        const PackEntry &one = entries[k];
-        u32 registers = 0;
-        bool plain = lies_at(at, one.code_at, one.code_size, &registers), fast = !plain && lies_at(at, one.fast_at, one.fast_size, &registers);
-        if (plain || fast) return {one.hash, one.variant, fast ? one.split : 1, fast ? one.wide : 0, one.buffer_count, one.texture_count, one.storage_count, registers, true, fast};
+    const u8 *opening = cpu_of(at, OPENING);
+    if (!opening) return {};
+    auto near = codes.find(sum_of(opening, OPENING));
+    if (near == codes.end()) return {};
+    for (const Code &one : near->second) {
+        const u8 *there = (at - one.inside) % CODE_ALIGN ? nullptr : cpu_of(at - one.inside, one.size);
+        if (there && sum_of(there, one.size) == one.sum) return one.found;
     }
     return {};
 }
 
-bool pack_read(void) {
-    FILE *file = fopen(switch_shader_file(), "rb");
-    if (!file) return false;
-    fseek(file, 0, SEEK_END);
-    pack.resize((size_t)ftell(file));
-    fseek(file, 0, SEEK_SET);
-    pack.resize(fread(pack.data(), 1, pack.size(), file));
-    fclose(file);
-    return pack.size() > sizeof(PackHead);
 }
 
-}
-
-Found program_at(u64 at) {
+Found program_at(uint64_t at) {
     static const bool ready = pack_read();
-    auto [place, fresh] = found.try_emplace(at);
+    auto [place, fresh] = met.try_emplace(at);
     if (fresh && ready) place->second = search(at);
     return place->second;
 }

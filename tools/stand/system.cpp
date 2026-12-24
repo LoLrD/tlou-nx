@@ -276,4 +276,5 @@ bool switch_memory_committed(uint64_t at) {
 }
 bool switch_memory_commit(uint64_t at) { return switch_memory_committed(at); }
 uint32_t switch_memory_changes(void) { return (u32)guest_mappings_version(); }
+bool switch_memory_spare(uint64_t size) { return true; }
 }

@@ -18,7 +18,7 @@ The game prints its own checks: look for `ASSERTION`. The base adds `STOP`, `CRA
 | The game closed, `CRASH` in the journal | `tools/switch/console.sh log`, then `crash.py` with the ELF of that build | the first functions with names |
 | The game closed, `the GPU stopped` in the journal | `console.sh log`, then `stopped.py`, see [When the GPU stops](#when-the-gpu-stops) | lines with `WRONG`, calls with `>` |
 | The game closed, `STOP` in the journal | nothing more | the text after `STOP`, it is the reason |
-| `STOP: shader … is not readable` | `tools/stand/same_translator.py ELF shaders.bin` | which of the two is old and what to run |
+| `STOP: shader … is not readable` | `tools/stand/same_translator.py ELF shaders.bin all.bin` | which of the two is old and what to run |
 | It froze, the journal goes on | `console.sh log` | threads at the end, `data waits`, jobs that do not move |
 | It froze, the journal stopped too | start again with `gpu_steps = true` | the last call before the end |
 | Rubbish or holes in the picture | on the Mac `WATCH_SCENE=1`; right there and wrong on the console: `tools/stand/check.sh`, then the switches in `[system]` one by one | who draws the object, which buffers and pictures it reads |
@@ -33,12 +33,14 @@ The game prints its own checks: look for `ASSERTION`. The base adds `STOP`, `CRA
 tools/stand/check.sh FOLDER
 ```
 
-`FOLDER` holds what goes on the console: the ELF, `shaders.bin`, `commits.txt` and the texts of the shaders in `glsl`. Without it the
-shaders of `out/shaders` are taken, before anything is linked.
+`FOLDER` holds what goes on the console: the NRO, the ELF, `shaders.bin`, `all.bin`, `commits.txt` and the texts of the shaders in
+`glsl`. Without it the shaders of `out/shaders` are taken, before anything is linked. `pack.sh` does not clean `glsl`: delete it before
+packing, the stand refuses texts of another pack.
 
 The command first makes sure that the code here is the code of that build and that its translator is the one that made the shaders:
 otherwise the port stops at the first shader. Then it builds this folder for the Mac with the renderer of the Switch and deko3d, and puts
-a program in the place of the GPU. The game plays its scenario from the title screen to the first room. The stand
+a program in the place of the GPU. The game plays its scenario from the title screen to the first room, once with the
+shaders of the whole game from `all.bin` and once with the small set of the program. The stand
 
 - runs every command word, compares it with what it was when it was sent, and watches whether an old one could still be in the cache;
 - checks that buffers, constants, pictures, targets, copies and indices lie in memory the GPU was given and end inside it, that wide
@@ -46,7 +48,7 @@ a program in the place of the GPU. The game plays its scenario from the title sc
 - really runs the compute shaders that write buffers, on the data of the game, and checks every address they touch.
 
 The last line is `YES` or `NO`. `NO` also comes when the game did not get to the room or the GPU worked in it for less than 30 seconds:
-then nothing is known about it. It takes about four minutes and a place in the short queue. `INPUT` names another way through the game,
+then nothing is known about it. It takes about six minutes and a place in the queue. `INPUT` names another way through the game,
 `STAND_PIECE_US` the speed of the GPU. To see that it still notices: `STAND_BREAK_DRAW=3000` or `STAND_BREAK_JOB=6000` breaks one call
 on purpose, and `out/stand/gpu-stop.bin` is then a record for `stopped.py`. Memory gets the same GPU addresses as on the console. Shaders
 that are missing in the pack are saved in `export` of the user folder, as on the console.

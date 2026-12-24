@@ -6,11 +6,11 @@ from pathlib import Path
 
 MOVE = re.compile(r"\bmov\tx(\d+), #(-?\w+)")
 MOVE_PART = re.compile(r"\bmovk\tx(\d+), #(\w+)(?:, lsl #(\d+))?")
-PACKED = re.compile(rb"([0-9a-f]{32})-f\d")
+MARK = re.compile(rb"([0-9a-f]{32})-f\d(?:-[0-9a-f]{8})?")
 MARK_LENGTH = 32
 
 
-def mark_of_build(elf: Path) -> str:
+def mark_in_code(elf: Path) -> str:
     text = subprocess.run(["xcrun", "llvm-objdump", "-d", "--no-show-raw-insn", "--disassemble-symbols=gcn_shader_deserialize", str(elf)], check=True, capture_output=True, text=True).stdout
     registers, mark = {}, ""
     for line in text.splitlines():
@@ -25,18 +25,27 @@ def mark_of_build(elf: Path) -> str:
     return mark
 
 
-def main() -> int:
-    build = mark_of_build(Path(sys.argv[1]))
-    packs = {mark.decode() for mark in PACKED.findall(Path(sys.argv[2]).read_bytes())}
+def problem_of(elf: Path, packs: list[Path]) -> str:
+    build = mark_in_code(elf) or ", ".join({mark.decode() for mark in MARK.findall(elf.read_bytes())})
     if len(build) != MARK_LENGTH:
-        print("the mark of the shader translator was not found in the build")
-        return 1
-    if packs != {build}:
-        print(f"the build and the shader pack come from different translators: {build} and {', '.join(sorted(packs)) or 'none'}. "
-              "Run tools/shaders/pack.sh, tools/mac/build.sh switch and link.sh in one folder")
-        return 1
-    print("the build and the shader pack come from one translator")
-    return 0
+        return f"the mark of the shader translator was not found in {elf.name}: {build or 'nothing'}"
+    small, *others = [pack.read_bytes() for pack in packs]
+    marks = {mark.decode() for mark in MARK.findall(small)}
+    if marks != {build}:
+        return (f"the build and the shader pack come from different translators: {build} and {', '.join(sorted(marks)) or 'none'}. "
+                "Run tools/shaders/pack.sh, tools/mac/build.sh switch and link.sh in one folder")
+    if any(MARK.search(other)[0] != MARK.search(small)[0] for other in others):
+        return "the pack for the card and the pack of the program were not made together, the game would leave the first one out"
+    program = elf.with_suffix(".nro")
+    if program.exists() and small not in program.read_bytes():
+        return f"{program.name} holds another shader pack than {packs[0].name}"
+    return ""
+
+
+def main() -> int:
+    problem = problem_of(Path(sys.argv[1]), [Path(path) for path in sys.argv[2:]])
+    print(problem or "the build and its shader packs come from one translator")
+    return bool(problem)
 
 
 if __name__ == "__main__":
