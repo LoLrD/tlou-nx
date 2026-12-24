@@ -58,6 +58,12 @@ void files_start(void) {
     }
 }
 
+#if HOST_MAC
+#define FOLDER_HANDLE(folder) dirfd(folder)
+#else
+#define FOLDER_HANDLE(folder) (1 << 20)
+#endif
+
 bool guest_path(const char *path, char *out, size_t size) {
     while (path[0] == '/' && path[1] == '/') ++path;
     if (save_path(path, out, size)) return true;
@@ -109,7 +115,7 @@ static i32 open_file(const char *path, i32 flags, bool posix) {
         bool is_folder = !stat(real, &about) && S_ISDIR(about.st_mode);
         if (is_folder) {
             folder = opendir(real);
-            host = folder ? dirfd(folder) : -1;
+            host = folder ? FOLDER_HANDLE(folder) : -1;
         } else if (flags & OPEN_FOLDER) {
             errno = ENOTDIR;
         } else {
@@ -157,9 +163,9 @@ i32 IMPORT(sceKernelOpen)(const char *path, i32 flags, u16 mode) { return open_f
 i32 IMPORT(open)(const char *path, i32 flags, u16 mode) { return open_file(path, flags, true); }
 i32 IMPORT(sceKernelClose)(i32 id) { return close_file(id, false); }
 i32 IMPORT(close)(i32 id) { return close_file(id, true); }
-i64 IMPORT(sceKernelRead)(i32 id, void *out, u64 size) { return done(read(host_file(id), out, size), false); }
-i64 IMPORT(read)(i32 id, void *out, u64 size) { return done(read(host_file(id), out, size), true); }
-i64 IMPORT(sceKernelPread)(i32 id, void *out, u64 size, i64 at) { return done(pread(host_file(id), out, size, at), false); }
+i64 IMPORT(sceKernelRead)(i32 id, void *out, u64 size) { return host_memory_ready(out, size), done(read(host_file(id), out, size), false); }
+i64 IMPORT(read)(i32 id, void *out, u64 size) { return host_memory_ready(out, size), done(read(host_file(id), out, size), true); }
+i64 IMPORT(sceKernelPread)(i32 id, void *out, u64 size, i64 at) { return done(host_read_at(host_file(id), out, size, at), false); }
 i64 IMPORT(sceKernelWrite)(i32 id, const void *in, u64 size) {
     if (id == 1 || id == 2) return host_log(in, size), (i64)size;
     return done(write(host_file(id), in, size), false);
@@ -168,7 +174,7 @@ i64 IMPORT(write)(i32 id, const void *in, u64 size) {
     if (id == 1 || id == 2) return host_log(in, size), (i64)size;
     return done(write(host_file(id), in, size), true);
 }
-i64 IMPORT(sceKernelPwrite)(i32 id, const void *in, u64 size, i64 at) { return done(pwrite(host_file(id), in, size, at), false); }
+i64 IMPORT(sceKernelPwrite)(i32 id, const void *in, u64 size, i64 at) { return done(host_write_at(host_file(id), in, size, at), false); }
 i64 IMPORT(sceKernelLseek)(i32 id, i64 at, i32 from) { return done(lseek(host_file(id), at, from), false); }
 i64 IMPORT(lseek)(i32 id, i64 at, i32 from) { return done(lseek(host_file(id), at, from), true); }
 i32 IMPORT(sceKernelFstat)(i32 id, GuestStat *out) {

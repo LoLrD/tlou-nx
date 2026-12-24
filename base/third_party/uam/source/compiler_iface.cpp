@@ -242,28 +242,28 @@ DekoCompiler::DekoCompiler(pipeline_stage stage, int optLevel) :
 			m_nvsh.sph_type = NvSphType_VTG;
 			m_nvsh.shader_type = NvShaderType_TessellationInit;
 			m_dkph.type = DkshProgramType_TessCtrl;
-			resbase = 0x2b0;
+			resbase = 0x1b0;
 			break;
 		case pipeline_stage_tess_eval:
 			m_info.type = PIPE_SHADER_TESS_EVAL;
 			m_nvsh.sph_type = NvSphType_VTG;
 			m_nvsh.shader_type = NvShaderType_Tessellation;
 			m_dkph.type = DkshProgramType_TessEval;
-			resbase = 0x550;
+			resbase = 0x350;
 			break;
 		case pipeline_stage_geometry:
 			m_info.type = PIPE_SHADER_GEOMETRY;
 			m_nvsh.sph_type = NvSphType_VTG;
 			m_nvsh.shader_type = NvShaderType_Geometry;
 			m_dkph.type = DkshProgramType_Geometry;
-			resbase = 0x7f0;
+			resbase = 0x4f0;
 			break;
 		case pipeline_stage_fragment:
 			m_info.type = PIPE_SHADER_FRAGMENT;
 			m_nvsh.sph_type = NvSphType_PS;
 			m_nvsh.shader_type = NvShaderType_Pixel;
 			m_dkph.type = DkshProgramType_Fragment;
-			resbase = 0xa90;
+			resbase = 0x690;
 			break;
 		case pipeline_stage_compute:
 			m_info.type = PIPE_SHADER_COMPUTE;
@@ -287,7 +287,7 @@ DekoCompiler::DekoCompiler(pipeline_stage stage, int optLevel) :
 	m_info.io.bufInfoBase    = resbase+0x0a0; // This is used to load SSBO information (u64 iova / u32 size / u32 padding)
 	m_info.io.texBindBase    = resbase+0x000; // Start of bound texture handles (32) + images (right after). 32-bit instead of 64-bit.
 	m_info.io.fbtexBindBase  = 0x00c;         // This is used for implementing TGSI_OPCODE_FBFETCH, itself used for KHR/NV_blend_equation_advanced and EXT_shader_framebuffer_fetch.
-	m_info.io.sampleInfoBase = 0xd30;         // This is a LUT needed to implement gl_SamplePosition, it contains MSAA base sample positions.
+	m_info.io.sampleInfoBase = 0x830;         // This is a LUT needed to implement gl_SamplePosition, it contains MSAA base sample positions.
 	m_info.io.uboInfoBase    = 0x020;         // Similar to bufInfoBase, but for UBOs. Compute shaders need this because there aren't enough hardware constbufs.
 	m_info.prop.cp.gridInfoBase = 0x000;      // Compute dimension parameters (gl_LocalGroupSizeARB and gl_NumWorkGroups)
 

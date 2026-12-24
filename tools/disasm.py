@@ -22,7 +22,7 @@ def main() -> int:
     parser.add_argument("--executable", type=Path, default=ROOT.parent / "data" / "CUSA00557" / "eboot.bin")
     args = parser.parse_args()
     loose = [int(text, 16) for text in json.loads((ROOT / "generated" / "report.json").read_text())["loose"]]
-    world = World(images.load(args.executable), ROOT / "base" / "runtime" / "names.txt", loose)
+    world = World(images.load(args.executable, ROOT / "games" / "tlou" / "config" / "patches.txt"), ROOT / "base" / "runtime" / "names.txt", loose)
     start = images.function_at(sorted(world.functions), world.functions, args.address)
     function = flow.discover(world.memory, start, start + world.functions[start], world.endless)
     order = function.order

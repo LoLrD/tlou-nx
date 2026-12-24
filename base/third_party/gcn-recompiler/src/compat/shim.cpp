@@ -71,7 +71,7 @@ static LogFn g_log_fn = nullptr;
 static void* g_log_ctx = nullptr;
 
 std::string& LastError() {
-    thread_local std::string s;
+    GCN_THREAD_STATIC std::string s;
     return s;
 }
 
@@ -121,7 +121,7 @@ bool DumpShadersEnabled() {
 }
 
 GuestMemory& CurrentGuestMemory() {
-    thread_local GuestMemory gm;
+    GCN_THREAD_STATIC GuestMemory gm;
     return gm;
 }
 
@@ -130,7 +130,7 @@ struct CodeCacheT {
     std::unordered_map<u64, std::vector<u32>> code;
 };
 CodeCacheT& CodeCache() {
-    thread_local CodeCacheT c;
+    GCN_THREAD_STATIC CodeCacheT c;
     return c;
 }
 } // namespace

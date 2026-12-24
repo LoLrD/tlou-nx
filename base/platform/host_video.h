@@ -13,7 +13,7 @@ typedef struct {
     uint64_t time, tag;
 } HostPicture;
 
-HostVideo *host_video_open(void);
+HostVideo *host_video_open(uint32_t width, uint32_t height);
 void host_video_close(HostVideo *video);
 void host_video_reset(HostVideo *video);
 bool host_video_push(HostVideo *video, const uint8_t *data, size_t size, uint64_t time, uint64_t tag);

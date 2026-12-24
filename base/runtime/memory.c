@@ -26,7 +26,7 @@ static HostPool *pool;
 static u64 direct_size, flexible_size;
 static Extents physical, flexible, mapped;
 static u32 guard;
-static u64 next_free, version;
+static u64 next_free, version, flexible_touched;
 
 static u64 round_up(u64 value, u64 step) { return (value + step - 1) & ~(step - 1); }
 
@@ -79,7 +79,7 @@ void memory_start(void) {
     flexible_size = option("FLEXIBLE_MB", 448) << 20;
     pool = host_pool_create(direct_size + flexible_size);
     if (!pool) stop("no memory for the game's pool");
-    next_free = FREE_AREAS;
+    next_free = host_game_space() + FREE_AREAS;
 }
 
 void memory_print(void) {
@@ -170,7 +170,8 @@ static i32 map(u64 *slot, u64 size, i32 protection, i32 flags, i64 offset, u64 a
     i32 type = 0;
     if (kind == KIND_FLEXIBLE) {
         insert(&flexible, (Extent){(u64)offset, (u64)offset + size, 0, kind, 0, 0});
-        memset((void *)at, 0, size);
+        if ((u64)offset < flexible_touched) memset((void *)at, 0, size);
+        if ((u64)offset + size > flexible_touched) flexible_touched = (u64)offset + size;
     } else {
         u32 k = lower(&physical, (u64)offset);
         if (k < physical.count) type = physical.items[k].type;

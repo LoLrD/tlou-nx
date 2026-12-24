@@ -79,7 +79,7 @@ i32 IMPORT(sceVideodecQueryResourceInfo)(const MovieConfig *config, MovieNeeds *
 i32 IMPORT(sceVideodecCreateDecoder)(const MovieConfig *config, const MovieNeeds *needs, MovieHandle *out) {
     Movie *movie = calloc(1, sizeof *movie);
     input_event("movie");
-    movie->video = host_video_open();
+    movie->video = host_video_open(config->width > 0 ? (u32)config->width : 1920, config->height > 0 ? (u32)config->height : 1080);
     *out = (MovieHandle){sizeof *out, movie, 1};
     return 0;
 }

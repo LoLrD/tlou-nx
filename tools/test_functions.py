@@ -235,7 +235,7 @@ def main() -> int:
     args.work = args.work / f"seed{args.seed}"
     args.work.mkdir(parents=True, exist_ok=True)
     report = json.loads((ROOT / "generated" / "report.json").read_text())
-    world = World(images.load(args.executable), ROOT / "base" / "runtime" / "names.txt", [int(text, 16) for text in report["loose"]])
+    world = World(images.load(args.executable, ROOT / "games" / "tlou" / "config" / "patches.txt"), ROOT / "base" / "runtime" / "names.txt", [int(text, 16) for text in report["loose"]])
     if not picks.exists():
         picks.write_text(json.dumps(suitable(world)))
     rng = random.Random(args.seed)

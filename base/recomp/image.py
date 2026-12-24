@@ -174,12 +174,23 @@ def read_functions(memory: bytes, header: int) -> dict[int, int]:
     return functions
 
 
-def load(path: Path) -> Image:
+def patch(memory: bytearray, patches: Path) -> None:
+    for line in patches.read_text().splitlines():
+        at, before, after = (bytes.fromhex(part.zfill(8)) if k == 0 else bytes.fromhex(part) for k, part in enumerate(line.split()))
+        address = int.from_bytes(at, "big")
+        if memory[address:address + len(before)] != before or len(before) != len(after):
+            raise ValueError(f"the patch at {address:#x} does not fit this executable")
+        memory[address:address + len(after)] = after
+
+
+def load(path: Path, patches: Path | None = None) -> Image:
     elf, segments, entry = read_elf(path)
     loaded = [s for s in segments if s.kind in (PT_LOAD, PT_SCE_RELRO)]
     memory = bytearray(max(s.address + s.size for s in loaded))
     for s in loaded:
         memory[s.address:s.address + s.file_size] = elf[s.offset:s.offset + s.file_size]
+    if patches:
+        patch(memory, patches)
     dynamic = next(s for s in segments if s.kind == PT_DYNAMIC)
     pairs = [struct.unpack_from("<QQ", elf, at) for at in range(dynamic.offset, dynamic.offset + dynamic.file_size, 16)]
     tags = dict(pairs)

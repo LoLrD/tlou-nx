@@ -1,0 +1,474 @@
+#include "dk.h"
+
+#include <algorithm>
+#include <deque>
+#include <string.h>
+
+#include "memory_switch.h"
+#include "system.h"
+
+DkDevice device;
+u64 batch_number = 1, frame_number = 1, work_order = 1;
+Hazards hazards;
+
+namespace {
+
+constexpr u32 COMMAND_ROOM = 64 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
+constexpr u64 WINDOW = 8ull << 30, CACHE_PAGE = 4096, TRACK = 1ull << 20;
+
+struct Label {
+    u64 at, value, event;
+    u32 kind;
+    bool signal;
+};
+
+struct Range {
+    u64 at, size;
+};
+
+struct Block {
+    DkMemBlock memory;
+    DkGpuAddr gpu;
+    u8 *cpu;
+};
+
+struct Batch {
+    DkCmdBuf commands;
+    Block own;
+    std::vector<Block> arenas, big, extra;
+    std::vector<Label> labels;
+    std::vector<Range> written;
+    std::vector<Room> rooms;
+    std::vector<u32> descriptors;
+    DkFence fence;
+    u64 number;
+};
+
+struct ImageBlock {
+    DkMemBlock memory;
+    u32 size;
+    std::vector<Range> free;
+};
+
+DkQueue queue;
+Batch *current;
+std::vector<Batch *> idle;
+std::vector<Block> spare;
+std::deque<Batch *> sent;
+u32 guard, sent_count, wants_barrier = 1;
+u64 completed, arena_used = ARENA, space_base, space_gpu, space_seen;
+u32 finished_word;
+std::vector<ImageBlock> image_blocks;
+Block image_descriptors, sampler_descriptors;
+std::vector<u32> descriptors_free, descriptors_new;
+u32 descriptor_next = 1, sampler_next;
+u32 *flushed, *written;
+u8 *mapped;
+SystemMap *maps;
+u64 mapped_chunks, image_bytes, arena_count;
+
+void take(u32 *lock) {
+    u32 seen = 0;
+    if (__atomic_compare_exchange_n(lock, &seen, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
+    while (__atomic_exchange_n(lock, 2, __ATOMIC_ACQUIRE)) host_wait(lock, 2, HOST_FOREVER);
+}
+void give(u32 *lock) {
+    if (__atomic_exchange_n(lock, 0, __ATOMIC_RELEASE) == 2) host_wake(lock, false);
+}
+
+Block block_make(u32 size, u32 flags) {
+    DkMemBlockMaker about;
+    dkMemBlockMakerDefaults(&about, device, (size + 0xFFF) & ~0xFFFu);
+    about.flags = flags;
+    DkMemBlock memory = dkMemBlockCreate(&about);
+    if (!memory) stop("no memory for a GPU block of %u KB", size >> 10);
+    return {memory, dkMemBlockGetGpuAddr(memory), (u8 *)dkMemBlockGetCpuAddr(memory)};
+}
+
+constexpr u32 SHARED = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
+
+void command_room(void *data, DkCmdBuf commands, size_t least) {
+    Batch *batch = (Batch *)data;
+    u32 size = std::max<u32>((u32)least, 256 << 10);
+    batch->extra.push_back(block_make(size, SHARED));
+    dkCmdBufAddMemory(commands, batch->extra.back().memory, 0, (size + 0xFFF) & ~0xFFFu);
+}
+
+Batch *batch_make(void) {
+    Batch *batch = new Batch();
+    DkCmdBufMaker about;
+    dkCmdBufMakerDefaults(&about, device);
+    about.userData = batch;
+    about.cbAddMem = command_room;
+    batch->commands = dkCmdBufCreate(&about);
+    batch->own = block_make(COMMAND_ROOM, SHARED);
+    return batch;
+}
+
+void batch_begin(void) {
+    take(&guard);
+    if (!idle.empty()) current = idle.back(), idle.pop_back();
+    give(&guard);
+    if (!current) current = batch_make();
+    current->number = batch_number;
+    dkCmdBufClear(current->commands);
+    dkCmdBufAddMemory(current->commands, current->own.memory, 0, COMMAND_ROOM);
+    dkCmdBufBarrier(current->commands, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
+    dkCmdBufBindImageDescriptorSet(current->commands, image_descriptors.gpu, DESCRIPTORS);
+    dkCmdBufBindSamplerDescriptorSet(current->commands, sampler_descriptors.gpu, SAMPLERS);
+    wants_barrier = 0;
+    hazards.passed();
+}
+
+void batch_finish(Batch *batch) {
+    if (dkFenceWait(&batch->fence, -1) != DkResult_Success) say("GPU batch %llu did not finish", batch->number);
+    for (const Range &range : batch->written) system_cache_flush((const void *)range.at, range.size);
+    for (const Label &label : batch->labels) {
+        if (label.kind) gpu_label_write(label.at, label.kind, label.value);
+        if (label.signal) gpu_event(label.event);
+    }
+    for (const Block &block : batch->big) dkMemBlockDestroy(block.memory);
+    for (const Block &block : batch->extra) dkMemBlockDestroy(block.memory);
+    batch->big.clear();
+    batch->extra.clear();
+    batch->labels.clear();
+    batch->written.clear();
+    take(&guard);
+    spare.insert(spare.end(), batch->arenas.begin(), batch->arenas.end());
+    batch->arenas.clear();
+    for (const Room &room : batch->rooms) {
+        std::vector<Range> &free = image_blocks[room.block].free;
+        auto at = std::lower_bound(free.begin(), free.end(), room.offset, [](const Range &range, u32 offset) { return range.at < offset; });
+        at = free.insert(at, {room.offset, room.size});
+        if (at + 1 != free.end() && at->at + at->size == (at + 1)->at) at->size += (at + 1)->size, free.erase(at + 1);
+        if (at != free.begin() && (at - 1)->at + (at - 1)->size == at->at) (at - 1)->size += at->size, free.erase(at);
+        image_bytes -= room.size;
+    }
+    batch->rooms.clear();
+    descriptors_free.insert(descriptors_free.end(), batch->descriptors.begin(), batch->descriptors.end());
+    batch->descriptors.clear();
+    u64 number = batch->number;
+    idle.push_back(batch);
+    give(&guard);
+    __atomic_store_n(&completed, number, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&finished_word, 1, __ATOMIC_SEQ_CST);
+    host_wake(&finished_word, true);
+}
+
+void finisher(void *unused) {
+    for (u32 done = 0;; ++done) {
+        while (__atomic_load_n(&sent_count, __ATOMIC_ACQUIRE) == done) host_wait(&sent_count, done, HOST_FOREVER);
+        take(&guard);
+        Batch *batch = sent.front();
+        sent.pop_front();
+        give(&guard);
+        batch_finish(batch);
+    }
+}
+
+void wait_batch(u64 number) {
+    for (;;) {
+        u32 seen = __atomic_load_n(&finished_word, __ATOMIC_SEQ_CST);
+        if (__atomic_load_n(&completed, __ATOMIC_ACQUIRE) >= number) return;
+        host_wait(&finished_word, seen, HOST_FOREVER);
+    }
+}
+
+void chunk_ready(u64 at, bool write) {
+    u64 slot = (at - space_base) / SWITCH_CHUNK;
+    if (mapped[slot]) return;
+    if (write) switch_memory_commit(at);
+    if (!switch_memory_committed(at)) return;
+    u64 offset = slot * SWITCH_CHUNK;
+    u32 problem = system_chunk_map(device, &maps[slot], (void *)(space_base + offset), SWITCH_CHUNK, space_gpu + offset);
+    if (problem) stop("the GPU refused game memory at %#llx: %#x", space_base + offset, problem);
+    mapped[slot] = 1;
+    ++mapped_chunks;
+}
+
+void cache_ready(u64 at, u64 size) {
+    if (size <= CACHE_PAGE) return system_cache_flush((const void *)at, size);
+    for (u64 page = at / CACHE_PAGE, last = (at + size - 1) / CACHE_PAGE; page <= last;) {
+        u64 slot = page - space_base / CACHE_PAGE, run = 0;
+        while (page + run <= last && flushed[slot + run] != (u32)batch_number) flushed[slot + run++] = (u32)batch_number;
+        if (run) system_cache_flush((const void *)(page * CACHE_PAGE), run * CACHE_PAGE);
+        page += run ? run : 1;
+    }
+}
+
+}
+
+DkCmdBuf commands(void) {
+    if (!current) batch_begin();
+    return current->commands;
+}
+
+static void barrier_emit(bool full) {
+    dkCmdBufBarrier(commands(), full ? DkBarrier_Full : DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | (full ? DkInvalidateFlags_L2Cache : 0));
+}
+
+static void descriptors_ready(void) {
+    if (descriptors_new.empty()) return;
+    dkCmdBufBarrier(commands(), DkBarrier_None, DkInvalidateFlags_Descriptors);
+    descriptors_new.clear();
+}
+
+void barrier_wanted(void) { wants_barrier = 1; }
+
+void barrier_place(void) {
+    commands();
+    descriptors_ready();
+    if (!wants_barrier) return;
+    barrier_emit(true);
+    wants_barrier = 0;
+    hazards.passed();
+}
+
+void hazards_place(bool commands_read) {
+    commands();
+    descriptors_ready();
+    if (hazards.take(wants_barrier)) barrier_emit(wants_barrier || commands_read);
+    wants_barrier = 0;
+}
+
+DkQueue queue_main(void) { return queue; }
+u64 batch_done(void) { return __atomic_load_n(&completed, __ATOMIC_ACQUIRE); }
+
+void render_submit(void) {
+    if (!current) return;
+    Batch *batch = current;
+    current = nullptr;
+    arena_used = ARENA;
+    ++batch_number;
+    dkQueueSubmitCommands(queue, dkCmdBufFinishList(batch->commands));
+    dkQueueSignalFence(queue, &batch->fence, true);
+    dkQueueFlush(queue);
+    if (dkQueueIsInErrorState(queue)) stop("the GPU stopped in batch %llu", batch->number);
+    take(&guard);
+    sent.push_back(batch);
+    give(&guard);
+    __atomic_add_fetch(&sent_count, 1, __ATOMIC_RELEASE);
+    host_wake(&sent_count, true);
+}
+
+void render_drain(void) {
+    render_submit();
+    if (batch_number > 1) wait_batch(batch_number - 1);
+}
+
+void render_label(u64 at, u32 kind, u64 value, u64 event, bool signal) {
+    commands();
+    current->labels.push_back({at, value, event, kind, signal});
+}
+
+Span upload_room(u64 size, u8 **data) {
+    commands();
+    size = (size + 255) & ~255ull;
+    if (size > ARENA) {
+        current->big.push_back(block_make((u32)size, SHARED));
+        const Block &big = current->big.back();
+        *data = big.cpu;
+        return {big.gpu, big.cpu, size};
+    }
+    if (arena_used + size > ARENA) {
+        Block next = {};
+        take(&guard);
+        if (!spare.empty()) next = spare.back(), spare.pop_back();
+        give(&guard);
+        if (!next.memory) next = block_make(ARENA, SHARED), ++arena_count;
+        current->arenas.push_back(next);
+        arena_used = 0;
+    }
+    const Block &arena = current->arenas.back();
+    Span span = {arena.gpu + arena_used, arena.cpu + arena_used, size};
+    *data = span.cpu;
+    arena_used += size;
+    return span;
+}
+
+Span upload(const void *data, u64 size) {
+    u8 *to;
+    Span span = upload_room(size, &to);
+    memcpy(to, data, size);
+    return span;
+}
+
+bool guest_present(u64 at, u64 size) {
+    u64 start, end;
+    return at - space_base < WINDOW && guest_mapping(at, &start, &end) && at + size <= end;
+}
+
+bool guest_read(void *context, u64 at, void *out, u64 size) {
+    if (!guest_present(at, size)) return false;
+    memcpy(out, (const void *)at, size);
+    return true;
+}
+
+DkGpuAddr guest_gpu(u64 at, u64 size, bool write) {
+    u64 start, end;
+    if (at - space_base >= WINDOW || !guest_mapping(at, &start, &end)) return DK_GPU_ADDR_INVALID;
+    size = size ? std::min(size, end - at) : 1;
+    for (u64 chunk = at & ~(u64)(SWITCH_CHUNK - 1); chunk < at + size; chunk += SWITCH_CHUNK) {
+        chunk_ready(chunk, write);
+        if (!switch_memory_committed(chunk)) continue;
+        u64 low = std::max(chunk, at), high = std::min(chunk + SWITCH_CHUNK, at + size);
+        cache_ready(low, high - low);
+    }
+    return space_gpu + (at - space_base);
+}
+
+DkGpuAddr guest_window(u32 index) { return space_gpu + ((u64)index << 32); }
+
+void guest_window_ready(void) {
+    if (u32 now = switch_memory_changes(); now != space_seen) {
+        for (u64 at = space_base; at < space_base + switch_game_space().size; at += SWITCH_CHUNK) chunk_ready(at, false);
+        space_seen = now;
+    }
+}
+
+void guest_written(u64 at, u64 size) {
+    commands();
+    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) written[page % TRACK] = (u32)batch_number;
+    current->written.push_back({at, size});
+    images_written(at, size);
+}
+
+void guest_wait(u64 at, u64 size) {
+    u32 last = 0;
+    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) last = std::max(last, written[page % TRACK]);
+    if (last <= batch_done()) return;
+    if (last == batch_number) render_submit();
+    wait_batch(last);
+}
+
+void render_write(u64 at, const u32 *values, u32 count, bool same) {
+    if (same) values += count - 1, count = 1;
+    DkGpuAddr to = guest_gpu(at, count * 4, true);
+    if (to == DK_GPU_ADDR_INVALID) return;
+    barrier_place();
+    for (u32 done = 0; done < count; done += 4096) dkCmdBufPushData(commands(), to + done * 4ull, values + done, std::min(count - done, 4096u) * 4);
+    barrier_wanted();
+    guest_written(at, count * 4);
+}
+
+void render_copy(u64 to, u64 from, u64 size) {
+    DkGpuAddr source = guest_gpu(from, size, false), target = guest_gpu(to, size, true);
+    if (source == DK_GPU_ADDR_INVALID || target == DK_GPU_ADDR_INVALID) return;
+    barrier_wanted();
+    barrier_place();
+    dkCmdBufCopyBuffer(commands(), source, target, (u32)size);
+    barrier_wanted();
+    guest_written(to, size);
+}
+
+void render_fill(u64 to, u32 value, u64 size) {
+    if (meta_clear(to, size, value)) return;
+    DkGpuAddr target = guest_gpu(to, size, true);
+    if (target == DK_GPU_ADDR_INVALID || !size) return;
+    u64 piece = std::min<u64>(size, 256 << 10);
+    u8 *data;
+    Span from = upload_room(piece, &data);
+    for (u64 k = 0; k + 4 <= piece; k += 4) memcpy(data + k, &value, 4);
+    barrier_wanted();
+    barrier_place();
+    for (u64 done = 0; done < size; done += piece) dkCmdBufCopyBuffer(commands(), from.gpu, target + done, (u32)std::min(piece, size - done));
+    barrier_wanted();
+    guest_written(to, size);
+}
+
+Room room_take(u32 size, u32 align) {
+    size = (size + 0xFFF) & ~0xFFFu;
+    align = std::max(align, 0x1000u);
+    take(&guard);
+    for (int fresh = 0; fresh < 2; ++fresh) {
+        for (u32 k = 0; k < image_blocks.size(); ++k) {
+            std::vector<Range> &free = image_blocks[k].free;
+            for (size_t n = 0; n < free.size(); ++n) {
+                u64 start = (free[n].at + align - 1) / align * align, end = free[n].at + free[n].size;
+                if (start + size > end) continue;
+                Range before = {free[n].at, start - free[n].at}, after = {start + size, end - start - size};
+                free.erase(free.begin() + (std::ptrdiff_t)n);
+                if (after.size) free.insert(free.begin() + (std::ptrdiff_t)n, after);
+                if (before.size) free.insert(free.begin() + (std::ptrdiff_t)n, before);
+                image_bytes += size;
+                give(&guard);
+                return {k, (u32)start, size};
+            }
+        }
+        u32 room = std::max(size, IMAGE_BLOCK);
+        image_blocks.push_back({block_make(room, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image).memory, room, {{0, room}}});
+    }
+    stop("no room for an image of %u KB", size >> 10);
+}
+
+void room_give(Room room) {
+    commands();
+    current->rooms.push_back(room);
+}
+DkMemBlock room_block(const Room &room) { return image_blocks[room.block].memory; }
+
+u32 descriptor_image(const DkImageView &view, bool storage) {
+    commands();
+    u32 id;
+    take(&guard);
+    if (!descriptors_free.empty()) id = descriptors_free.back(), descriptors_free.pop_back();
+    else id = descriptor_next++;
+    give(&guard);
+    if (id >= DESCRIPTORS) stop("too many image views");
+    dkImageDescriptorInitialize((DkImageDescriptor *)image_descriptors.cpu + id, &view, storage, false);
+    descriptors_new.push_back(id);
+    return id;
+}
+void descriptor_release(u32 id) {
+    commands();
+    current->descriptors.push_back(id);
+}
+u32 descriptor_sampler(const DkSampler &sampler) {
+    commands();
+    if (sampler_next == SAMPLERS) stop("too many samplers");
+    dkSamplerDescriptorInitialize((DkSamplerDescriptor *)sampler_descriptors.cpu + sampler_next, &sampler);
+    descriptors_new.push_back(sampler_next);
+    return sampler_next++;
+}
+
+static void device_problem(void *data, const char *context, DkResult result, const char *message) {
+    say("deko3d: %s: %d %s", context, (int)result, message);
+    if (result != DkResult_Success) stop("deko3d stopped");
+}
+
+bool render_start(void) {
+    DkDeviceMaker about;
+    dkDeviceMakerDefaults(&about);
+    about.cbDebug = device_problem;
+    device = dkDeviceCreate(&about);
+    if (!device) return false;
+    DkQueueMaker way;
+    dkQueueMakerDefaults(&way, device);
+    way.commandMemorySize = 1 << 20;
+    way.flushThreshold = 1 << 17;
+    way.perWarpScratchMemorySize = 64 * DK_PER_WARP_SCRATCH_MEM_ALIGNMENT;
+    way.maxConcurrentComputeJobs = 1024;
+    queue = dkQueueCreate(&way);
+    if (!queue) return false;
+    SwitchSpace space = switch_game_space();
+    space_base = space.base;
+    if (u32 problem = system_window_reserve(device, WINDOW, &space_gpu)) stop("no GPU addresses for the game's memory: %#x", problem);
+    flushed = (u32 *)calloc(WINDOW / CACHE_PAGE, 4);
+    written = (u32 *)calloc(TRACK, 4);
+    mapped = (u8 *)calloc(WINDOW / SWITCH_CHUNK, 1);
+    maps = (SystemMap *)calloc(space.size / SWITCH_CHUNK, sizeof *maps);
+    image_descriptors = block_make(DESCRIPTORS * sizeof(DkImageDescriptor), SHARED | DkMemBlockFlags_ZeroFillInit);
+    sampler_descriptors = block_make(SAMPLERS * sizeof(DkSamplerDescriptor), SHARED | DkMemBlockFlags_ZeroFillInit);
+    if (!host_thread_start(finisher, NULL, 256 << 10, "gpu finisher", HOST_PRIORITY_GPU, HOST_ANY_CORE)) stop("cannot start the GPU finisher");
+    images_start();
+    shaders_start();
+    say("deko3d: game memory at %#llx, for the GPU at %#llx", space_base, space_gpu);
+    return true;
+}
+
+void render_print(void) {
+    say("GPU memory: %llu MB of images in %zu blocks, %llu arenas, %llu game chunks mapped, %u image views, %u samplers, batch %llu, done %llu", image_bytes >> 20, image_blocks.size(), arena_count, mapped_chunks,
+        descriptor_next, sampler_next, batch_number, batch_done());
+    shaders_print();
+    images_print();
+}

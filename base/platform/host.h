@@ -9,8 +9,14 @@ typedef struct HostPool HostPool;
 #define HOST_FOREVER UINT64_MAX
 #define HOST_ANY_CORE UINT64_MAX
 
+typedef struct {
+    uint32_t buttons;
+    uint8_t left[2], right[2], triggers[2];
+} HostPad;
+
 enum { HOST_PRIORITY_GPU = 256, HOST_PRIORITY_NORMAL = 700 };
 
+void host_start(void);
 uint64_t host_now(void);
 void host_sleep(uint64_t ns);
 bool host_wait(uint32_t *at, uint32_t expected, uint64_t ns);
@@ -26,10 +32,15 @@ void host_set_thread_local(void *value);
 HostPool *host_pool_create(uint64_t size);
 bool host_pool_map(HostPool *pool, void *at, uint64_t offset, uint64_t size);
 void *host_reserve(uint64_t size, uint64_t align);
-bool host_commit(void *at, uint64_t size);
+uint64_t host_game_space(void);
+void host_memory_ready(const void *at, uint64_t size);
 void host_release(void *at, uint64_t size);
 uint64_t host_memory_used(void);
 
+int64_t host_read_at(int file, void *out, uint64_t size, int64_t at);
+int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at);
+bool host_pad(HostPad *out);
+bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool real);
 const char *host_data_folder(void);
 const char *host_user_folder(void);
 void host_log(const char *text, size_t size);

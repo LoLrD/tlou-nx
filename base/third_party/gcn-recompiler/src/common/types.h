@@ -3,6 +3,14 @@
 
 #pragma once
 
+#ifdef __SWITCH__
+#define GCN_THREAD_LOCAL
+#define GCN_THREAD_STATIC static
+#else
+#define GCN_THREAD_LOCAL thread_local
+#define GCN_THREAD_STATIC thread_local
+#endif
+
 #include <array>
 #include <cstdint>
 

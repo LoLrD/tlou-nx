@@ -201,5 +201,5 @@ PC-only test switches of the tool (environment; never read on the console): `UAM
 `UAM_DUAL_ISSUE` (pairs of instructions: 0.5 % on the console and wrong pixels in 7 of 24 shaders: keep it off) and
 `UAM_NO_CUBE_NORM` (a cube map coordinate not normalised: 77 million pixels differ: the hardware needs it).
 
-TLOU port: 32 storage buffers a stage instead of 16 (`source/glsl_frontend.cpp`), so the driver constant buffer's
-per-stage part is 0x2A0 bytes instead of 0x1A0 (`source/compiler_iface.cpp`). `base/third_party/deko3d` has the same layout.
+TLOU port: 32 storage blocks a stage instead of 16 (`source/glsl_frontend.cpp`): several blocks can share one binding, the
+bindings themselves are still 16.

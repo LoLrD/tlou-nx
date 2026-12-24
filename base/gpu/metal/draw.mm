@@ -52,6 +52,8 @@ id<MTLTexture> attached[9];
 u64 attached_batch, attached_since, skipped[16], drawn, dispatched, shots;
 u64 scene_since;
 id<MTLBuffer> global_store, fault_store, zeros;
+Hazards hazards;
+Marks global_marks;
 
 enum { SKIP_SHADER, SKIP_TARGET, SKIP_PIPELINE, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE };
 
@@ -179,14 +181,16 @@ void buffers_bind(const GpuState *state, Stage &stage, id<MTLCommandEncoder> whe
             span = found;
             u32 size = about.size_bytes < found.room ? about.size_bytes : (u32)found.room;
             if (binding.buffer_slot < GCN_MAX_BUFFERS) push.buf_sizes[binding.buffer_slot] = size;
-            if (binding.is_written) guest_written(about.base_address, size);
+            if (binding.is_written) guest_written(about.base_address, size), hazards.range(about.base_address, size, true);
+            if (binding.is_read || !binding.is_written) hazards.range(about.base_address, size, false);
             break;
         }
         case GCN_BUFFER_FLATBUF: span = upload(stage.flat.data(), stage.flat.size() * 4); break;
-        case GCN_BUFFER_GDS: span = {global_store, 0, 65536}; break;
+        case GCN_BUFFER_GDS: span = {global_store, 0, 65536}, hazards.image(global_marks, Use::Store); break;
         case GCN_BUFFER_BDA_PAGETABLE:
             span = guest_pages();
             use_guest_memory(where, compute);
+            hazards.everything(compute);
             break;
         case GCN_BUFFER_FAULT_BUFFER: span = {fault_store, 0, 0}; break;
         case GCN_BUFFER_CLIP_PLANES: span = upload(&registers.clip_user_data[0], 96); break;
@@ -656,6 +660,12 @@ void render_draw(const GpuState *state, const Draw *draw) {
                 [encoder drawPrimitives:shape vertexStart:0 vertexCount:count instanceCount:draw->instances];
             }
         }
+        for (const Bound &bound : bounds)
+            for (Image *image : bound.sampled) hazards.image(image->marks, Use::Sample);
+        for (const Target &color : pass.colors)
+            if (color.image) hazards.image(color.image->marks, Use::Draw);
+        if (pass.depth.image) hazards.image(pass.depth.image->marks, pass.depth_write ? Use::Draw : Use::Sample);
+        hazards.take(false);
         ++drawn;
         stage_trace(stages[0], "vertex", count);
         stage_trace(stages[1], "pixel", count);
@@ -688,13 +698,17 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         }
         stage_trace(stage, "dispatch", groups ? groups[0] * groups[1] * groups[2] : 0);
         id<MTLComputeCommandEncoder> to = compute_encoder();
-        [to memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
         [to setComputePipelineState:stage.shader->compute];
         buffers_bind(state, stage, to, true, [&](id<MTLBuffer> buffer, u64 offset, u32 slot) { [to setBuffer:buffer offset:offset atIndex:slot]; });
         for (u32 k = 0; k < stage.shader->info.msl_num_textures && k < 128; ++k)
             if (bound.textures[k]) [to setTexture:bound.textures[k] atIndex:k];
         for (size_t k = 0; k < stage.shader->samplers.size(); ++k)
             if (stage.shader->samplers[k].msl_sampler < 16) [to setSamplerState:sampler_at(stage, k) atIndex:stage.shader->samplers[k].msl_sampler];
+        for (Image *image : bound.sampled) hazards.image(image->marks, Use::Sample);
+        for (Image *image : bound.written) hazards.image(image->marks, Use::Store);
+        if (!groups) hazards.range(arguments, 12, false);
+        static const bool always = option("ALWAYS_WAIT", 0);
+        if (hazards.take(false) || always) [to memoryBarrierWithScope:MTLBarrierScopeBuffers | MTLBarrierScopeTextures];
         const u32 *size = stage.shader->info.workgroup_size;
         MTLSize local = MTLSizeMake(size[0], size[1], size[2]);
         if (groups) {
@@ -735,6 +749,7 @@ void render_present(const Screen *screen) {
         image_save(image->texture, !(screen->format & 0x2200), (folder + name).c_str());
         say("frame %llu saved: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, pipeline %llu, stages %llu, kind %llu, empty %llu, mode %llu", frame_number, drawn, dispatched, skipped[0], skipped[1],
             skipped[2], skipped[3], skipped[4], skipped[5], skipped[6]);
+        say("waits: %llu of %llu calls had to wait", hazards.placed, hazards.asked);
         images_print();
         render_print();
     }

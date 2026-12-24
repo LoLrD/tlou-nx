@@ -1,0 +1,600 @@
+#include "dk.h"
+
+#include <algorithm>
+#include <map>
+#include <string.h>
+#include <unordered_map>
+
+namespace {
+
+using AmdGpu::DataFormat;
+using AmdGpu::NumberFormat;
+
+std::multimap<u64, Image *> images;
+std::unordered_multimap<u64, Place> smaller;
+std::unordered_map<u64, Meta> metas;
+std::unordered_map<u64, u32> samplers;
+u32 nothing[3][2];
+DkImage empty[3];
+u64 loads, stores, made, bytes_total, longest, cleaned;
+u64 *touched;
+
+constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120;
+constexpr u32 PLAIN = 0x7654;
+enum Access { READ, WRITE };
+
+u64 touched_last(u64 at, u64 size) {
+    u64 last = 0;
+    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) last = std::max(last, touched[page % PAGES]);
+    return last;
+}
+
+u64 fingerprint(u64 at, u64 size) {
+    u64 hash = 0xCBF29CE484222325ull, step = size / 64 & ~7ull;
+    step = step < 8 ? 8 : step;
+    for (u64 k = 0; k + 8 <= size; k += step) hash = (hash ^ *(const u64 *)(at + k)) * 0x100000001B3ull;
+    return hash;
+}
+
+bool compressed(DkImageFormat format) { return format >= DkImageFormat_RGB_BC1 && format <= DkImageFormat_RGBA_BC6H_UF16_Float; }
+u32 uses(DkImageFormat format, bool depth) {
+    if (compressed(format)) return 0;
+    if (depth) return DkImageFlags_UsageRender;
+    switch (format) {
+    case DkImageFormat_RGB565_Unorm: case DkImageFormat_RGB5A1_Unorm: case DkImageFormat_RGBA4_Unorm: return DkImageFlags_Usage2DEngine;
+    case DkImageFormat_E5BGR9_Float: return 0;
+    default: return DkImageFlags_UsageRender | DkImageFlags_UsageLoadStore | DkImageFlags_Usage2DEngine;
+    }
+}
+bool has_stencil(DkImageFormat format) { return format == DkImageFormat_ZF32_X24S8; }
+
+void views_release(Image *image) {
+    for (const View &view : image->views) descriptor_release(view.id);
+    image->views.clear();
+}
+
+void retire(Image *image) {
+    for (u32 k = 1; k < image->surface.levels; ++k) {
+        auto parts = smaller.equal_range(image->address + image->levels[k].offset);
+        for (auto at = parts.first; at != parts.second;) at = at->second.image == image ? smaller.erase(at) : std::next(at);
+    }
+    auto range = images.equal_range(image->address);
+    for (auto at = range.first; at != range.second; ++at)
+        if (at->second == image) {
+            images.erase(at);
+            break;
+        }
+    bytes_total -= image->bytes;
+    views_release(image);
+    room_give(image->room);
+    delete image;
+}
+
+DkImageView part(const Image *image, u32 level, u32 layer) {
+    DkImageView view;
+    dkImageViewDefaults(&view, &image->image);
+    view.type = image->surface.volume ? DkImageType_3D : DkImageType_2D;
+    view.mipLevelOffset = (u8)(level - image->skipped);
+    view.mipLevelCount = 1;
+    if (!image->surface.volume) view.layerOffset = (u16)layer, view.layerCount = 1;
+    return view;
+}
+
+u32 shrink(u32 size, u32 level) { return std::max(size >> level, 1u); }
+
+void load(Image *image) {
+    guest_wait(image->address, image->bytes);
+    const Surface &surface = image->surface;
+    const u8 *from = (const u8 *)image->address;
+    if (!has_stencil(image->format)) {
+        barrier_wanted();
+        barrier_place();
+        for (u32 k = image->skipped; k < surface.levels; ++k) {
+            const Level &level = image->levels[k];
+            u64 row = (u64)level.columns * surface.bits / 8, slice = row * level.rows;
+            u8 *data;
+            Span span = upload_room(slice * level.slices, &data);
+            for (u32 s = 0; s < level.slices; ++s) surface_read(&surface, &level, from, s, data + slice * s, row);
+            for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s) {
+                DkImageView view = part(image, k, s);
+                DkImageRect rect = {0, 0, 0, shrink(surface.width, k), shrink(surface.height, k), surface.volume ? level.slices : 1};
+                DkCopyBuf source = {span.gpu + slice * s, (u32)row, (u32)slice};
+                dkCmdBufCopyBufferToImage(commands(), &source, &view, &rect, 0);
+            }
+        }
+        barrier_wanted();
+    }
+    image->print = fingerprint(image->address, image->bytes);
+    image->order = ++work_order;
+    image->checked = frame_number;
+    image->on_gpu = false;
+    image->stale = false;
+    ++loads;
+}
+
+template <typename Each>
+void overlapping(u64 at, u64 size, Each each) {
+    for (auto k = images.lower_bound(at > longest ? at - longest : 0); k != images.end() && k->first < at + size; ++k)
+        if (k->first + k->second->bytes > at) each(k->second);
+}
+
+void store(Image *image) {
+    if (image->stored == image->order || has_stencil(image->format)) return;
+    const Surface &surface = image->surface;
+    std::vector<Span> spans;
+    barrier_wanted();
+    barrier_place();
+    for (u32 k = 0; k < surface.levels; ++k) {
+        const Level &level = image->levels[k];
+        u64 row = (u64)level.columns * surface.bits / 8, slice = row * level.rows;
+        u8 *data;
+        Span span = upload_room(slice * level.slices, &data);
+        spans.push_back(span);
+        for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s) {
+            DkImageView view = part(image, k, s);
+            DkImageRect rect = {0, 0, 0, shrink(surface.width, k), shrink(surface.height, k), surface.volume ? level.slices : 1};
+            DkCopyBuf target = {span.gpu + slice * s, (u32)row, (u32)slice};
+            dkCmdBufCopyImageToBuffer(commands(), &view, &rect, &target, 0);
+        }
+    }
+    std::vector<u8> plain;
+    render_drain();
+    for (u32 k = 0; k < surface.levels; ++k) {
+        const Level &level = image->levels[k];
+        u64 row = (u64)level.columns * surface.bits / 8, slice = row * level.rows;
+        plain.assign(spans[k].cpu, spans[k].cpu + slice * level.slices);
+        for (u32 s = 0; s < level.slices; ++s) surface_write(&surface, &level, (u8 *)image->address, s, plain.data() + slice * s, row);
+    }
+    overlapping(image->address, image->bytes, [](Image *other) { other->print = fingerprint(other->address, other->bytes); });
+    image->stored = image->order;
+    ++stores;
+}
+
+void clean(void) {
+    if (frame_number < cleaned + 30) return;
+    cleaned = frame_number;
+    std::vector<Image *> old;
+    for (auto &[at, image] : images)
+        if (image->used + KEEP_FRAMES < frame_number) old.push_back(image);
+    for (Image *image : old) {
+        if (image->on_gpu && image->order == touched_last(image->address, image->bytes)) store(image);
+        retire(image);
+    }
+}
+
+void refresh(Image *image, Access access) {
+    image->used = frame_number;
+    if (access == READ && touched_last(image->address, image->bytes) > std::max(image->order, image->seen)) {
+        Image *newest = nullptr;
+        overlapping(image->address, image->bytes, [&](Image *other) {
+            if (other != image && other->on_gpu && other->order > image->order && (!newest || other->order > newest->order)) newest = other;
+        });
+        bool whole = newest && newest->address <= image->address && newest->address + newest->bytes >= image->address + image->bytes;
+        image->seen = work_order;
+        if (newest && (!image->on_gpu || whole)) {
+            store(newest);
+            return load(image);
+        }
+    }
+    if (image->stale) return load(image);
+    if (image->checked == frame_number) return;
+    image->checked = frame_number;
+    if (fingerprint(image->address, image->bytes) != image->print) load(image);
+}
+
+u32 skip_of(const Image *image) {
+    static const u64 smallest = option("SKIP_LEVEL_FROM", 512);
+    const Surface &surface = image->surface;
+    return smallest && compressed(image->format) && surface.levels > 1 && !surface.volume && std::max(surface.width, surface.height) >= smallest;
+}
+
+void create(Image *image, bool depth) {
+    const Surface &surface = image->surface;
+    image->skipped = skip_of(image);
+    DkImageLayoutMaker about;
+    dkImageLayoutMakerDefaults(&about, device);
+    about.type = surface.volume ? DkImageType_3D : DkImageType_2DArray;
+    about.format = image->format;
+    about.dimensions[0] = shrink(surface.width, image->skipped);
+    about.dimensions[1] = shrink(surface.height, image->skipped);
+    about.dimensions[2] = surface.volume ? surface.depth : surface.layers;
+    about.mipLevels = surface.levels - image->skipped;
+    about.flags = uses(image->format, depth);
+    DkImageLayout layout;
+    dkImageLayoutInitialize(&layout, &about);
+    image->room = room_take((u32)dkImageLayoutGetSize(&layout), dkImageLayoutGetAlignment(&layout));
+    dkImageInitialize(&image->image, &layout, room_block(image->room), image->room.offset);
+}
+
+bool fits(const Image *image, const Surface &wanted, const Level &level, bool depth) {
+    const Surface &have = image->surface;
+    return have.bits == wanted.bits && have.block == wanted.block && have.volume == wanted.volume && image->levels[0].pitch == level.pitch && image->levels[0].height == level.height && have.levels >= wanted.levels &&
+           have.layers >= wanted.layers && have.depth >= wanted.depth && have.tile_mode == wanted.tile_mode && (!depth || image->is_depth);
+}
+
+void resize(Image *image, const Surface &wanted) {
+    Image before = *image;
+    image->surface.width = wanted.width;
+    image->surface.height = wanted.height;
+    create(image, image->is_depth);
+    if (compressed(image->format)) {
+        image->bytes = surface_layout(&image->surface, image->levels);
+        views_release(image);
+        room_give(before.room);
+        return load(image);
+    }
+    barrier_wanted();
+    barrier_place();
+    for (u32 k = 0; k < before.surface.levels; ++k)
+        for (u32 s = 0; s < before.surface.layers; ++s) {
+            DkImageView from = part(&before, k, s), to = part(image, k, s);
+            DkImageRect rect = {0, 0, 0, std::min(shrink(before.surface.width, k), shrink(wanted.width, k)), std::min(shrink(before.surface.height, k), shrink(wanted.height, k)), 1};
+            dkCmdBufCopyImage(commands(), &from, &rect, &to, &rect, 0);
+        }
+    barrier_wanted();
+    image->bytes = surface_layout(&image->surface, image->levels);
+    views_release(image);
+    room_give(before.room);
+    image->print = fingerprint(image->address, image->bytes);
+}
+
+Place find(u64 address, const Surface &wanted, DkImageFormat format, bool depth, bool exact, Access access) {
+    Level levels[MAX_LEVELS];
+    u64 bytes = surface_layout(&wanted, levels);
+    if (format == DkImageFormat_RGBA8_Unorm_sRGB) format = DkImageFormat_RGBA8_Unorm;
+    if (access == WRITE && wanted.levels == 1 && !depth) {
+        Place best = {};
+        auto parts = smaller.equal_range(address);
+        for (auto at = parts.first; at != parts.second; ++at)
+            if (at->second.image->surface.bits == wanted.bits && at->second.image->levels[at->second.level].pitch == levels[0].pitch && (!best.image || at->second.image->used > best.image->used)) best = at->second;
+        if (best.image) return best;
+        auto whole = images.equal_range(address);
+        for (auto at = whole.first; at != whole.second; ++at)
+            if (at->second->surface.levels > 1 && !at->second->surface.volume && fits(at->second, wanted, levels[0], depth)) return {at->second, 0};
+    }
+    auto range = images.equal_range(address);
+    for (auto at = range.first; at != range.second; ++at) {
+        Image *image = at->second;
+        if (!fits(image, wanted, levels[0], depth)) continue;
+        if (exact && (image->surface.width != wanted.width || image->surface.height != wanted.height) && !image->surface.volume) resize(image, wanted);
+        return {image, 0};
+    }
+    if (!bytes || !guest_present(address, bytes)) return {};
+    if (access == READ) images_flush(address, bytes);
+    Image *image = new Image();
+    image->address = address;
+    image->bytes = bytes;
+    image->surface = wanted;
+    memcpy(image->levels, levels, sizeof levels);
+    image->format = format;
+    image->is_depth = depth;
+    create(image, depth);
+    images.emplace(address, image);
+    if (!wanted.block && !wanted.volume)
+        for (u32 k = 1; k < wanted.levels; ++k) smaller.emplace(address + levels[k].offset, Place{image, k});
+    longest = std::max(longest, bytes);
+    bytes_total += bytes;
+    ++made;
+    image->used = frame_number;
+    if (access == READ || touched_last(address, bytes) == 0) load(image);
+    else image->print = fingerprint(address, bytes), image->order = work_order, image->checked = frame_number;
+    return {image, 0};
+}
+
+DkImageSwizzle channel(u32 select) {
+    switch (select) {
+    case 0: return DkImageSwizzle_Zero;
+    case 1: return DkImageSwizzle_One;
+    case 5: return DkImageSwizzle_Green;
+    case 6: return DkImageSwizzle_Blue;
+    case 7: return DkImageSwizzle_Alpha;
+    default: return DkImageSwizzle_Red;
+    }
+}
+
+u32 view(Image *image, View wanted) {
+    for (const View &have : image->views)
+        if (have.format == wanted.format && have.type == wanted.type && have.level == wanted.level && have.levels == wanted.levels && have.layer == wanted.layer && have.layers == wanted.layers &&
+            have.swizzle == wanted.swizzle && have.storage == wanted.storage && have.stencil == wanted.stencil)
+            return have.id;
+    DkImageView about;
+    dkImageViewDefaults(&about, &image->image);
+    about.type = wanted.type;
+    about.format = wanted.format;
+    for (u32 k = 0; k < 4; ++k) about.swizzle[k] = channel(wanted.swizzle >> 4 * k & 7);
+    about.dsSource = wanted.stencil ? DkDsSource_Stencil : DkDsSource_Depth;
+    about.mipLevelOffset = (u8)wanted.level;
+    about.mipLevelCount = (u8)wanted.levels;
+    if (wanted.type != DkImageType_3D) about.layerOffset = (u16)wanted.layer, about.layerCount = (u16)wanted.layers;
+    wanted.id = descriptor_image(about, wanted.storage);
+    image->views.push_back(wanted);
+    return wanted.id;
+}
+
+DkImageType type_of(u32 view_type) { return view_type == 10 ? DkImageType_3D : view_type == 9 || view_type == 8 ? DkImageType_2D : DkImageType_2DArray; }
+
+}
+
+DkImageFormat color_format(DataFormat data, NumberFormat number) {
+    bool srgb = number == NumberFormat::Srgb, snorm = number == NumberFormat::Snorm, real = number == NumberFormat::Float, whole = number == NumberFormat::Uint, negative = number == NumberFormat::Sint;
+    switch (data) {
+    case DataFormat::Format8: return whole ? DkImageFormat_R8_Uint : negative ? DkImageFormat_R8_Sint : snorm ? DkImageFormat_R8_Snorm : DkImageFormat_R8_Unorm;
+    case DataFormat::Format16: return real ? DkImageFormat_R16_Float : whole ? DkImageFormat_R16_Uint : negative ? DkImageFormat_R16_Sint : snorm ? DkImageFormat_R16_Snorm : DkImageFormat_R16_Unorm;
+    case DataFormat::Format8_8: return whole ? DkImageFormat_RG8_Uint : negative ? DkImageFormat_RG8_Sint : snorm ? DkImageFormat_RG8_Snorm : DkImageFormat_RG8_Unorm;
+    case DataFormat::Format32: return whole ? DkImageFormat_R32_Uint : negative ? DkImageFormat_R32_Sint : DkImageFormat_R32_Float;
+    case DataFormat::Format16_16: return real ? DkImageFormat_RG16_Float : whole ? DkImageFormat_RG16_Uint : negative ? DkImageFormat_RG16_Sint : snorm ? DkImageFormat_RG16_Snorm : DkImageFormat_RG16_Unorm;
+    case DataFormat::Format10_11_11: case DataFormat::Format11_11_10: return DkImageFormat_RG11B10_Float;
+    case DataFormat::Format2_10_10_10: case DataFormat::Format10_10_10_2: return whole ? DkImageFormat_RGB10A2_Uint : DkImageFormat_RGB10A2_Unorm;
+    case DataFormat::Format8_8_8_8:
+        return whole ? DkImageFormat_RGBA8_Uint : negative ? DkImageFormat_RGBA8_Sint : snorm ? DkImageFormat_RGBA8_Snorm : srgb ? DkImageFormat_RGBA8_Unorm_sRGB : DkImageFormat_RGBA8_Unorm;
+    case DataFormat::Format32_32: return whole ? DkImageFormat_RG32_Uint : negative ? DkImageFormat_RG32_Sint : DkImageFormat_RG32_Float;
+    case DataFormat::Format16_16_16_16:
+        return real ? DkImageFormat_RGBA16_Float : whole ? DkImageFormat_RGBA16_Uint : negative ? DkImageFormat_RGBA16_Sint : snorm ? DkImageFormat_RGBA16_Snorm : DkImageFormat_RGBA16_Unorm;
+    case DataFormat::Format32_32_32_32: return whole ? DkImageFormat_RGBA32_Uint : negative ? DkImageFormat_RGBA32_Sint : DkImageFormat_RGBA32_Float;
+    case DataFormat::Format5_6_5: return DkImageFormat_RGB565_Unorm;
+    case DataFormat::Format1_5_5_5: case DataFormat::Format5_5_5_1: return DkImageFormat_RGB5A1_Unorm;
+    case DataFormat::Format4_4_4_4: return DkImageFormat_RGBA4_Unorm;
+    case DataFormat::Format5_9_9_9: return DkImageFormat_E5BGR9_Float;
+    case DataFormat::FormatBc1: return srgb ? DkImageFormat_RGBA_BC1_sRGB : DkImageFormat_RGBA_BC1;
+    case DataFormat::FormatBc2: return srgb ? DkImageFormat_RGBA_BC2_sRGB : DkImageFormat_RGBA_BC2;
+    case DataFormat::FormatBc3: return srgb ? DkImageFormat_RGBA_BC3_sRGB : DkImageFormat_RGBA_BC3;
+    case DataFormat::FormatBc4: return snorm ? DkImageFormat_R_BC4_Snorm : DkImageFormat_R_BC4_Unorm;
+    case DataFormat::FormatBc5: return snorm ? DkImageFormat_RG_BC5_Snorm : DkImageFormat_RG_BC5_Unorm;
+    case DataFormat::FormatBc6: return snorm ? DkImageFormat_RGBA_BC6H_SF16_Float : DkImageFormat_RGBA_BC6H_UF16_Float;
+    case DataFormat::FormatBc7: return srgb ? DkImageFormat_RGBA_BC7_Unorm_sRGB : DkImageFormat_RGBA_BC7_Unorm;
+    default: return DkImageFormat_None;
+    }
+}
+
+void images_start(void) {
+    touched = (u64 *)calloc(PAGES, 8);
+    static const DkImageType types[3] = {DkImageType_2D, DkImageType_2DArray, DkImageType_3D};
+    u8 *data;
+    Span black = upload_room(256, &data);
+    memset(data, 0, 256);
+    for (u32 k = 0; k < 3; ++k) {
+        DkImageLayoutMaker about;
+        dkImageLayoutMakerDefaults(&about, device);
+        about.type = types[k];
+        about.format = DkImageFormat_RGBA8_Unorm;
+        about.flags = DkImageFlags_UsageLoadStore;
+        about.dimensions[0] = about.dimensions[1] = about.dimensions[2] = 1;
+        DkImageLayout layout;
+        dkImageLayoutInitialize(&layout, &about);
+        Room room = room_take((u32)dkImageLayoutGetSize(&layout), dkImageLayoutGetAlignment(&layout));
+        dkImageInitialize(&empty[k], &layout, room_block(room), room.offset);
+        DkImageView view;
+        dkImageViewDefaults(&view, &empty[k]);
+        DkImageRect rect = {0, 0, 0, 1, 1, 1};
+        DkCopyBuf source = {black.gpu, 0, 0};
+        dkCmdBufCopyBufferToImage(commands(), &source, &view, &rect, 0);
+        nothing[k][0] = descriptor_image(view, false);
+        nothing[k][1] = descriptor_image(view, true);
+    }
+    DkSampler plain;
+    dkSamplerDefaults(&plain);
+    descriptor_sampler(plain);
+    barrier_wanted();
+}
+
+u32 image_null(u32 view_type, bool storage) {
+    DkImageType type = type_of(view_type);
+    return nothing[type == DkImageType_2D ? 0 : type == DkImageType_2DArray ? 1 : 2][storage];
+}
+
+Place image_of(const u32 *words, bool written) {
+    AmdGpu::Image about;
+    memcpy(&about, words, 32);
+    DataFormat data = about.GetDataFmt();
+    DkImageFormat format = color_format(data, about.GetNumberFmt());
+    if (format == DkImageFormat_None || about.NumSamples() > 1) return {};
+    Surface surface = {};
+    surface.width = (u32)about.width + 1;
+    surface.height = (u32)about.height + 1;
+    surface.volume = about.GetType() == AmdGpu::ImageType::Color3D;
+    surface.depth = surface.volume ? (u32)about.depth + 1 : 1;
+    surface.pitch = about.Pitch();
+    surface.levels = std::min(std::max((u32)about.NumLevels(), 1u), 16u);
+    surface.layers = surface.volume ? 1 : std::max((u32)about.NumLayers(), 1u);
+    surface.bits = format_bits((u32)data);
+    surface.block = format_block((u32)data);
+    surface.tile_mode = (u32)about.GetTileMode();
+    surface.pow2 = about.pow2pad;
+    u64 address = about.Address();
+    auto range = images.equal_range(address);
+    Image *newest = nullptr;
+    for (auto at = range.first; at != range.second; ++at)
+        if (at->second->on_gpu && (!newest || at->second->order > newest->order)) newest = at->second;
+    if (newest && newest->is_depth && !written && newest->surface.pitch == surface.pitch && newest->surface.bits == surface.bits && !newest->stale) return newest->used = frame_number, Place{newest, 0};
+    if (surface.bits == 8)
+        for (auto &[start, image] : images)
+            if (image->is_depth && image->stencil == address) return image->used = frame_number, Place{image, 0};
+    Access access = written ? WRITE : READ;
+    Place place = find(address, surface, format, false, true, access);
+    if (place.image) refresh(place.image, access);
+    return place;
+}
+
+u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &binding, u32 level) {
+    Image *image = place.image;
+    AmdGpu::Image about;
+    memcpy(&about, words, 32);
+    View wanted = {};
+    wanted.type = type_of(binding.view_type);
+    wanted.format = color_format(about.GetDataFmt(), about.GetNumberFmt());
+    u32 levels = image->surface.levels - image->skipped, first = place.level + about.base_level + level;
+    wanted.level = std::min(first > image->skipped ? first - image->skipped : 0, levels - 1);
+    wanted.levels = binding.is_storage || binding.num_bindings > 1 ? 1 : std::min<u32>(about.NumViewLevels(binding.is_array), levels - wanted.level);
+    wanted.layer = image->surface.volume ? 0 : std::min((u32)about.base_array, image->surface.layers - 1);
+    wanted.layers = wanted.type == DkImageType_2DArray ? std::min<u32>(about.NumViewLayers(binding.is_array), image->surface.layers - wanted.layer) : 1;
+    wanted.storage = binding.is_storage;
+    if (wanted.storage && wanted.format == DkImageFormat_RGBA8_Unorm_sRGB) wanted.format = DkImageFormat_RGBA8_Unorm;
+    auto select = about.DstSelect();
+    wanted.swizzle = binding.is_storage ? PLAIN : (u32)select.r | (u32)select.g << 4 | (u32)select.b << 8 | (u32)select.a << 12;
+    if (image->is_depth) {
+        wanted.stencil = image->stencil == about.Address() && image->stencil != image->address;
+        wanted.format = image->format;
+        u32 only = 0;
+        for (u32 k = 0; k < 4; ++k) only |= ((wanted.swizzle >> 4 * k & 7) == 1 ? 1 : (wanted.swizzle >> 4 * k & 7) == 0 ? 0 : 4) << 4 * k;
+        wanted.swizzle = only;
+    }
+    if (image->surface.volume) wanted.type = DkImageType_3D;
+    if (!image->surface.volume && wanted.type == DkImageType_3D) wanted.type = DkImageType_2D;
+    return view(image, wanted);
+}
+
+DkImageView target_view(const Place &place, DkImageFormat format, u32 layer) {
+    Image *image = place.image;
+    DkImageView about;
+    dkImageViewDefaults(&about, &image->image);
+    about.format = format;
+    about.mipLevelOffset = (u8)place.level;
+    about.mipLevelCount = 1;
+    if (image->surface.volume) return about;
+    about.type = DkImageType_2D;
+    about.layerOffset = (u16)std::min(layer, image->surface.layers - 1);
+    about.layerCount = 1;
+    return about;
+}
+
+Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
+    DataFormat data = target.GetDataFmt();
+    DkImageFormat format = color_format(data, target.GetNumberFmt());
+    if (format == DkImageFormat_None) return {};
+    Surface surface = {};
+    surface.pitch = target.Pitch();
+    surface.width = std::min(surface.pitch, width);
+    surface.height = target.Height();
+    if (height < surface.height && height + 128 > surface.height) surface.height = height;
+    surface.depth = surface.levels = 1;
+    surface.layers = target.BaseSlice() + 1;
+    surface.bits = format_bits((u32)data);
+    surface.tile_mode = (u32)target.GetTileMode();
+    Place place = find(target.Address(), surface, format, false, false, WRITE);
+    if (place.image) refresh(place.image, WRITE);
+    return place;
+}
+
+Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height) {
+    const AmdGpu::DepthBuffer &depth = registers.depth_buffer;
+    if (!depth.DepthValid()) return nullptr;
+    bool half = depth.z_info.format == AmdGpu::DepthBuffer::ZFormat::Z16, stencil = depth.StencilValid();
+    Surface surface = {};
+    surface.pitch = depth.Pitch();
+    surface.width = std::min(surface.pitch, width);
+    surface.height = depth.Height();
+    if (height < surface.height && height + 128 > surface.height) surface.height = height;
+    surface.depth = surface.levels = 1;
+    surface.layers = registers.depth_view.slice_start + 1;
+    surface.bits = half ? 16 : 32;
+    surface.tile_mode = depth.z_info.tile_mode_index;
+    DkImageFormat format = stencil ? DkImageFormat_ZF32_X24S8 : half ? DkImageFormat_Z16 : DkImageFormat_ZF32;
+    if (stencil && half) return nullptr;
+    Image *image = find(depth.DepthAddress(), surface, format, true, false, WRITE).image;
+    if (!image) return nullptr;
+    if (stencil && !has_stencil(image->format)) {
+        retire(image);
+        image = find(depth.DepthAddress(), surface, format, true, false, WRITE).image;
+    }
+    image->used = frame_number;
+    if (stencil) image->stencil = depth.StencilAddress();
+    return image;
+}
+
+Image *image_screen(const Screen *screen) {
+    Image *newest = nullptr;
+    clean();
+    auto range = images.equal_range(screen->address);
+    for (auto at = range.first; at != range.second; ++at)
+        if (at->second->surface.pitch == screen->pitch && (!newest || at->second->order > newest->order)) newest = at->second;
+    return newest;
+}
+
+void image_touch(Image *image) {
+    image->on_gpu = true;
+    image->stale = false;
+    image->order = ++work_order;
+    for (u64 page = image->address >> 16; page <= (image->address + image->bytes - 1) >> 16; ++page) touched[page % PAGES] = work_order;
+}
+
+void images_flush(u64 at, u64 size) {
+    if (!touched_last(at, size)) return;
+    std::vector<Image *> dirty;
+    overlapping(at, size, [&](Image *image) {
+        if (image->on_gpu && image->stored != image->order) dirty.push_back(image);
+    });
+    std::sort(dirty.begin(), dirty.end(), [](Image *a, Image *b) { return a->order < b->order; });
+    for (Image *image : dirty) store(image);
+}
+
+bool images_copy(u64 to, u64 from, u64 size) {
+    Image *source = nullptr;
+    overlapping(from, size, [&](Image *image) {
+        if (image->on_gpu && image->address == from && image->bytes <= size && (!source || image->order > source->order)) source = image;
+    });
+    if (!source || source->order < touched_last(from, source->bytes)) return false;
+    Image *target = find(to, source->surface, source->format, source->is_depth, true, WRITE).image;
+    if (!target || target == source || target->format != source->format) return false;
+    barrier_wanted();
+    barrier_place();
+    for (u32 level = source->skipped; level < source->surface.levels; ++level)
+        for (u32 layer = 0; layer < (source->surface.volume ? 1 : source->surface.layers); ++layer) {
+            DkImageView a = part(source, level, layer), b = part(target, level, layer);
+            DkImageRect rect = {0, 0, 0, shrink(source->surface.width, level), shrink(source->surface.height, level), source->surface.volume ? shrink(source->surface.depth, level) : 1};
+            dkCmdBufCopyImage(commands(), &a, &rect, &b, &rect, 0);
+        }
+    barrier_wanted();
+    target->used = frame_number;
+    image_touch(target);
+    return true;
+}
+
+void meta_register(u64 at) { metas.try_emplace(at); }
+bool meta_clear(u64 at, u64 size, u32 value) {
+    bool found = false;
+    for (auto &[start, meta] : metas)
+        if (start >= at && start < at + size) meta = {value, true}, found = true;
+    return found;
+}
+bool meta_take(u64 at) {
+    auto meta = metas.find(at);
+    if (meta == metas.end() || !meta->second.cleared) return false;
+    meta->second.cleared = false;
+    return true;
+}
+
+u32 sampler_of(const u32 *words, bool compare) {
+    u64 key = ((words[0] * 0x9E3779B97F4A7C15ull ^ words[1]) * 0x9E3779B97F4A7C15ull ^ words[2]) * 0x9E3779B97F4A7C15ull ^ words[3] ^ (u64)compare << 63;
+    auto [at, fresh] = samplers.try_emplace(key);
+    if (!fresh) return at->second;
+    gcn_sampler_desc about;
+    gcn_decode_sampler(words, &about);
+    static const DkWrapMode modes[8] = {DkWrapMode_Repeat, DkWrapMode_MirroredRepeat, DkWrapMode_ClampToEdge, DkWrapMode_MirrorClampToEdge,
+                                        DkWrapMode_Clamp, DkWrapMode_MirrorClamp, DkWrapMode_ClampToBorder, DkWrapMode_MirrorClampToBorder};
+    DkSampler made;
+    dkSamplerDefaults(&made);
+    made.wrapMode[0] = modes[about.clamp_x & 7];
+    made.wrapMode[1] = modes[about.clamp_y & 7];
+    made.wrapMode[2] = modes[about.clamp_z & 7];
+    made.magFilter = about.xy_mag_filter & 1 ? DkFilter_Linear : DkFilter_Nearest;
+    made.minFilter = about.xy_min_filter & 1 ? DkFilter_Linear : DkFilter_Nearest;
+    made.mipFilter = about.mip_filter == 2 ? DkMipFilter_Linear : about.mip_filter == 1 ? DkMipFilter_Nearest : DkMipFilter_None;
+    made.maxAnisotropy = about.xy_min_filter >= 2 ? (float)(1u << std::min<u32>(about.max_aniso, 4)) : 1.0f;
+    made.lodClampMin = about.min_lod;
+    made.lodClampMax = std::max(about.max_lod, about.min_lod);
+    made.lodBias = about.lod_bias;
+    float edge = about.border_color_type == 2 ? 1.0f : 0.0f;
+    for (u32 k = 0; k < 4; ++k) made.borderColor[k].value_f = k == 3 && about.border_color_type ? 1.0f : edge;
+    made.compareEnable = compare;
+    made.compareOp = (DkCompareOp)(about.depth_compare_func + 1);
+    return at->second = descriptor_sampler(made);
+}
+
+void images_written(u64 at, u64 size) {
+    overlapping(at, size, [&](Image *image) {
+        u64 start = std::max(at, image->address), end = std::min(at + size, image->address + image->bytes);
+        if (!image->on_gpu || (end - start) * 8 >= image->bytes) image->stale = true;
+    });
+}
+
+void images_print(void) { say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back", images.size(), made, bytes_total >> 20, loads, stores); }

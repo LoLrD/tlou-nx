@@ -1,0 +1,243 @@
+#include "host.h"
+#include "memory_switch.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <switch.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define FOLDER "sdmc:/switch/" GAME_NAME
+
+enum { SMALLEST_STACK = 256 << 10, GAME_CORES = 3, PRIORITY_HIGH = 0x2C, PRIORITY_GAME = 0x3B, LINKS = 48 };
+
+typedef struct Started {
+    Thread thread;
+    void (*run)(void *);
+    void *argument;
+    char name[32];
+    uint32_t over;
+    struct Started *next;
+} Started;
+
+extern char __start__[];
+
+static Started *running;
+static uint32_t threads_lock, log_lock, read_lock, pad_lock;
+static s32 slot = -1;
+static FsFile journal;
+static s64 journal_at;
+static bool journal_open;
+static PadState pad;
+static void (*crash_report)(uint64_t, uint64_t, const uint64_t *);
+
+static void take(uint32_t *lock) {
+    uint32_t seen = 0;
+    if (__atomic_compare_exchange_n(lock, &seen, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
+    while (__atomic_exchange_n(lock, 2, __ATOMIC_ACQUIRE)) svcWaitForAddress(lock, ArbitrationType_WaitIfEqual, 2, -1);
+}
+static void give(uint32_t *lock) {
+    if (__atomic_exchange_n(lock, 0, __ATOMIC_RELEASE) == 2) svcSignalToAddress(lock, SignalType_Signal, 0, 1);
+}
+
+static void settings_read(void) {
+    char line[1024];
+    FILE *file = fopen(FOLDER "/settings.txt", "r");
+    if (!file) return;
+    while (fgets(line, sizeof line, file)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *value = strchr(line, '=');
+        if (!value || line[0] == '#') continue;
+        *value = 0;
+        setenv(line, value + 1, 1);
+    }
+    fclose(file);
+}
+
+static void journal_begin(void) {
+    FsFileSystem *card = fsdevGetDeviceFileSystem("sdmc");
+    fsFsRenameFile(card, "/switch/" GAME_NAME "/log.txt", "/switch/" GAME_NAME "/log-before.txt");
+    fsFsCreateFile(card, "/switch/" GAME_NAME "/log.txt", 0, 0);
+    journal_open = R_SUCCEEDED(fsFsOpenFile(card, "/switch/" GAME_NAME "/log.txt", FsOpenMode_Write | FsOpenMode_Append, &journal));
+}
+
+void host_start(void) {
+    slot = threadTlsAlloc(NULL);
+    mkdir(FOLDER, 0777);
+    mkdir(FOLDER "/user", 0777);
+    remove(FOLDER "/log-before.txt");
+    journal_begin();
+    settings_read();
+    switch_memory_start();
+    u64 total = 0, used = 0, mask = 0, program = 0;
+    svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&program, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0);
+    char text[640];
+    int length = snprintf(text, sizeof text, "process memory %llu MB, used %llu MB, cores %#llx, program %016llx\n", (unsigned long long)total >> 20, (unsigned long long)used >> 20, (unsigned long long)mask, (unsigned long long)program);
+    switch_memory_describe(text + length, sizeof text - (size_t)length - 1);
+    strcat(text, "\n");
+    host_log(text, strlen(text));
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    padInitializeDefault(&pad);
+    appletSetAutoSleepDisabled(true);
+}
+
+uint64_t host_now(void) { return armTicksToNs(armGetSystemTick()); }
+void host_sleep(uint64_t ns) { svcSleepThread((s64)(ns ? ns : 1)); }
+
+bool host_wait(uint32_t *at, uint32_t expected, uint64_t ns) {
+    if (!ns) return false;
+    Result result = svcWaitForAddress(at, ArbitrationType_WaitIfEqual, (s32)expected, ns == HOST_FOREVER ? -1 : (s64)ns);
+    return result != KERNELRESULT(TimedOut);
+}
+void host_wake(uint32_t *at, bool all) { svcSignalToAddress(at, SignalType_Signal, 0, all ? -1 : 1); }
+void host_yield(void) { svcSleepThread(YieldType_WithCoreMigration); }
+
+static void thread_main(void *argument) {
+    Started *started = argument;
+    started->run(started->argument);
+    host_thread_exit();
+}
+
+static void threads_collect(void) {
+    for (Started **link = &running; *link;) {
+        Started *started = *link;
+        if (!__atomic_load_n(&started->over, __ATOMIC_ACQUIRE) || R_FAILED(waitSingle(waiterForThread(&started->thread), 0))) {
+            link = &started->next;
+            continue;
+        }
+        *link = started->next;
+        threadClose(&started->thread);
+        free(started);
+    }
+}
+
+bool host_thread_start(void (*run)(void *), void *argument, size_t stack, const char *name, uint32_t priority, uint64_t cores) {
+    static uint32_t turn;
+    Started *started = calloc(1, sizeof *started);
+    started->run = run;
+    started->argument = argument;
+    snprintf(started->name, sizeof started->name, "%s", name);
+    bool pinned = cores && !(cores & (cores - 1));
+    int core = pinned ? __builtin_ctzll(cores) % GAME_CORES : (int)(__atomic_fetch_add(&turn, 1, __ATOMIC_RELAXED) % GAME_CORES);
+    stack = stack < SMALLEST_STACK ? SMALLEST_STACK : stack;
+    take(&threads_lock);
+    threads_collect();
+    Result result = threadCreate(&started->thread, thread_main, started, NULL, stack, priority < HOST_PRIORITY_NORMAL - 1 ? PRIORITY_HIGH : PRIORITY_GAME, core);
+    if (R_SUCCEEDED(result)) {
+        svcSetThreadCoreMask(started->thread.handle, core, (1u << GAME_CORES) - 1);
+        started->next = running;
+        running = started;
+        result = threadStart(&started->thread);
+    }
+    give(&threads_lock);
+    if (R_SUCCEEDED(result)) return true;
+    char text[128];
+    host_log(text, (size_t)snprintf(text, sizeof text, "thread %s was not started: %#x\n", name, result));
+    return false;
+}
+
+_Noreturn void host_thread_exit(void) {
+    Handle self = threadGetCurHandle();
+    take(&threads_lock);
+    for (Started *started = running; started; started = started->next)
+        if (started->thread.handle == self) __atomic_store_n(&started->over, 1, __ATOMIC_RELEASE);
+    give(&threads_lock);
+    threadExit();
+    __builtin_unreachable();
+}
+
+void host_flush_denormals(bool on) {
+    uint64_t control;
+    __asm__("mrs %0, fpcr" : "=r"(control));
+    control = on ? control | 1ull << 24 : control & ~(1ull << 24);
+    __asm__("msr fpcr, %0" : : "r"(control));
+}
+
+void *host_thread_local(void) { return threadTlsGet(slot); }
+void host_set_thread_local(void *value) { threadTlsSet(slot, value); }
+
+static uint8_t axis(s32 value) { return (uint8_t)((value + 32768) >> 8); }
+
+bool host_pad(HostPad *out) {
+    static const struct {
+        u64 from;
+        uint32_t to;
+    } buttons[] = {
+        {HidNpadButton_StickL, 0x2}, {HidNpadButton_StickR, 0x4}, {HidNpadButton_Plus, 0x8}, {HidNpadButton_Up, 0x10}, {HidNpadButton_Right, 0x20}, {HidNpadButton_Down, 0x40},
+        {HidNpadButton_Left, 0x80}, {HidNpadButton_ZL, 0x100}, {HidNpadButton_ZR, 0x200}, {HidNpadButton_L, 0x400}, {HidNpadButton_R, 0x800}, {HidNpadButton_X, 0x1000},
+        {HidNpadButton_A, 0x2000}, {HidNpadButton_B, 0x4000}, {HidNpadButton_Y, 0x8000}, {HidNpadButton_Minus, 0x100000},
+    };
+    take(&pad_lock);
+    padUpdate(&pad);
+    u64 held = padGetButtons(&pad);
+    HidAnalogStickState left = padGetStickPos(&pad, 0), right = padGetStickPos(&pad, 1);
+    give(&pad_lock);
+    *out = (HostPad){0, {axis(left.x), axis(-left.y)}, {axis(right.x), axis(-right.y)}, {held & HidNpadButton_ZL ? 255 : 0, held & HidNpadButton_ZR ? 255 : 0}};
+    for (size_t k = 0; k < sizeof buttons / sizeof *buttons; ++k)
+        if (held & buttons[k].from) out->buttons |= buttons[k].to;
+    return true;
+}
+
+const char *switch_shader_file(void) { return FOLDER "/shaders.bin"; }
+const char *host_data_folder(void) { return getenv("GAME_DATA") ? getenv("GAME_DATA") : FOLDER "/game"; }
+const char *host_user_folder(void) { return getenv("GAME_USER") ? getenv("GAME_USER") : FOLDER "/user"; }
+
+int64_t host_read_at(int file, void *out, uint64_t size, int64_t at) {
+    host_memory_ready(out, size);
+    take(&read_lock);
+    int64_t done = lseek(file, at, SEEK_SET) < 0 ? -1 : read(file, out, size);
+    give(&read_lock);
+    return done;
+}
+
+int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at) {
+    host_memory_ready(data, size);
+    take(&read_lock);
+    int64_t done = lseek(file, at, SEEK_SET) < 0 ? -1 : write(file, data, size);
+    give(&read_lock);
+    return done;
+}
+
+void host_log(const char *text, size_t size) {
+    if (!journal_open) return;
+    take(&log_lock);
+    if (R_SUCCEEDED(fsFileWrite(&journal, journal_at, text, size, FsWriteOption_Flush))) journal_at += (s64)size;
+    give(&log_lock);
+}
+
+_Noreturn void host_abort(void) {
+    char text[512];
+    switch_memory_describe(text, sizeof text - 1);
+    strcat(text, "\n");
+    host_log(text, strlen(text));
+    fsFileClose(&journal);
+    svcExitProcess();
+    __builtin_unreachable();
+}
+
+uint64_t host_symbol(uint64_t pc, const char **name) {
+    *name = "nro";
+    return pc - (uint64_t)__start__;
+}
+
+void host_install_crash_report(void (*report)(uint64_t, uint64_t, const uint64_t *)) { crash_report = report; }
+
+alignas(16) u8 __nx_exception_stack[0x8000];
+u64 __nx_exception_stack_size = sizeof __nx_exception_stack;
+
+void __libnx_exception_handler(ThreadExceptionDump *dump) {
+    uint64_t registers[33];
+    for (int k = 0; k < 29; ++k) registers[k] = dump->cpu_gprs[k].x;
+    registers[29] = dump->fp.x;
+    registers[30] = dump->lr.x;
+    registers[31] = dump->sp.x;
+    registers[32] = dump->error_desc;
+    if (crash_report) crash_report(dump->pc.x, dump->far.x, registers);
+    host_abort();
+}

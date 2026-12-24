@@ -26,9 +26,9 @@ def write(path: Path, text: str) -> bool:
     return True
 
 
-def prepare(executable: Path, names: Path, replaced: frozenset[int], loose: list[int] | None = None) -> None:
+def prepare(executable: Path, names: Path, replaced: frozenset[int], patches: Path | None, loose: list[int] | None = None) -> None:
     global WORLD
-    WORLD = World(images.load(executable), names, loose)
+    WORLD = World(images.load(executable, patches), names, loose)
     WORLD.replaced = replaced
 
 
@@ -105,12 +105,13 @@ def main() -> int:
     parser.add_argument("output", type=Path)
     parser.add_argument("--names", type=Path, default=Path(__file__).resolve().parent.parent / "runtime" / "names.txt")
     parser.add_argument("--replaced", type=Path)
+    parser.add_argument("--patches", type=Path)
     parser.add_argument("--jobs", type=int, default=6)
     args = parser.parse_args()
     begin = time.time()
     lines = args.replaced.read_text().splitlines() if args.replaced else []
     replaced = frozenset(int(line.split()[0], 16) for line in lines if line.strip())
-    prepare(args.executable, args.names, replaced)
+    prepare(args.executable, args.names, replaced, args.patches)
     buckets = defaultdict(list)
     for start in sorted(WORLD.functions):
         buckets[start >> BUCKET].append(start)
@@ -120,7 +121,7 @@ def main() -> int:
     tables(WORLD, folder)
     jobs = [(number, starts, folder) for number, starts in sorted(buckets.items(), key=lambda item: -len(item[1]))]
     unsupported, missing, changed = defaultdict(list), set(), 0
-    with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(args.executable, args.names, replaced, WORLD.loose)) as pool:
+    with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(args.executable, args.names, replaced, args.patches, WORLD.loose)) as pool:
         for result in pool.map(bucket, jobs, chunksize=2):
             changed += result["changed"]
             missing.update(result["missing"])

@@ -6,13 +6,7 @@
 #include "guest.h"
 #include "host.h"
 
-#if HOST_MAC
-#define GAME_AREAS 0x7000000000ull
-#define FREE_AREAS 0xA000000000ull
-#else
-#define GAME_AREAS 0x1000000000ull
-#define FREE_AREAS 0x5000000000ull
-#endif
+#define FREE_AREAS (5ull << 30)
 
 #define IMPORT(name) imp_##name
 #define SCE_ERROR(number) ((i32)(0x80020000u | (number)))

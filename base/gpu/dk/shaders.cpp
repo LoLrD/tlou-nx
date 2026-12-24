@@ -1,0 +1,139 @@
+#include "dk.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <string>
+#include <unordered_map>
+
+#include "../shader/catalog.h"
+#include "../shader/profile.h"
+#include "memory_switch.h"
+
+namespace {
+
+constexpr u32 CODE_ROOM = 32 << 20, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
+
+struct Program {
+    std::vector<Built *> variants;
+    bool started;
+    u32 missed;
+};
+
+struct DkshHead {
+    u32 mark, head_size, control_size, code_size, programs_at, programs;
+};
+
+gcn_profile profile;
+std::vector<u8> pack;
+std::unordered_map<u64, std::vector<const PackEntry *>> catalog;
+std::unordered_map<u64, Program> programs;
+std::unordered_map<const PackEntry *, u32> placed;
+DkMemBlock code_block;
+u32 code_used;
+u64 built_count, missing, broken;
+
+u64 key_of(u64 hash, u32 stage) { return hash * 0x9E3779B97F4A7C15ull ^ stage; }
+
+bool code_place(const PackEntry *entry, DkShader *out) {
+    if (!entry->code_size) return false;
+    const u8 *data = pack.data() + entry->code_at;
+    DkshHead head;
+    memcpy(&head, data, sizeof head);
+    auto [at, fresh] = placed.try_emplace(entry);
+    if (fresh) {
+        if (code_used + head.code_size + CODE_END > CODE_ROOM) stop("no room for shader code");
+        memcpy((u8 *)dkMemBlockGetCpuAddr(code_block) + code_used, data + head.control_size, head.code_size);
+        at->second = code_used;
+        code_used += (head.code_size + DK_SHADER_CODE_ALIGNMENT - 1) & ~(DK_SHADER_CODE_ALIGNMENT - 1);
+        barrier_wanted();
+    }
+    DkShaderMaker about;
+    dkShaderMakerDefaults(&about, code_block, at->second);
+    about.control = data;
+    about.programId = 0;
+    dkShaderInitialize(out, &about);
+    return dkShaderIsValid(out);
+}
+
+Built *build(const PackEntry *entry, u64 code) {
+    Built *shader = new Built();
+    char problem[256] = "";
+    if (gcn_shader_deserialize(pack.data() + entry->blob_at, entry->blob_size, code, &shader->shader, problem, sizeof problem) != GCN_OK) stop("shader %016llx is not readable: %s", entry->hash, problem);
+    gcn_shader_get_info(shader->shader, &shader->info);
+    shader->buffers.resize(shader->info.num_buffers);
+    shader->images.resize(shader->info.num_images);
+    shader->samplers.resize(shader->info.num_samplers);
+    for (u32 k = 0; k < shader->info.num_buffers; ++k) gcn_shader_get_buffer(shader->shader, k, &shader->buffers[k]);
+    for (u32 k = 0; k < shader->info.num_images; ++k) gcn_shader_get_image(shader->shader, k, &shader->images[k]);
+    for (u32 k = 0; k < shader->info.num_samplers; ++k) gcn_shader_get_sampler(shader->shader, k, &shader->samplers[k]);
+    shader->pack = entry;
+    shader->usable = code_place(entry, &shader->code);
+    if (!shader->usable && broken++ < 20) say("shader %016llx variant %u has no code", entry->hash, entry->variant);
+    gcn_shader_release_code(shader->shader, 1);
+    ++built_count;
+    return shader;
+}
+
+void observe(void *context, u64 at, u64 size) { guest_wait(at, size); }
+
+void flatten(const Built *shader, Stage *out) {
+    out->flat.resize(shader->info.flatbuf_size_dw > 16 ? shader->info.flatbuf_size_dw : 16);
+    gcn_shader_build_flatbuf_tracked(shader->shader, out->user, guest_read, nullptr, out->flat.data(), out->flat.size(), observe, nullptr);
+}
+
+}
+
+const AmdGpu::Regs &registers_of(const GpuState *state) { return *reinterpret_cast<const AmdGpu::Regs *>(state->registers); }
+
+void shaders_start(void) {
+    profile = profile_switch();
+    std::string path = switch_shader_file();
+    FILE *file = fopen(path.c_str(), "rb");
+    if (!file) stop("no shaders at %s", path.c_str());
+    fseek(file, 0, SEEK_END);
+    pack.resize((size_t)ftell(file));
+    fseek(file, 0, SEEK_SET);
+    if (fread(pack.data(), 1, pack.size(), file) != pack.size()) stop("cannot read %s", path.c_str());
+    fclose(file);
+    const PackHead *head = (const PackHead *)pack.data();
+    if (head->mark != PACK_MARK || head->entry_size != sizeof(PackEntry)) stop("%s is from another version", path.c_str());
+    const PackEntry *entries = (const PackEntry *)(head + 1);
+    for (u64 k = 0; k < head->count; ++k) catalog[key_of(entries[k].hash, entries[k].stage)].push_back(&entries[k]);
+    DkMemBlockMaker about;
+    dkMemBlockMakerDefaults(&about, device, CODE_ROOM);
+    about.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code;
+    code_block = dkMemBlockCreate(&about);
+    if (!code_block) stop("no memory for shader code");
+    say("shaders: %llu variants of %zu programs", head->count, catalog.size());
+}
+
+bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
+    out->shader = nullptr;
+    if (!gcn_stage_from_regs(state->registers, REGISTERS, stage, &out->code, out->user) || !guest_present(out->code, 256)) return false;
+    u64 hash = catalog_hash(out->code, guest_present);
+    Program &program = programs[key_of(hash, stage) ^ out->code * 0xD6E8FEB86659FD93ull];
+    if (!program.started) {
+        program.started = true;
+        auto known = catalog.find(key_of(hash, stage));
+        if (known != catalog.end())
+            for (const PackEntry *entry : known->second) program.variants.push_back(build(entry, out->code));
+    }
+    if (!program.variants.empty()) {
+        gcn_runtime_info runtime;
+        gcn_runtime_info_from_regs(state->registers, REGISTERS, stage, catalog_stage(stage), &profile, &runtime);
+        std::vector<const gcn_shader *> list;
+        for (Built *shader : program.variants) list.push_back(shader->shader);
+        flatten(program.variants[0], out);
+        int found = gcn_shader_find_compatible_flat(list.data(), (u32)list.size(), out->user, out->flat.data(), out->flat.size(), &runtime, guest_read, nullptr);
+        if (found >= 0) {
+            out->shader = program.variants[(size_t)found];
+            if (!out->shader->usable) return false;
+            if (found && !gcn_shader_same_srt(list[0], list[(size_t)found])) flatten(out->shader, out);
+            return true;
+        }
+    }
+    if (!program.missed++ && missing++ < 200) say("missing shader %016llx stage %u, %zu variants known", hash, stage, program.variants.size());
+    return false;
+}
+
+void shaders_print(void) { say("shaders: %llu loaded, %u KB of code, %llu programs missing, %llu without code", built_count, code_used >> 10, missing, broken); }

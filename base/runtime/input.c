@@ -101,6 +101,13 @@ static void neutral(PadState *out) {
     out->connected = 1;
     out->connections = 1;
     out->time = host_now() / 1000;
+    HostPad pad;
+    if (host_pad(&pad)) {
+        out->buttons = pad.buttons;
+        memcpy(out->left, pad.left, sizeof pad.left);
+        memcpy(out->right, pad.right, sizeof pad.right);
+        memcpy(out->triggers, pad.triggers, sizeof pad.triggers);
+    }
     scripted(out);
 }
 

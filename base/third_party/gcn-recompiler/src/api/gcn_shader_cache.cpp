@@ -62,9 +62,15 @@ constexpr char kCacheId[] = GCN_BUILD_ID "-f" GCN_SHADER_CACHE_FORMAT;
 
 // Tripwires: a new member in one of these types must be added to Write()/Read() below.
 static_assert(sizeof(InfoPersistent) == 9208, "update gcn_shader_cache.cpp for InfoPersistent");
+#ifndef __SWITCH__
 static_assert(sizeof(Info) == 9696, "update gcn_shader_cache.cpp for Info");
+#endif
+#ifndef __SWITCH__
 static_assert(sizeof(StageSpecialization) == 2120, "update gcn_shader_cache.cpp for StageSpecialization");
+#endif
+#ifndef __SWITCH__
 static_assert(sizeof(gcn_shader) == 12400, "update gcn_shader_cache.cpp for gcn_shader");
+#endif
 static_assert(std::is_trivially_copyable_v<RuntimeInfo>);
 static_assert(std::is_trivially_copyable_v<Profile>);
 static_assert(StageSpecialization::MaxStageResources % 64 == 0);

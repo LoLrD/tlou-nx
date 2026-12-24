@@ -64,7 +64,9 @@ static bool session_start(HostVideo *video) {
     return !status;
 }
 
-HostVideo *host_video_open(void) {
+HostVideo *host_video_open(uint32_t width, uint32_t height) {
+    (void)width;
+    (void)height;
     HostVideo *video = calloc(1, sizeof *video);
     pthread_mutex_init(&video->guard, NULL);
     return video;

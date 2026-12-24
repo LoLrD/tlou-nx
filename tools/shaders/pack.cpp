@@ -52,7 +52,7 @@ uint16_t find(const gcn_shader *shader, uint32_t count, uint32_t wanted) {
     return UINT16_MAX;
 }
 
-constexpr char uam_version[] = "uam sw8 bnx tlou1";
+constexpr char uam_version[] = "uam sw8 bnx tlou2";
 
 constexpr char SUBGROUPS[] = R"(
 #extension GL_ARB_shader_ballot : require
@@ -113,6 +113,10 @@ std::string adapt(const std::string &source) {
     if (small) head += "#define uint16_t uint\n#define uint8_t uint\n#define int16_t int\n#define int8_t int\n";
     out.insert(body, head);
     if (small) out = std::regex_replace(out, std::regex("\\b([0-9]+)us\\b"), "$1u");
+    if (out.find("SPIRV_Cross_BaseInstance") != std::string::npos) {
+        out.insert(body, "#extension GL_ARB_shader_draw_parameters : require\n");
+        replace(out, "SPIRV_Cross_BaseInstance", "gl_BaseInstanceARB");
+    }
     replace(out, "EmitVertex();", "discard;");
     replace(out, " sample in ", " in ");
     replace(out, " flat sample ", " flat ");
@@ -130,7 +134,7 @@ Made translate(const gcn_shader *shader, const gcn_shader_info &info) {
     options.separate_shader_objects = true;
     options.enable_420pack_extension = true;
     options.emit_push_constant_as_uniform_buffer = true;
-    options.vertex.support_nonzero_base_instance = false;
+    options.vertex.support_nonzero_base_instance = true;
     compiler.set_common_options(options);
     compiler.build_dummy_sampler_for_combined_images();
     compiler.build_combined_image_samplers();
@@ -146,10 +150,14 @@ Made translate(const gcn_shader *shader, const gcn_shader_info &info) {
     }
     auto resources = compiler.get_shader_resources();
     std::map<uint32_t, uint32_t> storage, buffers;
+    uint32_t storage_next = 0;
     for (const auto &image : resources.storage_images) {
         uint32_t binding = compiler.get_decoration(image.id, spv::DecorationBinding);
-        auto [at, fresh] = storage.try_emplace(binding, (uint32_t)storage.size());
-        if (fresh) made.storage.push_back(find<gcn_image_binding, gcn_shader_get_image>(shader, info.num_images, binding));
+        auto [at, fresh] = storage.try_emplace(binding, storage_next);
+        const auto &type = compiler.get_type(image.type_id);
+        uint32_t several = type.array.empty() ? 1 : type.array[0];
+        uint16_t number = find<gcn_image_binding, gcn_shader_get_image>(shader, info.num_images, binding);
+        for (uint32_t level = 0; fresh && level < several; ++level, ++storage_next) made.storage.push_back((uint16_t)(number | level << 8));
         compiler.set_decoration(image.id, spv::DecorationBinding, at->second);
     }
     for (const auto &buffer : resources.storage_buffers) {

@@ -22,6 +22,12 @@
 
 namespace GcnMsl {
 
+#ifndef GCN_HAVE_MSL
+static bool MakeTessEvalPull(const std::string&, std::string&, std::string&) {
+    return false;
+}
+#endif
+
 SpirvScan ScanSpirv(std::span<const uint32_t> code) {
     SpirvScan scan;
     if (code.size() < 5 || code[0] != spv::MagicNumber) {

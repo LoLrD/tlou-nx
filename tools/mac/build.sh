@@ -12,7 +12,7 @@ SMALL=40
 start="$(date +%s)"
 if [ -n "${GENERATE:-}" ]; then
   nice -n 5 ../venv/bin/python base/recomp/generate.py ../data/CUSA00557/eboot.bin generated \
-    --replaced games/tlou/config/replaced.txt --jobs 3
+    --replaced games/tlou/config/replaced.txt --patches games/tlou/config/patches.txt --jobs 3
 fi
 python3 tools/configure.py "$TARGET" ${CONFIGURE_ARGS:-}
 steps="$(ninja -C "out/$TARGET" -n "$@" | grep -c '^\[' || true)"
@@ -23,5 +23,8 @@ else
   heavy_room "small build tlou" || exit 75
   jobs=2
 fi
+begun="$(date +%s)"
 nice -n 5 ninja -C "out/$TARGET" -j "$jobs" "$@"
-echo "build $TARGET: $steps steps, $(($(date +%s) - start)) s"
+spent=$(($(date +%s) - begun))
+echo "build $TARGET: $steps steps, $spent s, $((begun - start)) s before it"
+python3 tools/build_times.py "$TARGET" "$steps" "$jobs" "$spent"

@@ -318,8 +318,8 @@ initialize_context(struct gl_context *ctx, gl_api api)
 	ctx->Const.GLSLFrontFacingIsSysVal = GL_TRUE;
 	ctx->Const.MaxCombinedShaderOutputResources = ctx->Const.MaxDrawBuffers;
 	ctx->Const.ShaderStorageBufferOffsetAlignment = 16;
-	ctx->Const.MaxCombinedShaderStorageBlocks = ctx->Const.MaxShaderStorageBufferBindings =
-		ctx->Const.Program[MESA_SHADER_VERTEX].MaxShaderStorageBlocks; // fincs-note: this is custom (only 1)
+	ctx->Const.MaxCombinedShaderStorageBlocks = ctx->Const.Program[MESA_SHADER_VERTEX].MaxShaderStorageBlocks;
+	ctx->Const.MaxShaderStorageBufferBindings = 16;
 	ctx->Const.MaxCombinedShaderOutputResources += ctx->Const.MaxCombinedShaderStorageBlocks;
 	ctx->Const.MaxShaderStorageBlockSize = 1 << 27;
 	ctx->Const.MaxCombinedImageUniforms =

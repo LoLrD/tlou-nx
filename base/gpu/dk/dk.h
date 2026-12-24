@@ -1,0 +1,134 @@
+#pragma once
+
+#include <deko3d.h>
+
+#include <vector>
+
+#include "../pm4/hazards.h"
+#include "../pm4/render.h"
+#include "../pm4/tiling.h"
+#include "../shader/pack.h"
+#include "gcn_recompiler.h"
+#include "video_core/amdgpu/regs.h"
+#include "video_core/amdgpu/resource.h"
+
+extern "C" {
+void say(const char *format, ...) __attribute__((format(printf, 1, 2)));
+_Noreturn void stop(const char *format, ...) __attribute__((format(printf, 1, 2)));
+u64 option(const char *name, u64 otherwise);
+}
+
+struct Span {
+    DkGpuAddr gpu;
+    u8 *cpu;
+    u64 room;
+};
+
+struct Room {
+    u32 block;
+    u32 offset, size;
+};
+
+struct View {
+    DkImageFormat format;
+    DkImageType type;
+    u32 level, levels, layer, layers, swizzle;
+    bool storage, stencil;
+    u32 id;
+};
+
+struct Image {
+    u64 address, bytes, print, checked, order, seen, stored;
+    Surface surface;
+    Level levels[MAX_LEVELS];
+    DkImageFormat format;
+    DkImage image;
+    Room room;
+    std::vector<View> views;
+    bool on_gpu, is_depth, stale;
+    u64 stencil, used;
+    u32 skipped;
+    Marks marks;
+};
+
+struct Place {
+    Image *image;
+    u32 level;
+};
+
+struct Meta {
+    u32 value;
+    bool cleared;
+};
+
+struct Built {
+    gcn_shader *shader;
+    gcn_shader_info info;
+    std::vector<gcn_buffer_binding> buffers;
+    std::vector<gcn_image_binding> images;
+    std::vector<gcn_sampler_binding> samplers;
+    const PackEntry *pack;
+    DkShader code;
+    bool usable;
+};
+
+struct Stage {
+    Built *shader;
+    u64 code;
+    u32 user[16];
+    std::vector<u32> flat;
+};
+
+extern DkDevice device;
+extern u64 batch_number, frame_number, work_order;
+extern Hazards hazards;
+
+DkCmdBuf commands(void);
+void barrier_wanted(void);
+void barrier_place(void);
+void hazards_place(bool commands_read);
+Span upload_room(u64 size, u8 **data);
+Span upload(const void *data, u64 size);
+DkGpuAddr guest_gpu(u64 at, u64 size, bool write);
+DkGpuAddr guest_window(u32 index);
+void guest_window_ready(void);
+void guest_written(u64 at, u64 size);
+void guest_wait(u64 at, u64 size);
+bool guest_present(u64 at, u64 size);
+bool guest_read(void *context, u64 at, void *out, u64 size);
+u64 batch_done(void);
+DkQueue queue_main(void);
+
+Room room_take(u32 size, u32 align);
+void room_give(Room room);
+DkMemBlock room_block(const Room &room);
+
+u32 descriptor_image(const DkImageView &view, bool storage);
+void descriptor_release(u32 id);
+u32 descriptor_sampler(const DkSampler &sampler);
+
+const AmdGpu::Regs &registers_of(const GpuState *state);
+void shaders_start(void);
+bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out);
+void shaders_print(void);
+
+void images_start(void);
+Place image_of(const u32 *words, bool written);
+u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &binding, u32 level);
+u32 image_null(u32 view_type, bool storage);
+void images_flush(u64 at, u64 size);
+bool images_copy(u64 to, u64 from, u64 size);
+u32 sampler_of(const u32 *words, bool compare);
+Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height);
+Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height);
+Image *image_screen(const Screen *screen);
+DkImageView target_view(const Place &place, DkImageFormat format, u32 layer);
+void meta_register(u64 at);
+bool meta_clear(u64 at, u64 size, u32 value);
+bool meta_take(u64 at);
+void image_touch(Image *image);
+DkImageFormat color_format(AmdGpu::DataFormat data, AmdGpu::NumberFormat number);
+void images_written(u64 at, u64 size);
+void images_print(void);
+
+void frame_end(const Screen *screen);

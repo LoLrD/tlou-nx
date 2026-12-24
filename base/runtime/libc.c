@@ -14,8 +14,8 @@ u64 IMPORT(__stack_chk_guard)[2] = {0x5AFE57AC4B1D0000ull};
 void *IMPORT(malloc)(u64 size) { return malloc(size ? size : 1); }
 void IMPORT(free)(void *at) { free(at); }
 void *IMPORT(memalign)(u64 align, u64 size) {
-    void *at = NULL;
-    return posix_memalign(&at, align < 16 ? 16 : align, size ? size : 1) ? NULL : at;
+    align = align < 16 ? 16 : align;
+    return aligned_alloc(align, size ? (size + align - 1) & ~(align - 1) : align);
 }
 void *IMPORT(memcpy)(void *a, const void *b, u64 n) { return memcpy(a, b, n); }
 void *IMPORT(memmove)(void *a, const void *b, u64 n) { return memmove(a, b, n); }
@@ -120,7 +120,7 @@ FILE *IMPORT(fopen)(const char *path, const char *mode) {
     return guest_path(path, real, sizeof real) ? fopen(real, mode) : NULL;
 }
 i32 IMPORT(fclose)(FILE *file) { return fclose(file); }
-u64 IMPORT(fread)(void *out, u64 size, u64 count, FILE *file) { return fread(out, size, count, file); }
+u64 IMPORT(fread)(void *out, u64 size, u64 count, FILE *file) { return host_memory_ready(out, size * count), fread(out, size, count, file); }
 u64 IMPORT(fwrite)(const void *in, u64 size, u64 count, FILE *file) {
     if ((char *)file != IMPORT(_Stdout) && (char *)file != IMPORT(_Stderr)) return fwrite(in, size, count, file);
     host_log(in, size * count);

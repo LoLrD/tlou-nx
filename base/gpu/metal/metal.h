@@ -4,6 +4,7 @@
 
 #include <vector>
 
+#include "../pm4/hazards.h"
 #include "../pm4/render.h"
 #include "../pm4/tiling.h"
 #include "gcn_recompiler.h"
@@ -37,6 +38,7 @@ struct Image {
     std::vector<View> views;
     bool on_gpu, is_depth, fresh, stale;
     u64 stencil, used;
+    Marks marks;
 };
 
 struct Place {

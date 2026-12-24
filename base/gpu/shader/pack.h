@@ -2,7 +2,7 @@
 
 #include "../pm4/numbers.h"
 
-enum { PACK_MARK = 0x4B415053, PACK_TEXTURES = 32, PACK_STORAGE = 8, PACK_BUFFERS = 32 };
+enum { PACK_MARK = 0x4B415053, PACK_TEXTURES = 32, PACK_STORAGE = 8, PACK_BUFFERS = 16 };
 
 typedef struct {
     u32 mark, entry_size;

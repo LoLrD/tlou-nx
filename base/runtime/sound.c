@@ -5,7 +5,7 @@
 enum { PORTS = 32, RATE = 48000 };
 
 typedef struct {
-    bool open;
+    bool open, main;
     u32 samples, format;
     u64 next;
 } Port;
@@ -25,7 +25,7 @@ i32 IMPORT(sceAudioOutOpen)(i32 user, i32 type, i32 index, u32 samples, u32 rate
     i32 id = 1;
     while (id < PORTS && ports[id].open) ++id;
     if (id == PORTS) stop("too many sound ports");
-    ports[id] = (Port){true, samples, format, host_now()};
+    ports[id] = (Port){true, type == 0, samples, format & 255, host_now()};
     lock_give(&guard);
     say("sound port %d: type %d, %u samples, %u Hz, format %#x", id, type, samples, rate, format);
     return id;
@@ -40,6 +40,11 @@ i32 IMPORT(sceAudioOutGetPortState)(i32 id, u8 *out) {
     return 0;
 }
 i32 IMPORT(sceAudioOutOutputs)(const Output *outputs, u32 count) {
+    static const u8 channels[8] = {1, 2, 8, 1, 2, 8, 8, 8};
+    for (u32 k = 0; k < count; ++k) {
+        const Port *port = &ports[outputs[k].handle];
+        if (port->main && outputs[k].samples && host_sound(outputs[k].samples, port->samples, channels[port->format & 7], port->format >= 3 && port->format != 6)) return (i32)port->samples;
+    }
     Port *port = &ports[outputs[0].handle];
     u64 now = host_now(), length = port->samples * 1000000000ull / RATE;
     if (port->next + 4 * length < now) port->next = now;

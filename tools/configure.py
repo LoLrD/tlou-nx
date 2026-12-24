@@ -12,13 +12,16 @@ QUIET = ["-Wno-everything"]
 SDK = max((Path.home() / "VulkanSDK").glob("*/macOS"), default=Path())
 LIBRARY = ROOT / "base" / "third_party" / "gcn-recompiler"
 TRANSLATOR = [f"-I{path}" for path in (ROOT / "base" / "recomp", ROOT / "base" / "platform", LIBRARY / "include", LIBRARY / "src", LIBRARY / "externals" / "fmt" / "include",
-                                       LIBRARY / "externals" / "magic_enum" / "include", LIBRARY / "externals" / "boost")] + ["-w", "-DFMT_USE_NONTYPE_TEMPLATE_ARGS=0"]
+                                       LIBRARY / "externals" / "magic_enum" / "include", LIBRARY / "externals" / "boost", LIBRARY, LIBRARY / "externals" / "sirit" / "include", LIBRARY / "externals" / "sirit" / "src",
+                                       LIBRARY / "externals" / "sirit" / "externals" / "SPIRV-Headers" / "include", LIBRARY / "externals" / "sirit" / "externals" / "SPIRV-Headers" / "include" / "spirv" / "unified1",
+                                       ROOT / "out" / "shader", ROOT / "base" / "platform" / "switch")] + ["-w", "-DFMT_USE_NONTYPE_TEMPLATE_ARGS=0"]
 STRICT = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"]
+SWITCH = ["-target", "aarch64-none-elf", "-mcpu=cortex-a57+crc+crypto", "-mno-outline-atomics", "-O2", "-fPIE", "-ffunction-sections", "-fdata-sections", "-D__SWITCH__=1", "-DHOST_SWITCH=1", "-D_GNU_SOURCE", "-nostdlibinc"]
+SYSTEM = [f"-isystem {SYSROOT / path}" for path in ("devkitA64/aarch64-none-elf/include", "libnx/include")]
+STANDARD = [f"-isystem {SYSROOT / 'devkitA64/aarch64-none-elf/include/c++/15.2.0' / path}" for path in ("", "aarch64-none-elf", "backward")]
 TARGETS = {
     "mac": {"flags": ["-target", "arm64-apple-macos15", "-O2", "-DHOST_MAC=1"], "platform": "mac"},
-    "switch": {"flags": ["-target", "aarch64-none-elf", "-mcpu=cortex-a57+crc+crypto", "-mno-outline-atomics", "-O2", "-fPIE",
-                         "-ffunction-sections", "-D__SWITCH__=1", "-DHOST_SWITCH=1", "-D_GNU_SOURCE", "-nostdlibinc",
-                         *(f"-isystem {SYSROOT / path}" for path in ("devkitA64/aarch64-none-elf/include", "libnx/include"))], "platform": "switch"},
+    "switch": {"flags": [*SWITCH, *SYSTEM], "platform": "switch"},
 }
 
 
@@ -29,9 +32,16 @@ def escape(path: Path | str) -> str:
 def sources(target: str, game: Path, renderer: str) -> tuple[list[Path], list[Path], list[Path]]:
     own = []
     for folder in (ROOT / "base" / "runtime", ROOT / "base" / "platform" / TARGETS[target]["platform"], ROOT / "base" / "gpu" / "pm4", ROOT / "base" / "gpu" / renderer, game / "natives"):
-        own += sorted(p for p in folder.glob("*") if p.suffix in (".c", ".S", ".mm"))
+        own += sorted(p for p in folder.glob("*") if p.suffix in (".c", ".S", ".mm", ".cpp"))
     generated = sorted((ROOT / "generated").glob("*.c")) + [ROOT / "generated" / "image.S"]
     return own, generated, sorted((ROOT / "base" / "third_party").glob("*/*.c"))
+
+
+def translator_sources() -> list[Path]:
+    sirit = LIBRARY / "externals" / "sirit" / "src"
+    found = [*sorted((LIBRARY / "src" / "shader_recompiler").rglob("*.cpp")), *sorted(sirit.glob("*.cpp")), *sorted((sirit / "instructions").glob("*.cpp"))]
+    found.append(LIBRARY / "externals" / "fmt" / "src" / "format.cc")
+    return found + [LIBRARY / "src" / path for path in ("video_core/amdgpu/pixel_format.cpp", "compat/shim.cpp", *(f"api/{name}.cpp" for name in ("gcn_recompiler", "gcn_msl", "gcn_spirv_geometry", "gcn_shader_cache", "gcn_rectlist")))]
 
 
 def main() -> int:
@@ -39,9 +49,9 @@ def main() -> int:
     parser.add_argument("target", choices=TARGETS)
     parser.add_argument("--game", default="tlou")
     parser.add_argument("--ordered", action="store_true")
-    parser.add_argument("--renderer", choices=("metal", "none"))
+    parser.add_argument("--renderer", choices=("metal", "dk", "none"))
     args = parser.parse_args()
-    args.renderer = args.renderer or ("metal" if args.target == "mac" else "none")
+    args.renderer = args.renderer or ("metal" if args.target == "mac" else "dk")
     game = ROOT / "games" / args.game
     folder = ROOT / "out" / args.target
     folder.mkdir(parents=True, exist_ok=True)
@@ -52,18 +62,23 @@ def main() -> int:
     lines = ["ninja_required_version = 1.10", f"flags = {' '.join(flags)}", "",
              "rule quiet", f"  command = {cache}clang $flags {' '.join(QUIET)} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
-             "rule strict", f"  command = {cache}clang $flags {' '.join(STRICT)}{' -Wno-format' if args.target == 'switch' else ''} -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
+             "rule strict", f"  command = {cache}clang $flags {' '.join(STRICT)}{' -Wno-format' if args.target == 'switch' else ''} -DGAME_NAME='\"{args.game}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
              "rule metal", f"  command = {cache}clang++ -std=c++23 -target arm64-apple-macos15 -O2 -g -fobjc-arc -fno-strict-aliasing -DHOST_MAC=1 {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
+             "  depfile = $out.d", "  deps = gcc", "  description = $in",
+             "rule cpp", f"  command = {cache}clang++ -std=c++23 {' '.join([*SWITCH, '-nostdinc++', *STANDARD, *SYSTEM])} -fno-strict-aliasing -fvisibility=hidden -DNDEBUG -g1 {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
              "  depfile = $out.d", "  deps = gcc", "  description = $in",
              "rule link", "  command = clang++ -target arm64-apple-macos15 -o $out @$out.rsp $libraries", "  rspfile = $out.rsp",
              "  rspfile_content = $in", "  description = link $out", ""]
     objects = []
+    if args.target == "switch":
+        borrowed += translator_sources()
     for rule, group in (("quiet", generated), ("quiet", borrowed), ("strict", own)):
         for source in group:
             target = folder / "obj" / source.relative_to(ROOT).with_suffix(source.suffix + ".o")
-            lines.append(f"build {escape(target)}: {'metal' if source.suffix == '.mm' else rule} {escape(source)}")
+            lines.append(f"build {escape(target)}: {'metal' if source.suffix == '.mm' else 'cpp' if source.suffix in ('.cpp', '.cc') else rule} {escape(source)}")
             objects.append(target)
+    (folder / "objects.txt").write_text("\n".join(str(o.relative_to(folder)) for o in objects) + "\n")
     lines.append(f"build code: phony {' '.join(escape(o) for o in objects[:len(generated)])}")
     if args.target == "mac":
         program = folder / args.game

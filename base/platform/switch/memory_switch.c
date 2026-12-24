@@ -1,0 +1,174 @@
+#include "memory_switch.h"
+#include "host.h"
+
+#include <errno.h>
+#include <malloc.h>
+#include <reent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <switch.h>
+
+enum { AREAS = 64, SPACE = 6, HEAP_ROOM = 16 << 20, SPARES = 2048 };
+
+typedef struct {
+    uint64_t start, end;
+} Area;
+
+extern char *fake_heap_start, *fake_heap_end;
+
+static char *heap_break, *heap_top;
+static uint32_t heap_lock, chunk_lock, changes, area_count, spare_count, last_result, faults;
+static SwitchSpace space;
+static uint8_t *states;
+static void **sources;
+static void *spares[SPARES];
+static Area areas[AREAS];
+static uint32_t chunks_used;
+static Handle process;
+
+static void take(uint32_t *lock) {
+    while (__atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE)) svcSleepThread(10000);
+}
+static void give(uint32_t *lock) { __atomic_store_n(lock, 0, __ATOMIC_RELEASE); }
+
+static void heap_begin(void) {
+    if (heap_break) return;
+    heap_break = fake_heap_start;
+    heap_top = (char *)((uintptr_t)fake_heap_end & ~(uintptr_t)(SWITCH_CHUNK - 1));
+}
+
+void *__wrap__sbrk_r(struct _reent *state, ptrdiff_t more) {
+    take(&heap_lock);
+    heap_begin();
+    char *old = heap_break;
+    bool fits = heap_break + more <= heap_top;
+    if (fits) heap_break += more;
+    give(&heap_lock);
+    if (fits) return old;
+    state->_errno = ENOMEM;
+    return (void *)-1;
+}
+
+static void *chunk_take(void) {
+    void *chunk = NULL;
+    take(&heap_lock);
+    heap_begin();
+    if (spare_count) {
+        chunk = spares[--spare_count];
+    } else if (heap_top - SWITCH_CHUNK >= heap_break + HEAP_ROOM) {
+        heap_top -= SWITCH_CHUNK;
+        chunk = heap_top;
+    }
+    give(&heap_lock);
+    return chunk;
+}
+
+static bool overlaps(uint64_t start, uint64_t end, InfoType address, InfoType length) {
+    uint64_t at = 0, size = 0;
+    svcGetInfo(&at, address, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&size, length, CUR_PROCESS_HANDLE, 0);
+    return size && start < at + size && end > at;
+}
+
+static bool is_free(uint64_t start, uint64_t end) {
+    if (overlaps(start, end, InfoType_AliasRegionAddress, InfoType_AliasRegionSize) || overlaps(start, end, InfoType_HeapRegionAddress, InfoType_HeapRegionSize) ||
+        overlaps(start, end, InfoType_StackRegionAddress, InfoType_StackRegionSize))
+        return false;
+    MemoryInfo about;
+    u32 page;
+    return R_SUCCEEDED(svcQueryMemory(&about, &page, start)) && about.type == MemType_Unmapped && about.addr + about.size >= end;
+}
+
+void switch_memory_start(void) {
+    const uint64_t step = 8ull << 30, size = (uint64_t)SPACE << 30;
+    uint64_t low = 0, length = 0;
+    svcGetInfo(&low, InfoType_AslrRegionAddress, CUR_PROCESS_HANDLE, 0);
+    svcGetInfo(&length, InfoType_AslrRegionSize, CUR_PROCESS_HANDLE, 0);
+    process = envGetOwnProcessHandle();
+    virtmemLock();
+    for (uint64_t at = (low + step - 1) / step * step; at + size <= low + length && !space.base; at += step)
+        if (is_free(at, at + size) && virtmemAddReservation((void *)at, size)) space = (SwitchSpace){at, size};
+    virtmemUnlock();
+    states = calloc(size / SWITCH_CHUNK, 1);
+    sources = calloc(size / SWITCH_CHUNK, sizeof *sources);
+}
+
+SwitchSpace switch_game_space(void) { return space; }
+bool switch_memory_committed(uint64_t at) { return at - space.base < space.size && __atomic_load_n(&states[(at - space.base) / SWITCH_CHUNK], __ATOMIC_ACQUIRE); }
+uint32_t switch_memory_changes(void) { return __atomic_load_n(&changes, __ATOMIC_ACQUIRE); }
+
+static bool wanted(uint64_t start, uint64_t end) {
+    for (uint32_t k = 0; k < area_count; ++k)
+        if (start < areas[k].end && end > areas[k].start) return true;
+    return false;
+}
+
+static bool chunk_map(uint64_t at, uint64_t slot) {
+    void *source = chunk_take();
+    if (!source) {
+        last_result = MAKERESULT(Module_Libnx, LibnxError_OutOfMemory);
+        return false;
+    }
+    memset(source, 0, SWITCH_CHUNK);
+    last_result = svcMapProcessCodeMemory(process, at, (uint64_t)source, SWITCH_CHUNK);
+    if (R_SUCCEEDED(last_result)) last_result = svcSetProcessMemoryPermission(process, at, SWITCH_CHUNK, Perm_Rw);
+    if (R_FAILED(last_result)) return false;
+    sources[slot] = source;
+    __atomic_store_n(&states[slot], 1, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&changes, 1, __ATOMIC_RELEASE);
+    ++chunks_used;
+    return true;
+}
+
+bool switch_memory_commit(uint64_t at) {
+    if (at - space.base >= space.size) return false;
+    uint64_t slot = (at - space.base) / SWITCH_CHUNK, start = space.base + slot * SWITCH_CHUNK;
+    if (__atomic_load_n(&states[slot], __ATOMIC_ACQUIRE)) return true;
+    take(&chunk_lock);
+    bool done = states[slot] || (wanted(start, start + SWITCH_CHUNK) && chunk_map(start, slot));
+    give(&chunk_lock);
+    return done;
+}
+
+int switch_fault(uint32_t kind, const uint64_t *frame) {
+    const uint32_t *parts = (const uint32_t *)(frame + 12);
+    uint32_t reason = parts[3] >> 26;
+    if (reason != 0x24 && reason != 0x25) return 0;
+    bool unmapped = (parts[3] >> 2 & 15) == 1;
+    if (!unmapped || !switch_memory_commit(frame[14])) return 0;
+    ++faults;
+    return 1;
+}
+
+HostPool *host_pool_create(uint64_t size) { return space.base ? (HostPool *)&space : NULL; }
+
+bool host_pool_map(HostPool *pool, void *at, uint64_t offset, uint64_t size) {
+    uint64_t start = (uint64_t)at;
+    if (start - space.base >= space.size || start + size > space.base + space.size || area_count == AREAS) return false;
+    areas[area_count] = (Area){start, start + size};
+    __atomic_add_fetch(&area_count, 1, __ATOMIC_RELEASE);
+    return true;
+}
+
+uint64_t host_game_space(void) { return space.base; }
+
+void host_memory_ready(const void *at, uint64_t size) {
+    uint64_t start = (uint64_t)at;
+    if (start - space.base >= space.size) return;
+    for (uint64_t chunk = start & ~(uint64_t)(SWITCH_CHUNK - 1); chunk < start + size; chunk += SWITCH_CHUNK) switch_memory_commit(chunk);
+}
+
+void *host_reserve(uint64_t size, uint64_t align) {
+    void *at = memalign(align < 0x1000 ? 0x1000 : align, size);
+    if (at) memset(at, 0, size);
+    return at;
+}
+void host_release(void *at, uint64_t size) { free(at); }
+
+uint64_t host_memory_used(void) { return (uint64_t)chunks_used * SWITCH_CHUNK + (uint64_t)(heap_break - fake_heap_start); }
+
+void switch_memory_describe(char *out, size_t size) {
+    snprintf(out, size, "game memory %u MB in %u chunks, %u faults; heap %llu MB used, %llu MB free between; space %#llx; last result %#x, process handle %#x", chunks_used * 2, chunks_used, faults,
+             (unsigned long long)(heap_break - fake_heap_start) >> 20, (unsigned long long)(heap_top - heap_break) >> 20, (unsigned long long)space.base, last_result, process);
+}

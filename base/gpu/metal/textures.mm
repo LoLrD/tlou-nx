@@ -556,6 +556,12 @@ void images_written(u64 at, u64 size) {
 
 void images_print(void) {
     say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back", images.size(), made, bytes_total >> 20, loads, stores);
+    u64 kinds[3] = {}, top = 0;
+    for (auto &[at, image] : images) {
+        kinds[image->on_gpu ? 0 : compressed(image->format) ? 1 : 2] += image->bytes;
+        if (compressed(image->format) && image->surface.levels > 1 && MAX(image->surface.width, image->surface.height) >= 512) top += image->levels[1].offset;
+    }
+    say("  drawn %llu MB, packed textures %llu MB (top levels of the large ones %llu MB), plain textures %llu MB", kinds[0] >> 20, kinds[1] >> 20, top >> 20, kinds[2] >> 20);
     std::vector<std::pair<u32, std::string>> list;
     for (auto &[text, count] : reasons) list.push_back({count, text});
     std::sort(list.rbegin(), list.rend());

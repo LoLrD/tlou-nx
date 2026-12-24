@@ -8,6 +8,12 @@
 #include "regions.h"
 #include "tables.h"
 
+#if HOST_MAC
+#define IMAGE_FILE "generated/image.bin"
+#else
+#define IMAGE_FILE "sdmc:/switch/" GAME_NAME "/image.bin"
+#endif
+
 extern u8 guest_image[];
 void gpu_print(void);
 u64 video_flips(void);
@@ -122,9 +128,10 @@ static void *heartbeat(u64 seconds) {
 }
 
 int main(int count, char **arguments) {
+    host_start();
     begun = host_now();
     host_install_crash_report(report);
-    const char *image = count > 1 ? arguments[1] : "generated/image.bin";
+    const char *image = count > 1 ? arguments[1] : IMAGE_FILE;
     clock_start();
     memory_start();
     files_start();

@@ -22,6 +22,8 @@ typedef struct {
     char name[64];
 } HostThread;
 
+#define GAME_SPACE 0x7000000000ull
+
 struct HostPool {
     mach_port_t entry;
     uint64_t size;
@@ -29,6 +31,8 @@ struct HostPool {
 
 static _Thread_local void *local;
 static void (*crash_report)(uint64_t, uint64_t, const uint64_t *);
+
+void host_start(void) {}
 
 uint64_t host_now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
@@ -123,11 +127,14 @@ void *host_reserve(uint64_t size, uint64_t align) {
     return (void *)address;
 }
 
-bool host_commit(void *at, uint64_t size) {
-    mach_vm_address_t address = (mach_vm_address_t)at;
-    return mach_vm_map(mach_task_self(), &address, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, MACH_PORT_NULL, 0, FALSE,
-                       VM_PROT_READ | VM_PROT_WRITE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE) == KERN_SUCCESS;
+uint64_t host_game_space(void) { return GAME_SPACE; }
+void host_memory_ready(const void *at, uint64_t size) {
+    (void)at;
+    (void)size;
 }
+
+int64_t host_read_at(int file, void *out, uint64_t size, int64_t at) { return pread(file, out, size, at); }
+int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at) { return pwrite(file, data, size, at); }
 
 void host_release(void *at, uint64_t size) { mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)at, size); }
 
@@ -136,6 +143,18 @@ uint64_t host_memory_used(void) {
     mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
     if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count)) return 0;
     return info.phys_footprint;
+}
+
+bool host_pad(HostPad *out) {
+    (void)out;
+    return false;
+}
+bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool real) {
+    (void)samples;
+    (void)count;
+    (void)channels;
+    (void)real;
+    return false;
 }
 
 const char *host_data_folder(void) { return getenv("GAME_DATA") ? getenv("GAME_DATA") : "data"; }
