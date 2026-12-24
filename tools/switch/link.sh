@@ -9,9 +9,9 @@ sips -s format jpeg -s formatOptions 90 -z 256 256 "$ROOT/../data/CUSA00557/sce_
 docker run --rm -v "$PWD:/w" -w /w devkitpro/devkita64:20260219 bash -c '
 set -e
 export PATH=$DEVKITPRO/tools/bin:$DEVKITPRO/devkitA64/bin:$PATH
-aarch64-none-elf-g++ -specs=$DEVKITPRO/libnx/switch.specs -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE @objects.txt -o tlou.elf \
-  -Wl,--wrap=__libnx_exception_entry -Wl,--wrap=_sbrk_r -Wl,-Map,tlou.map -L$DEVKITPRO/portlibs/switch/lib -L$DEVKITPRO/libnx/lib -lavcodec -lswresample -lavutil -ldav1d -lz -ldeko3d -lnx -lm
-nacptool --create "The Last of Us Remastered" "LoLrD" "0.0.1" tlou.nacp
-elf2nro tlou.elf tlou.nro --icon=icon.jpg --nacp=tlou.nacp --romfsdir=inside
+aarch64-none-elf-g++ -specs=$DEVKITPRO/libnx/switch.specs -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE @objects.txt -o tlou-nx.elf \
+  -Wl,--wrap=__libnx_exception_entry -Wl,--wrap=_sbrk_r -Wl,-Map,tlou-nx.map -L$DEVKITPRO/portlibs/switch/lib -L$DEVKITPRO/libnx/lib -lavcodec -lswresample -lavutil -ldav1d -lz -ldeko3d -lnx -lm
+nacptool --create "The Last of Us Remastered" "LoLrD" "0.0.1" tlou-nx.nacp
+elf2nro tlou-nx.elf tlou-nx.nro --icon=icon.jpg --nacp=tlou-nx.nacp --romfsdir=inside
 '
-ls -la tlou.nro
+ls -la tlou-nx.nro
