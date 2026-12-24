@@ -18,7 +18,8 @@ fi
 mkdir -p "$CARD/user"
 rm -rf "$CARD/game"
 cp -Rc "$DATA" "$CARD/game"
-cp "$ROOT/out/switch/tlou.nro" "$ROOT/out/shaders/shaders.bin" "$ROOT/generated/image.bin" "$CARD/"
+cp "$ROOT/out/switch/tlou.nro" "$CARD/"
+cp "$ROOT/out/nsp/tlou.nsp" "$ROOT/out/card/The Last of Us Remastered.nsp"
 printf 'HEARTBEAT_SECONDS=5\nPRINT_EVERY=60\n' > "$CARD/settings.txt"
 (cd "$CARD" && find . -type f -size +4095M)
 du -sh "$CARD"

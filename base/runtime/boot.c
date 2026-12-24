@@ -11,7 +11,7 @@
 #if HOST_MAC
 #define IMAGE_FILE "generated/image.bin"
 #else
-#define IMAGE_FILE "sdmc:/switch/" GAME_NAME "/image.bin"
+#define IMAGE_FILE "romfs:/image.bin"
 #endif
 
 extern u8 guest_image[];
@@ -140,7 +140,7 @@ int main(int count, char **arguments) {
     video_start();
     input_start();
     graphics_start();
-    if (!host_thread_start(run_game, NULL, 4 << 20, "main", HOST_PRIORITY_NORMAL, 1)) stop("cannot start the main thread");
+    if (!host_thread_start(run_game, NULL, 4 << 20, "main", HOST_PRIORITY_WORKER, 1)) stop("cannot start the main thread");
     heartbeat(option("HEARTBEAT_SECONDS", 5));
     return 0;
 }

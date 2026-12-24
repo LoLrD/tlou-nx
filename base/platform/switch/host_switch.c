@@ -12,7 +12,7 @@
 
 #define FOLDER "sdmc:/switch/" GAME_NAME
 
-enum { SMALLEST_STACK = 256 << 10, GAME_CORES = 3, PRIORITY_HIGH = 0x2C, PRIORITY_GAME = 0x3B, LINKS = 48 };
+enum { SMALLEST_STACK = 256 << 10, OWN_CORES = 3, PRIORITY_HIGH = 0x2C, PRIORITY_READY = 0x3A, PRIORITY_GAME = 0x3B, LINKS = 48 };
 
 typedef struct Started {
     Thread thread;
@@ -26,7 +26,7 @@ typedef struct Started {
 extern char __start__[];
 
 static Started *running;
-static uint32_t threads_lock, log_lock, read_lock, pad_lock;
+static uint32_t threads_lock, log_lock, read_lock, pad_lock, core_count = OWN_CORES;
 static s32 slot = -1;
 static FsFile journal;
 static s64 journal_at;
@@ -77,11 +77,15 @@ void host_start(void) {
     svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
     svcGetInfo(&mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0);
     svcGetInfo(&program, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0);
+    core_count = (uint32_t)__builtin_popcountll(mask);
+    if (getenv("CORES")) core_count = (uint32_t)atoi(getenv("CORES"));
     char text[640];
-    int length = snprintf(text, sizeof text, "process memory %llu MB, used %llu MB, cores %#llx, program %016llx\n", (unsigned long long)total >> 20, (unsigned long long)used >> 20, (unsigned long long)mask, (unsigned long long)program);
+    int length = snprintf(text, sizeof text, "process memory %llu MB, used %llu MB, cores %#llx, %u for the game, program %016llx\n", (unsigned long long)total >> 20, (unsigned long long)used >> 20, (unsigned long long)mask, core_count, (unsigned long long)program);
     switch_memory_describe(text + length, sizeof text - (size_t)length - 1);
     strcat(text, "\n");
     host_log(text, strlen(text));
+    Result files = romfsInit();
+    if (R_FAILED(files)) host_log(text, (size_t)snprintf(text, sizeof text, "the files inside the NRO did not open: %#x\n", files));
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad);
     appletSetAutoSleepDisabled(true);
@@ -119,18 +123,20 @@ static void threads_collect(void) {
 
 bool host_thread_start(void (*run)(void *), void *argument, size_t stack, const char *name, uint32_t priority, uint64_t cores) {
     static uint32_t turn;
+    bool urgent = priority < HOST_PRIORITY_NORMAL - 1;
+    uint32_t allowed = urgent ? OWN_CORES : core_count;
     Started *started = calloc(1, sizeof *started);
     started->run = run;
     started->argument = argument;
     snprintf(started->name, sizeof started->name, "%s", name);
     bool pinned = cores && !(cores & (cores - 1));
-    int core = pinned ? __builtin_ctzll(cores) % GAME_CORES : (int)(__atomic_fetch_add(&turn, 1, __ATOMIC_RELAXED) % GAME_CORES);
+    int core = pinned ? __builtin_ctzll(cores) % allowed : (int)(__atomic_fetch_add(&turn, 1, __ATOMIC_RELAXED) % allowed);
     stack = stack < SMALLEST_STACK ? SMALLEST_STACK : stack;
     take(&threads_lock);
     threads_collect();
-    Result result = threadCreate(&started->thread, thread_main, started, NULL, stack, priority < HOST_PRIORITY_NORMAL - 1 ? PRIORITY_HIGH : PRIORITY_GAME, core);
+    Result result = threadCreate(&started->thread, thread_main, started, NULL, stack, urgent ? PRIORITY_HIGH : priority <= HOST_PRIORITY_NORMAL ? PRIORITY_READY : PRIORITY_GAME, core);
     if (R_SUCCEEDED(result)) {
-        svcSetThreadCoreMask(started->thread.handle, core, (1u << GAME_CORES) - 1);
+        svcSetThreadCoreMask(started->thread.handle, core, (1u << allowed) - 1);
         started->next = running;
         running = started;
         result = threadStart(&started->thread);
@@ -184,7 +190,7 @@ bool host_pad(HostPad *out) {
     return true;
 }
 
-const char *switch_shader_file(void) { return FOLDER "/shaders.bin"; }
+const char *switch_shader_file(void) { return "romfs:/shaders.bin"; }
 const char *host_data_folder(void) { return getenv("GAME_DATA") ? getenv("GAME_DATA") : FOLDER "/game"; }
 const char *host_user_folder(void) { return getenv("GAME_USER") ? getenv("GAME_USER") : FOLDER "/user"; }
 
