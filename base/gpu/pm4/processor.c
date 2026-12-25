@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4, PROMISES = 1 << 14, PLACES = 1 << 12, SMALL_WRITE = 2, SMALL_SET = 8, OMITTED = 32, THROUGH_CACHE = 3 };
+enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4, PROMISES = 1 << 14, PLACES = 1 << 12, SMALL_WRITE = 2, SMALL_SET = 8, OMITTED = 32, THROUGH_CACHE = 3, AHEAD = 48 };
 enum { EVENT_SAMPLES_CONTROL = 56, EVENT_SAMPLES_DUMP = 57, SAMPLE_COUNTERS = 8 };
 enum { JOB_COMMANDS, JOB_FLIP, JOB_SCENE };
 enum { SCENE_DISPATCHES = 300, CROWD_DRAWS = 2000, SCENE_FRAMES = 30 };
@@ -281,6 +281,7 @@ static bool advance(Line *line, Cursor *cursor) {
             --cursor->depth;
             continue;
         }
+        __builtin_prefetch(span->at + AHEAD);
         u32 header = *span->at, type = header >> 30;
         if (type == 2 || !header) {
             ++span->at;
