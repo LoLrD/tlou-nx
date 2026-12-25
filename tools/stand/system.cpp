@@ -1,5 +1,7 @@
+#include "areas.h"
 #include "stand.h"
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <map>
 #include <set>
@@ -8,13 +10,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <sys/mman.h>
 #include <time.h>
 
 extern "C" {
 _Noreturn void stop(const char *format, ...);
 bool guest_mapping(u64 at, u64 *start, u64 *end);
+bool host_pool_map(HostPool *pool, void *at, uint64_t offset, uint64_t size);
 u64 guest_mappings_version(void);
 void stand_print(void);
+struct dirent *stand_readdir(DIR *folder);
 Result __wrap_nvGpuChannelGetErrorNotification(NvGpuChannel *channel, NvNotification *out);
 #define SEEN(name, ...) \
     Result __real_##name(__VA_ARGS__); \
@@ -293,6 +298,18 @@ const char *switch_shader_file(void) { return getenv("STAND_SHADERS") ?: "out/sh
 const char *switch_trace_file(void) { return in_folder("gpu-stop.txt"); }
 const char *switch_library_file(void) { return getenv("SHADER_LIBRARY") ?: "none"; }
 const char *switch_record_file(bool before) { return in_folder(before ? "gpu-stop-before.bin" : "gpu-stop.bin"); }
+bool host_pool_map(HostPool *pool, void *at, uint64_t offset, uint64_t size) {
+    static Areas areas;
+    static bool given[SPACE / SWITCH_CHUNK];
+    u64 base = host_game_space(), start = (u64)at;
+    if (start - base >= SPACE || start + size > base + SPACE || !areas_add(&areas, start, start + size)) return false;
+    for (u64 slot = (start - base) / SWITCH_CHUNK; slot <= (start + size - 1 - base) / SWITCH_CHUNK; ++slot) {
+        if (given[slot]) continue;
+        given[slot] = mmap((void *)(base + slot * SWITCH_CHUNK), SWITCH_CHUNK, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_ANON | MAP_PRIVATE, -1, 0) != MAP_FAILED;
+        if (!given[slot]) return false;
+    }
+    return true;
+}
 SwitchSpace switch_game_space(void) { return {host_game_space(), SPACE}; }
 bool switch_memory_committed(uint64_t at) {
     u64 start, end;
@@ -301,4 +318,11 @@ bool switch_memory_committed(uint64_t at) {
 bool switch_memory_commit(uint64_t at) { return switch_memory_committed(at); }
 uint32_t switch_memory_changes(void) { return (u32)guest_mappings_version(); }
 bool switch_memory_spare(uint64_t size) { return true; }
+}
+
+struct dirent *stand_readdir(DIR *folder) {
+    struct dirent *entry = readdir(folder);
+    while (entry && (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))) entry = readdir(folder);
+    if (entry) entry->d_ino = 0;
+    return entry;
 }

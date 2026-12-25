@@ -14,16 +14,23 @@ for elf in "$BUILD"/*.elf; do
 done
 tools/stand/build.sh "$BUILD"
 rm -f out/stand/gpu-stop.txt out/stand/gpu-stop.bin
+PLAYER="$ROOT/out/stand/player" JUDGED=()
 play() {
-  local scenario="$GAME_FOLDER/scenarios/$2"
+  local run="$1" scenario="$2" seconds="$3" library="$4" settings="$GAME_FOLDER/scenarios/$5.env"
+  rm -rf "$PLAYER" "out/runs/$NAME-$run"
+  mkdir -p "$PLAYER"
   (
     set -a
-    [ ! -f "$scenario.env" ] || source "$scenario.env"
-    STAND_SHADERS="$BUILD/shaders.bin" SHADER_LIBRARY="$4" INPUT="$(cat "$scenario.txt")" GPU_WATCH=0
-    tools/mac/run.sh "$NAME-$1" --seconds "$3" -- out/stand/game generated/image.bin
-  )
+    [ ! -f "$settings" ] || source "$settings"
+    STAND_SHADERS="$BUILD/shaders.bin" SHADER_LIBRARY="$library" INPUT="$(cat "$GAME_FOLDER/scenarios/$scenario.txt")" GPU_WATCH=0 TIMED=1
+    tools/mac/run.sh "$NAME-$run" --seconds "$seconds" -- out/stand/game generated/image.bin
+  ) || echo "the run $run ended with $?"
+  JUDGED+=("$run=$scenario")
 }
-play whole "$SCENARIO" 100 "$BUILD/all.bin"
-play small "$SCENARIO" 100 none
-play long "$LONG_SCENARIO" 300 "$BUILD/all.bin"
-python3 tools/stand/verdict.py "out/runs/$NAME" "$GAME_FOLDER/scenarios/$SCENARIO.stages" "$GAME_FOLDER/scenarios/$LONG_SCENARIO.stages"
+play whole "$SCENARIO" 100 "$BUILD/all.bin" "$SCENARIO"
+play small "$SCENARIO" 100 none "$SCENARIO"
+play long "$LONG_SCENARIO" 300 "$BUILD/all.bin" "$LONG_SCENARIO"
+play plain "$SCENARIO" 100 "$BUILD/all.bin" switches
+play movie movie 130 "$BUILD/all.bin" movie
+play measure measure 270 "$BUILD/all.bin" measure
+python3 tools/stand/verdict.py "out/runs/$NAME" "$GAME_FOLDER/scenarios" "${JUDGED[@]}"

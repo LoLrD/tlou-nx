@@ -1,6 +1,7 @@
 #include "stand.h"
 
 #include <map>
+#include <stdio.h>
 #include <string.h>
 #include <unordered_map>
 
@@ -46,9 +47,9 @@ void picture_written(u64 at) {
     if (const u8 *there = cpu_of(at, 1)) written_kinds[there] = kind_of(at);
 }
 
-void picture_read(const char *whose, u64 at) {
+void picture_read(const char *whose, u64 at, u32 width, u32 height) {
     auto written = written_kinds.find(cpu_of(at, 1));
-    if (written != written_kinds.end() && written->second != kind_of(at)) trouble("kind", "the %s reads the picture at %#llx as memory of kind %#x, it was written as kind %#x", whose, at, kind_of(at), written->second);
+    if (written != written_kinds.end() && written->second != kind_of(at)) trouble("kind", "the %s reads the picture %ux%u at %#llx as memory of kind %#x, it was written as kind %#x", whose, width, height, at, kind_of(at), written->second);
 }
 
 void check_uniform(const char *whose, const Bound &one) {
@@ -63,7 +64,7 @@ void check_picture(const char *whose, u32 handle, bool stored) {
     u64 at = (u64)(about[2] & 0xFFFF) << 32 | about[1];
     Mapping where;
     if (!mapping_of(at, &where)) trouble("address", "the %s reads picture %u at %#llx, which the GPU was never given", whose, handle & 0xFFFFF, at);
-    picture_read(whose, at);
+    if (!stored) picture_read(whose, at, (about[4] & 0xFFFF) + 1, (about[5] & 0xFFFF) + 1);
     if (stored && kind_of(at) != NvKind_Generic_16BX2) trouble("kind", "the %s writes to the picture at %#llx, which lies in compressed memory of kind %#x", whose, at, kind_of(at));
     if (stored) picture_written(at);
 }
@@ -81,8 +82,10 @@ void check_buffers(u32 stage, const Found &found, const u32 *handles, const Boun
         if (one.size != ~0u) check_range("a buffer", one.at, one.size);
         if (found.wide >> k & 1 && one.at & 15) trouble("alignment", "%s %016llx reads buffer %u at %#llx sixteen bytes at a time", stage_name(stage), found.hash, k, one.at);
     }
-    for (u32 k = 0; k < found.textures && k < TEXTURES; ++k) check_picture(stage_name(stage), handles[k], false);
-    for (u32 k = 0; k < found.pictures && k < HANDLES - TEXTURES; ++k) check_picture(stage_name(stage), handles[TEXTURES + k], true);
+    char whose[40];
+    snprintf(whose, sizeof whose, "%s %016llx", stage_name(stage), found.hash);
+    for (u32 k = 0; k < found.textures && k < TEXTURES; ++k) check_picture(whose, handles[k], false);
+    for (u32 k = 0; k < found.pictures && k < HANDLES - TEXTURES; ++k) check_picture(whose, handles[TEXTURES + k], true);
 }
 
 void check_target(const char *what, u64 at) {
@@ -122,7 +125,7 @@ void check_range(const char *what, u64 at, u64 size) {
 }
 
 void check_copy(u32 how, u64 from, u64 to) {
-    if (!(how >> 7 & 1)) picture_read("copy", from);
+    if (!(how >> 7 & 1)) picture_read("copy", from, 0, 0);
     if (!(how >> 8 & 1)) picture_written(to);
 }
 

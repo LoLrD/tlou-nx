@@ -20,10 +20,16 @@ RUNS = {
     "whole": ("the shaders of the whole game", r"shaders: the whole set from", 30),
     "small": ("the small set of the program", r"shaders: no whole set at", 30),
     "long": ("few shaders kept, the long way", r"made and [1-9]\d* dropped", 200),
+    "plain": ("every switch at its older way", r"setting \w+ = 0 from the environment", 30),
+    "movie": ("a movie", r"movie decoder for", 40),
+    "measure": ("the port measuring by itself", r"MEASURE the saves are as they were", 100),
 }
 
 
-def judge(journal: Path, stages: list[list[str]], title: str, needed: str, least: int) -> bool:
+def judge(journal: Path, stages: list[list[str]], switches: list[str], title: str, needed: str, least: int) -> bool:
+    if not journal.exists():
+        print(f"\nWith {title}:\n  the run did not start, so it proves nothing")
+        return False
     lines = journal.read_text(errors="replace").splitlines()
     text = "\n".join(lines)
     reasons = {}
@@ -34,6 +40,9 @@ def judge(journal: Path, stages: list[list[str]], title: str, needed: str, least
             reasons.setdefault("the port stopped", []).append(line)
     if not re.search(needed, text):
         reasons.setdefault("the journal does not show what this run is for", []).append(f"no line like {needed}")
+    for switch in switches:
+        if f"setting {switch.replace('=', ' = ')} from the environment" not in text:
+            reasons.setdefault("the port does not know a switch, so its older way was not tried", []).append(switch)
     now, reached, last, last_at = 0.0, {}, "no commands were counted", 0.0
     for line in lines:
         found = TIME.match(line)
@@ -74,8 +83,11 @@ def stages_of(path: str) -> list[list[str]]:
 
 
 def main() -> int:
-    usual, long = stages_of(sys.argv[2]), stages_of(sys.argv[3])
-    good = [judge(Path(f"{sys.argv[1]}-{name}/stdout.txt"), long if name == "long" else usual, *about) for name, about in RUNS.items()]
+    good = []
+    for run in sys.argv[3:]:
+        name, scenario = run.split("=")
+        switches = Path(sys.argv[2], "switches.env").read_text().split() if name == "plain" else []
+        good.append(judge(Path(f"{sys.argv[1]}-{name}/stdout.txt"), stages_of(f"{sys.argv[2]}/{scenario}.stages"), switches, *RUNS[name]))
     print("\nYES: this build may go to the console" if all(good) else "\nNO: do not put this build on the console")
     return not all(good)
 

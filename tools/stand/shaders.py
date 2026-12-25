@@ -105,9 +105,17 @@ void run(Job &J, const uint *group) {{
 }}
 }}
 }}
-extern const ShaderCode code_{code}_{variant};
-const ShaderCode code_{code}_{variant} = {{0x{code}ull, {variant}, {{{', '.join(sides)}}}, glsl::run}};
+extern const ShaderCode {name_of(path, code, variant)};
+const ShaderCode {name_of(path, code, variant)} = {{0x{code}ull, {variant}, {{{', '.join(sides)}}}, {is_fast(path)}, glsl::run}};
 """
+
+
+def is_fast(path: Path) -> int:
+    return int(path.suffix == ".fast")
+
+
+def name_of(path: Path, code: str, variant: int) -> str:
+    return f"code_{code}_{variant}{path.suffix.replace('.', '_')}"
 
 
 def writes_buffers(path: Path) -> bool:
@@ -119,8 +127,7 @@ def variants(texts: Path) -> list[tuple[Path, str, int]]:
     out = []
     for path in sorted(texts.glob("*_6_*.glsl")):
         code = path.stem.split("_")[-3]
-        fast = path.with_suffix(".fast")
-        out.append((fast if fast.exists() else path, code, seen[code]))
+        out += [(text, code, seen[code]) for text in (path, path.with_suffix(".fast")) if text.exists()]
         seen[code] += 1
     return out
 
@@ -129,10 +136,10 @@ def build(one: tuple[Path, str, int], folder: Path) -> tuple[Path, str]:
     path, code, variant = one
     text = translate(path, code, variant)
     mark = hashlib.sha256((text + (HERE / "shader.h").read_text() + " ".join(FLAGS)).encode()).hexdigest()[:16]
-    done = folder / f"{path.stem}-{mark}.o"
+    done = folder / f"{path.name}-{mark}.o"
     if done.exists():
         return done, ""
-    source = folder / f"{path.stem}.cpp"
+    source = folder / f"{path.name}.cpp"
     source.write_text(text)
     made = subprocess.run(["nice", "-n", "10", "clang++", *FLAGS, f"-I{HERE}", "-c", str(source), "-o", str(done)], capture_output=True, text=True)
     return done, made.stderr
@@ -147,8 +154,9 @@ def main() -> int:
     args.folder.mkdir(parents=True, exist_ok=True)
     every = variants(args.texts)
     packed = sum(variants for _, _, _, stage, variants, *_ in Library(args.pack).programs.values() if stage == COMPUTE)
-    if packed != len(every):
-        print(f"{args.texts} holds the texts of another pack: {len(every)} compute shaders, {args.pack.name} has {packed}")
+    plain = sum(not is_fast(path) for path, _, _ in every)
+    if packed != plain:
+        print(f"{args.texts} holds the texts of another pack: {plain} compute shaders, {args.pack.name} has {packed}")
         return 1
     writing = [one for one in every if writes_buffers(one[0])]
     with ThreadPoolExecutor(3) as pool:
@@ -158,14 +166,14 @@ def main() -> int:
         print(f"{path.name} was not translated: " + next((line for line in text.splitlines() if "error" in line), text)[:240])
     if wrong:
         return 1
-    names = [f"code_{code}_{variant}" for _, code, variant in writing]
-    quiet = "".join(f"static const ShaderCode code_{code}_{variant} = {{0x{code}ull, {variant}, {{1, 1, 1}}, nullptr}};\n" for path, code, variant in every if (path, code, variant) not in writing)
-    all_names = [f"code_{code}_{variant}" for _, code, variant in every]
+    names = [name_of(*one) for one in writing]
+    quiet = "".join(f"static const ShaderCode {name_of(path, code, variant)} = {{0x{code}ull, {variant}, {{1, 1, 1}}, {is_fast(path)}, nullptr}};\n" for path, code, variant in every if (path, code, variant) not in writing)
+    all_names = [name_of(*one) for one in every]
     table = args.folder / "table.cpp"
     table.write_text('#include "shader.h"\n' + "".join(f"extern const ShaderCode {name};\n" for name in names) + quiet + 'extern "C" {\nextern const ShaderCode *const shader_codes[];\nextern const unsigned shader_count;\nconst ShaderCode *const shader_codes[] = {' + ", ".join(f"&{name}" for name in all_names) + f"}};\nconst unsigned shader_count = {len(all_names)};\n}}\n")
     subprocess.run(["clang++", *FLAGS, f"-I{HERE}", "-dynamiclib", "-o", str(args.folder / "shaders.dylib"), str(table), *(str(done) for done, _ in made)], check=True)
-    quick = sum(path.suffix == ".fast" for path, _, _ in writing)
-    print(f"{len(names)} of {len(every)} compute shaders write buffers and will run, {quick} of them by the text of their fast code")
+    fast = sum(is_fast(path) for path, _, _ in writing)
+    print(f"{len(names) - fast} of {plain} compute shaders write buffers and will run, {fast} texts of fast code beside them")
     return 0
 
 

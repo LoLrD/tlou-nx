@@ -36,6 +36,7 @@ struct Job {
 struct ShaderCode {
     uint64_t hash;
     uint variant, sides[3];
+    bool fast;
     void (*run)(Job &job, const uint *group);
 };
 
@@ -91,7 +92,7 @@ template <typename T> struct Cell {
 template <typename T> struct Words {
     Job &job;
     uint slot;
-    Cell<T> operator[](uint index) const { return {job, slot, (uint64_t)index * sizeof(T)}; }
+    Cell<T> operator[](uint index) const { return {job, slot, index * (uint)sizeof(T)}; }
 };
 
 template <typename T> struct Buffer {

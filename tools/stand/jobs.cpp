@@ -29,9 +29,13 @@ bool codes_open(void) {
 
 const ShaderCode *code_for(const Found &found) {
     static const bool ready = codes_open();
-    for (u32 k = 0; ready && k < code_count; ++k)
-        if (codes[k]->hash == found.whole && codes[k]->variant == found.variant) return codes[k];
-    return nullptr;
+    const ShaderCode *plain = nullptr;
+    for (u32 k = 0; ready && k < code_count; ++k) {
+        if (codes[k]->hash != found.whole || codes[k]->variant != found.variant) continue;
+        if (codes[k]->fast == found.fast) return codes[k];
+        if (!codes[k]->fast) plain = codes[k];
+    }
+    return plain;
 }
 
 void slots_fill(const u8 *job, u32 count, Job &out) {

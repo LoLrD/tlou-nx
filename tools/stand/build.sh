@@ -3,7 +3,7 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
 HERE="$ROOT/tools/stand" OUT="$ROOT/out/stand" BUILD="${1:-out/shaders}"
-DEKO3D="${DEKO3D:-$ROOT/../ref/deko3d}"
+DEKO3D="${DEKO3D:-$ROOT/../ref/deko3d}" FFMPEG="${FFMPEG:-/opt/homebrew/opt/ffmpeg}"
 SDK="$(ls -d "$HOME"/VulkanSDK/*/macOS | tail -1)"
 mkdir -p "$OUT/deko" "$OUT/render" "$OUT/inc" "$OUT/code"
 ln -sfn "$ROOT/../sysroot/libnx/include/switch" "$OUT/inc/switch"
@@ -27,8 +27,18 @@ rm -f "$OUT"/render/* "$OUT/game"
 for f in base/gpu/dk/*.cpp; do $COMPILE -std=c++23 $RENDER -c "$f" -o "$OUT/render/$(basename "$f").o"; done
 for f in "$HERE"/*.cpp; do $COMPILE -std=c++23 $RENDER -c "$f" -o "$OUT/render/stand_$(basename "$f").o"; done
 nice -n 10 clang -target arm64-apple-macos15 -O1 -g -w -I"$OUT/inc" -I"$OUT/dk/include" $RENDER -c base/gpu/dk/system.c -o "$OUT/render/system.c.o"
-{ grep -v gpu/metal out/mac/objects.txt | sed 's#^#out/mac/#'; ls "$OUT"/render/*.o "$OUT"/deko/*.o; } > "$OUT/objects.txt"
+PLAIN="nice -n 10 clang -target arm64-apple-macos15 -O1 -g -w -std=gnu11 -fno-strict-aliasing -fwrapv -DHOST_MAC=1 -Ibase/recomp -Ibase/platform -Ibase/runtime -Ibase/third_party -Igenerated"
+$PLAIN -Dreaddir=stand_readdir -c base/runtime/files.c -o "$OUT/render/files.c.o"
+$PLAIN -Ibase/platform/mac -Dhost_pool_map=mac_pool_map "-DGAME_NAME=\"$GAME-nx\"" -c base/platform/mac/host_mac.c -o "$OUT/render/host_mac.c.o"
+OWN="runtime/files.c.o|platform/mac/host_mac.c.o" MOVIES=""
+if [ -d "$FFMPEG/include" ]; then
+  $PLAIN -I"$FFMPEG/include" -DAV_PIX_FMT_NVTEGRA=AV_PIX_FMT_VIDEOTOOLBOX -DAV_HWDEVICE_TYPE_NVTEGRA=AV_HWDEVICE_TYPE_VIDEOTOOLBOX -c base/platform/switch/video_switch.c -o "$OUT/render/video_switch.c.o"
+  OWN="$OWN|platform/mac/video_mac.c.o" MOVIES="-L$FFMPEG/lib -lavcodec -lavutil"
+else
+  echo "no ffmpeg in $FFMPEG: the movies go through the decoder of the Mac, not through the code of the Switch"
+fi
+{ grep -vE "gpu/metal|$OWN" out/mac/objects.txt | sed 's#^#out/mac/#'; ls "$OUT"/render/*.o "$OUT"/deko/*.o; } > "$OUT/objects.txt"
 SEEN="$(printf -- '-Wl,-U,___wrap_%s ' nvMapCreate nvAddressSpaceMap nvAddressSpaceMapFixed nvAddressSpaceUnmap nvGpuChannelAppendEntry)"
-clang++ -target arm64-apple-macos15 $SEEN -o "$OUT/game" @"$OUT/objects.txt" out/shader/libgcn_recompiler.a "$SDK"/lib/libspirv-cross-{msl,glsl,core}.a \
+clang++ -target arm64-apple-macos15 $SEEN -o "$OUT/game" @"$OUT/objects.txt" out/shader/libgcn_recompiler.a "$SDK"/lib/libspirv-cross-{msl,glsl,core}.a $MOVIES \
   -framework AudioToolbox -framework CoreFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework ImageIO -framework Foundation 2> >(grep -v "ld: warning" >&2)
 echo "the stand is built"
