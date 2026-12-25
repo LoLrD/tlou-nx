@@ -19,6 +19,7 @@ void system_cache_clean(const void *at, uint64_t size);
 void *system_window(void);
 uint32_t system_gpu_notice(void);
 void *system_queue_commands(void *queue, uint32_t size);
+uint32_t system_full_waits(void);
 void commands_sent(uint64_t at, uint32_t count, uint32_t flags);
 bool system_gpu_problem(char *text, size_t size);
 uint64_t system_build(void);

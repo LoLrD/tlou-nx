@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <switch.h>
 
-enum { BIG_PAGE = 0x10000 };
+enum { BIG_PAGE = 0x10000, ENTRIES_MORE = 4, FULL_TRIES = 2000 };
 
 _Static_assert(sizeof(NvMap) <= sizeof(SystemMap), "SystemMap is too small");
 
@@ -74,6 +74,29 @@ Result __wrap_nvGpuChannelAppendEntry(NvGpuChannel *channel, iova_t at, size_t c
     commands_sent(at, (uint32_t)count, flags);
     return __real_nvGpuChannelAppendEntry(channel, at, count, flags, threshold);
 }
+
+static u32 full_waits;
+
+Result __real_nvioctlChannel_AllocGpfifoEx2(u32 fd, u32 entries, u32 flags, u32 first, u32 second, u32 third, u32 fourth, nvioctl_fence *fence);
+Result __wrap_nvioctlChannel_AllocGpfifoEx2(u32 fd, u32 entries, u32 flags, u32 first, u32 second, u32 third, u32 fourth, nvioctl_fence *fence) {
+    Result result = __real_nvioctlChannel_AllocGpfifoEx2(fd, entries * ENTRIES_MORE, flags, first, second, third, fourth, fence);
+    return R_SUCCEEDED(result) ? result : __real_nvioctlChannel_AllocGpfifoEx2(fd, entries, flags, first, second, third, fourth, fence);
+}
+
+Result __real_nvioctlChannel_KickoffPb(u32 fd, nvioctl_gpfifo_entry *entries, u32 count, u32 flags, nvioctl_fence *fence);
+Result __wrap_nvioctlChannel_KickoffPb(u32 fd, nvioctl_gpfifo_entry *entries, u32 count, u32 flags, nvioctl_fence *fence) {
+    const nvioctl_fence asked = *fence;
+    Result result = __real_nvioctlChannel_KickoffPb(fd, entries, count, flags, fence);
+    for (u32 k = 0; R_FAILED(result) && k < FULL_TRIES; ++k) {
+        __atomic_fetch_add(&full_waits, 1, __ATOMIC_RELAXED);
+        svcSleepThread(1000000);
+        *fence = asked;
+        result = __real_nvioctlChannel_KickoffPb(fd, entries, count, flags, fence);
+    }
+    return result;
+}
+
+uint32_t system_full_waits(void) { return __atomic_load_n(&full_waits, __ATOMIC_RELAXED); }
 
 void *system_queue_commands(void *queue, uint32_t size) {
     struct Head {

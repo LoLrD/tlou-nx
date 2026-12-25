@@ -235,6 +235,8 @@ Result __real_nvGpuChannelAppendEntry(NvGpuChannel *channel, iova_t at, size_t c
 Result nvGpuChannelAppendEntry(NvGpuChannel *channel, iova_t at, size_t count, u32 flags, u32 threshold) {
     return (__wrap_nvGpuChannelAppendEntry ? __wrap_nvGpuChannelAppendEntry : __real_nvGpuChannelAppendEntry)(channel, at, count, flags, threshold);
 }
+extern "C" Result __real_nvioctlChannel_AllocGpfifoEx2(u32 fd, u32 entries, u32 flags, u32 first, u32 second, u32 third, u32 fourth, nvioctl_fence *fence) { return 0; }
+extern "C" Result __real_nvioctlChannel_KickoffPb(u32 fd, nvioctl_gpfifo_entry *entries, u32 count, u32 flags, nvioctl_fence *fence) { return 0; }
 Result __real_nvGpuChannelGetErrorNotification(NvGpuChannel *channel, NvNotification *out) {
     u32 notice;
     if (!channel_stopped(&notice)) return 1;

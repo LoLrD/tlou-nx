@@ -21,7 +21,7 @@ Filled filled;
 namespace {
 
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
-constexpr u32 PAUSE = 7, QUEUE_ROOM = 4 << 20, QUEUE_JOBS = 4096;
+constexpr u32 PAUSE = 7, QUEUE_ROOM = 2 << 20, QUEUE_JOBS = 2048;
 constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, BOUNDLESS = 1 << 20;
 
 struct Label {
@@ -817,6 +817,7 @@ void render_print(void) {
     u64 busy = render_busy(), now = host_now(), frames = std::max<u64>(frame_number - before_frame, 1);
     if (before_time) say("frame time %.1f ms, GPU busy %.1f ms, %llu batches a frame", (double)(now - before_time) / 1e6 / (double)frames, (double)(busy - before_busy) / 1e6 / (double)frames, (batch_number - before_batch) / frames);
     before_busy = busy, before_time = now, before_batch = batch_number, before_frame = frame_number;
+    if (u32 waits = system_full_waits()) say("GPU queue: %u waits of a millisecond for a place in it", waits);
     say("GPU memory: %llu MB of images in %zu blocks, %llu arenas, %llu game chunks mapped, %u image views, %u samplers, batch %llu, done %llu", image_bytes >> 20, image_blocks.size(), arena_count, mapped_chunks,
         descriptor_next, sampler_next, batch_number, batch_done());
     shaders_print();
