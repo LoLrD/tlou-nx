@@ -66,6 +66,7 @@ u64 fingerprint(u64 at, u64 size) {
     u64 hash = 0xCBF29CE484222325ull, step = size / 64 & ~7ull, chunk = 0;
     bool zero = false;
     step = step < 8 ? 8 : step;
+    for (u64 k = 0; k + 8 <= size; k += step) __builtin_prefetch((const void *)(at + k));
     for (u64 k = 0; k + 8 <= size; k += step) {
         if ((at + k) / SWITCH_CHUNK != chunk) chunk = (at + k) / SWITCH_CHUNK, zero = untouched(at + k, 8);
         hash = (hash ^ (zero ? 0 : *(const u64 *)(at + k))) * 0x100000001B3ull;
