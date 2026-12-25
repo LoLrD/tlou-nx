@@ -53,6 +53,7 @@ extern "C" {
     X(SYSTEM, LATE_WRITE_BACK, SWITCH, "1", "Return old pictures to the game's memory over the next frames instead of stopping the GPU") \
     X(SYSTEM, KEEP_IMAGES, SWITCH, "1", "Remember the pictures and targets found until something at their address changes, instead of looking again") \
     X(SYSTEM, SKIP_EMPTY_EFFECTS, SWITCH, "1", "Copy the picture past an effect the game runs at zero strength") \
+    X(SYSTEM, SKIP_UNREAD, SWITCH, "1", "Leave out pictures the game draws for effects that are not there") \
     X(SYSTEM, CONTROLLER_SPEAKER, SWITCH, "0", "Tell the game that the controller has a speaker, off brings the sounds meant for it to the main output") \
     X(SYSTEM, LAZY_PICTURES, SWITCH, "1", "Switch: leave the memory below a picture alone until the game or the GPU writes to it") \
     X(SYSTEM, SQUEEZE_TARGETS, SWITCH, "0", "Switch: let the GPU keep the colour pictures the game draws into compressed, off when the picture has spots or squares") \

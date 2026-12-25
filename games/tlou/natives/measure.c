@@ -20,5 +20,6 @@ const MeasuredSetting measured_settings[] = {
     {SET_FAR_DETAILS, "100", {"75", "50"}, NULL, STREET},
     {SET_MOTION_BLUR, "1", {"0"}, NULL, EVERYWHERE},
     {SET_IDLE_SLEEP, "0", {"1", "0", "1"}, NULL, EVERYWHERE},
+    {SET_SKIP_UNREAD, "0", {"1", "0", "1"}, NULL, EVERYWHERE},
 };
 const u32 measured_setting_count = sizeof measured_settings / sizeof *measured_settings;
