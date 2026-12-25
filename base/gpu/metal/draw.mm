@@ -404,6 +404,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
         if (draw->indirect) late.read(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20));
         if (late.wanted()) late.cut += pass_continues(pass, bounds), late_launch();
         if (!pass_continues(pass, bounds)) pass_begin(pass);
+        pass_samples(pass, bounds);
         state_set(registers, pass);
         static const bool unfiltered = option(SET_PLAIN_SHADOWS);
         for (u32 k = 0; k < 2; ++k)

@@ -10,6 +10,7 @@ namespace {
 
 id<MTLTexture> attached[9];
 u64 attached_batch, attached_since;
+bool depth_sampled;
 
 float half(u32 value) {
     __fp16 number;
@@ -122,7 +123,7 @@ bool pass_continues(const Pass &pass, const Bound *bounds) {
     if (!encoder || encoder != render_current() || attached_batch != batch_number) return false;
     for (u32 k = 0; k < 8; ++k)
         if (pass.colors[k].texture != attached[k] || pass.colors[k].clear) return false;
-    if (pass.depth.texture != attached[8] || pass.depth.clear) return false;
+    if (pass.depth.texture != attached[8] || pass.depth.clear || (pass.depth_write && depth_sampled)) return false;
     for (u32 stage = 0; stage < 2; ++stage)
         for (Image *image : bounds[stage].sampled) {
             for (u32 k = 0; k < 8; ++k)
@@ -165,6 +166,12 @@ void pass_begin(const Pass &pass) {
     encoder = render_encoder(about);
     attached_batch = batch_number;
     attached_since = work_order;
+    depth_sampled = false;
+}
+
+void pass_samples(const Pass &pass, const Bound *bounds) {
+    for (u32 stage = 0; stage < 2; ++stage)
+        for (const Image *image : bounds[stage].sampled) depth_sampled |= image == pass.depth.image;
 }
 
 void clears_only(const Pass &pass) {
