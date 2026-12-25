@@ -200,7 +200,8 @@ image layout, waits and memory are different, so an error there shows only on th
 
 Everything heavy waits for its turn by itself: `tools/mac/queues.sh`. Runs have one queue, big builds, translation, shader
 packing and linking for the Switch another, both shared through `LOCKS` with other projects. Builds of up to 40 steps have a
-third, shared only by the copies of this repository, and never wait for the big ones. A big build waits for the end of a run.
+third, shared only by the copies of this repository, and never wait for the big ones. A run and
+a big build go beside each other, and one after another while the file `one_at_a_time` lies in `LOCKS`.
 A run with `SHORT=1` and `--seconds` up to 20 goes to the head of the queue of runs: it waits only for the run on the screen,
 then lets one big run pass before the next short one. A longer run with `SHORT=1` waits like the others.
 
