@@ -8,10 +8,10 @@ const MeasurePlace measure_places[] = {
     {"room", "nosave task home-hom-house-daughter-room", "", "scene", 20, ROOM},
     {"menu", "nosave", "6-40/5:options", "boot", 60, MENU},
     {"street", "nosave task home-hom-town-run-start", "scene+4:options", "scene", 20, STREET},
-    {"road", "nosave task home-hom-road-suburbs-start", "scene+74:options", "scene", 94, ROAD},
+    {"road", "nosave task home-hom-road-suburbs-start", "crowd+1:options", "crowd", 20, ROAD},
     {"sizes-room", "nosave task home-hom-house-daughter-room", "", "scene", 20, SIZES},
     {"sizes-street", "nosave task home-hom-town-run-start", "scene+4:options", "scene", 20, SIZES},
-    {"sizes-road", "nosave task home-hom-road-suburbs-start", "scene+74:options", "scene", 94, SIZES},
+    {"sizes-road", "nosave task home-hom-road-suburbs-start", "crowd+1:options", "crowd", 20, SIZES},
 };
 const u32 measure_place_count = sizeof measure_places / sizeof *measure_places;
 
