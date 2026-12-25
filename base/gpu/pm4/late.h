@@ -1,6 +1,6 @@
 #pragma once
 
-#include <map>
+#include <algorithm>
 #include <string.h>
 #include <unordered_map>
 #include <vector>
@@ -18,17 +18,23 @@ const void *guest_latest(u64 at, u64 size);
 
 template <typename Stage>
 class Late {
-    static constexpr u32 ALONE = 8, ALONE_SOONER = 64, MOST_BUFFERS = 10, MOST_BONES = 32, BONE_SIZE = 48, BONE_SHIFT = 22, MANY = 65536, SHELVES = 40;
-    static constexpr u32 PAGE = 12, PAGES = 1 << 14, HITS = 256, FEW_PAGES = 16;
+    static constexpr u32 ALONE = 8, ALONE_SOONER = 64, MOST_BUFFERS = 10, MOST_BONES = 32, BONE_SIZE = 48, BONE_SHIFT = 22, MANY = 65536;
+    static constexpr u32 PAGE = 12, HITS = 256, ROLLS = 4, RECENT = 64, MOST_GONE = 32;
     static constexpr u64 KEEP = 60, KEEP_SOONER = 4, KEEP_CLOTH = 4, LIFE = 1, REST = 4;
+
+    struct Table {
+        u64 at, frame;
+        u32 users;
+        std::vector<u8> bytes;
+    };
 
     struct Piece {
         Stage stage;
         u32 groups[4];
         LateRange counts, positions, weights, out;
-        std::vector<u8> moving[SKIN_MOVES];
+        Table *moving[SKIN_MOVES];
         u64 key, frame, print, moving_at[SKIN_MOVES], moving_size[SKIN_MOVES], *drawn;
-        u32 tables, moves, shelf;
+        u32 tables, moves;
         bool waits, called, dropped, placed;
 
         u64 end(void) const { return out.at + out.size; }
@@ -49,16 +55,30 @@ class Late {
         bool meets(u64 at, u64 size) const { return at < out.at + out.size && at + size > out.at; }
     };
 
-    using Pieces = std::map<u64, Piece *>;
-    Pieces pieces;
-    std::vector<typename Pieces::node_type> nodes;
-    std::vector<Piece *> spare[SHELVES], called;
+    struct Row {
+        u64 at, end, body;
+        Piece *piece;
+    };
+
+    struct Roll {
+        u64 frame, low, high;
+        u32 gone;
+        std::vector<u64> starts;
+        std::vector<u32> order;
+        std::vector<Row> rows;
+
+        Row &at(size_t place) { return rows[order[place]]; }
+    };
+
+    Roll rolls[ROLLS] = {};
+    std::vector<Piece *> spare, called;
+    std::vector<Table *> tables, spare_tables;
+    Table *recent[RECENT] = {};
     std::vector<Cloth *> cloths, spare_cloths, called_cloths;
     std::unordered_map<u64, u64> worn;
     std::vector<LateRange> writing;
     std::unordered_map<u64, u64> drawn;
     std::unordered_map<u64, Copies> copies;
-    std::vector<u16> pages = std::vector<u16>(PAGES);
     std::vector<u8> numbers, loads;
     Piece *hits[HITS] = {};
     u64 low = ~0ull, high = 0, cloth_low = ~0ull, cloth_high = 0;
@@ -75,19 +95,32 @@ class Late {
 
     static void copy(const LateRange &range, std::vector<u8> *out) { out->assign((const u8 *)range.at, (const u8 *)range.at + range.size); }
 
-    void shelve(Piece *piece) { spare[piece->shelf].push_back(piece); }
-
-    Piece *take(u64 size) {
-        u32 shelf = size ? 64 - (u32)__builtin_clzll(size) : 0;
-        if (spare[shelf].empty()) {
-            Piece *piece = new Piece();
-            piece->shelf = shelf;
-            ++made;
-            return piece;
+    void shelve(Piece *piece) {
+        for (Table *&table : piece->moving) {
+            if (table && !--table->users) spare_tables.push_back(table);
+            table = nullptr;
         }
-        Piece *piece = spare[shelf].back();
-        spare[shelf].pop_back();
+        spare.push_back(piece);
+    }
+
+    Piece *take(void) {
+        if (spare.empty()) return ++made, new Piece();
+        Piece *piece = spare.back();
+        spare.pop_back();
         return piece;
+    }
+
+    Table *table_of(const LateRange &range, const u8 *latest) {
+        Table *&last = recent[(range.at >> 6) % RECENT];
+        if (last && last->users && last->at == range.at && last->frame == gpu_frame && last->bytes.size() == range.size && !memcmp(last->bytes.data(), latest, range.size)) return ++last->users, last;
+        if (spare_tables.empty()) tables.push_back(new Table()), spare_tables.push_back(tables.back());
+        last = spare_tables.back();
+        spare_tables.pop_back();
+        last->at = range.at;
+        last->frame = gpu_frame;
+        last->users = 1;
+        last->bytes.assign(latest, latest + range.size);
+        return last;
     }
 
     static bool is_calm(const LateRange &range) { return guest_latest(range.at, range.size) == (const void *)range.at; }
@@ -114,50 +147,88 @@ class Late {
         if (print_of(numbers.data(), piece) != piece.print || !bones_fit(piece)) return false;
         piece.stage.held[0] = {piece.counts.at, &numbers};
         piece.stage.held[1] = {piece.weights.at, &loads};
-        for (u32 k = 0; k < SKIN_MOVES; ++k) piece.stage.held[2 + k] = {piece.moving_at[k], k < piece.moves && !piece.moving[k].empty() ? &piece.moving[k] : nullptr};
+        for (u32 k = 0; k < SKIN_MOVES; ++k) piece.stage.held[2 + k] = {piece.moving_at[k], k < piece.moves && piece.moving[k] ? &piece.moving[k]->bytes : nullptr};
         return true;
     }
 
-    void place(const Piece &piece, u16 more) {
-        for (u64 page = piece.out.at >> PAGE; page <= (piece.end() - 1) >> PAGE; ++page) pages[page % PAGES] += more;
+    static size_t from(const Roll &roll, u64 at) { return (size_t)(std::lower_bound(roll.starts.begin(), roll.starts.end(), at) - roll.starts.begin()); }
+
+    static void tighten(Roll &roll) {
+        size_t kept = 0;
+        for (size_t place = 0; place < roll.starts.size(); ++place)
+            if (roll.at(place).piece) roll.starts[kept] = roll.starts[place], roll.order[kept++] = roll.order[place];
+        roll.starts.resize(kept);
+        roll.order.resize(kept);
+        roll.gone = 0;
+        roll.low = kept ? roll.starts[0] : ~0ull;
+        if (!kept) roll.high = 0;
     }
 
-    bool is_near(u64 at, u64 size) const {
-        if (at >= high || at + size <= low) return false;
-        u64 from = at >> PAGE, to = (at + size - 1) >> PAGE;
-        bool near = to - from >= FEW_PAGES;
-        for (u64 page = from; page <= to && !near; ++page) near = pages[page % PAGES];
-        return near;
+    template <typename Work>
+    void each(u64 at, u64 size, Work work) {
+        for (Roll &roll : rolls) {
+            if (at >= roll.high || at + size <= roll.low) continue;
+            if (roll.gone >= MOST_GONE) tighten(roll);
+            size_t place = from(roll, at), count = roll.starts.size();
+            if (place == count || roll.starts[place] != at || !roll.at(place).piece) {
+                size_t before = place;
+                while (before && !roll.at(before - 1).piece) --before;
+                if (before && roll.at(before - 1).end > at) place = before - 1;
+            }
+            for (; place < count && roll.starts[place] < at + size; ++place)
+                if (Row &row = roll.at(place); row.piece) work(roll, row);
+        }
     }
 
-    typename Pieces::iterator first(u64 at) {
-        auto k = pieces.upper_bound(at);
-        if (k != pieces.begin() && std::prev(k)->second->end() > at) --k;
-        return k;
-    }
-
-    typename Pieces::iterator drop(typename Pieces::iterator k) {
-        Piece *piece = k->second;
-        place(*piece, (u16)-1);
+    void drop(Roll &roll, Row &row) {
+        Piece *piece = row.piece;
+        ++roll.gone;
+        row.piece = nullptr;
         piece->placed = false;
         if (piece->called) piece->dropped = true;
         else shelve(piece);
-        auto next = std::next(k);
-        nodes.push_back(pieces.extract(k));
-        return next;
     }
 
-    void put(Piece *piece) {
-        if (auto old = pieces.find(piece->out.at); old != pieces.end()) drop(old);
-        if (nodes.empty()) {
-            pieces.emplace(piece->out.at, piece);
-        } else {
-            nodes.back().key() = piece->out.at;
-            nodes.back().mapped() = piece;
-            pieces.insert(std::move(nodes.back()));
-            nodes.pop_back();
+    void empty(Roll &roll) {
+        for (Row &row : roll.rows)
+            if (row.piece) drop(roll, row);
+        roll.starts.clear();
+        roll.order.clear();
+        roll.rows.clear();
+        roll.low = ~0ull, roll.high = 0;
+        roll.gone = 0;
+    }
+
+    Roll &roll_of(u64 frame) {
+        Roll *oldest = rolls;
+        for (Roll &roll : rolls) {
+            if (roll.frame == frame) return roll;
+            if (roll.frame < oldest->frame) oldest = &roll;
         }
-        place(*piece, 1);
+        empty(*oldest);
+        oldest->frame = frame;
+        return *oldest;
+    }
+
+    void put(Piece *piece, u64 body) {
+        u64 at = piece->out.at, end = piece->end();
+        for (Roll &roll : rolls) {
+            if (at >= roll.high || at < roll.low) continue;
+            size_t old = from(roll, at);
+            if (old < roll.starts.size() && roll.starts[old] == at && roll.at(old).piece) drop(roll, roll.at(old));
+        }
+        Roll &roll = roll_of(piece->frame);
+        size_t place = from(roll, at), next = place + 1, last = next;
+        if (place == roll.starts.size() || roll.starts[place] != at) roll.starts.insert(roll.starts.begin() + (ptrdiff_t)place, at), roll.order.insert(roll.order.begin() + (ptrdiff_t)place, 0);
+        else --roll.gone;
+        roll.order[place] = (u32)roll.rows.size();
+        roll.rows.push_back({at, end, body, piece});
+        while (last < roll.starts.size() && roll.starts[last] < end && !roll.at(last).piece) ++last;
+        roll.gone -= (u32)(last - next);
+        roll.starts.erase(roll.starts.begin() + (ptrdiff_t)next, roll.starts.begin() + (ptrdiff_t)last);
+        roll.order.erase(roll.order.begin() + (ptrdiff_t)next, roll.order.begin() + (ptrdiff_t)last);
+        roll.low = std::min(roll.low, at);
+        roll.high = std::max(roll.high, end);
         piece->placed = true;
     }
 
@@ -199,46 +270,47 @@ class Late {
 
     void call(Piece *piece) {
         for (u32 k = 0; k < piece->moves; ++k)
-            if (piece->moving[k].empty()) wear(piece->moving_at[k], piece->moving_size[k]);
+            if (!piece->moving[k]) wear(piece->moving_at[k], piece->moving_size[k]);
         piece->waits = false;
         piece->called = true;
         called.push_back(piece);
     }
 
     void call_body(const Piece &body) {
-        for (auto &[at, piece] : pieces)
-            if (piece->waits && piece->frame == body.frame && piece->moving_at[0] == body.moving_at[0]) ++made_alone, call(piece);
+        Roll &roll = roll_of(body.frame);
+        for (size_t place = 0; place < roll.order.size(); ++place)
+            if (Row &row = roll.at(place); row.piece && row.body == body.moving_at[0] && row.piece->waits) ++made_alone, call(row.piece);
     }
 
     void call_all(u64 frame) {
         ++together;
-        for (auto &[at, piece] : pieces)
-            if (piece->waits && piece->frame == frame) ++made_together, call(piece);
+        Roll &roll = roll_of(frame);
+        for (size_t place = 0; place < roll.order.size(); ++place)
+            if (Row &row = roll.at(place); row.piece && row.piece->waits) ++made_together, call(row.piece);
     }
 
     bool add(const Stage &stage, const u32 *groups, const SkinShader &skin, const LateRange *ranges) {
         LateRange out = ranges[skin.out], counts = ranges[skin.counts], positions = ranges[skin.positions], weights = ranges[skin.weights];
         const u8 *latest[SKIN_MOVES];
         bool readable = true;
-        u64 moving = 0;
         for (u32 k = 0; k < skin.moves; ++k) {
             const LateRange &range = ranges[skin.moving[k]];
             latest[k] = (const u8 *)guest_latest(range.at, range.size);
             if (is_made(range)) latest[k] = nullptr;
-            else readable = readable && latest[k], moving += range.size;
+            else readable = readable && latest[k];
         }
         ++seen;
         Copies &copy = copies[positions.at];
         if (copy.frame != gpu_frame) copy = {gpu_frame, 0};
         u64 key = positions.at * 0x9E3779B97F4A7C15ull ^ copy.count++, *last = &drawn.try_emplace(key, gpu_frame).first->second;
         bool waits = *last + (sooner() ? KEEP_SOONER : KEEP) < gpu_frame && readable && is_calm(counts) && is_calm(positions) && is_calm(weights);
-        Piece *piece = take(waits ? moving : 0);
+        Piece *piece = take();
         piece->out = out;
         piece->key = key;
         piece->frame = gpu_frame;
         piece->drawn = last;
         piece->waits = waits;
-        put(piece);
+        put(piece, ranges[skin.moving[0]].at);
         low = low < out.at ? low : out.at;
         high = high > piece->end() ? high : piece->end();
         for (u32 k = 0; k < skin.moves && !waits; ++k) wear(ranges[skin.moving[k]].at, ranges[skin.moving[k]].size);
@@ -253,8 +325,7 @@ class Late {
         piece->moves = skin.moves;
         for (u32 k = 0; k < skin.moves; ++k) {
             const LateRange &range = ranges[skin.moving[k]];
-            piece->moving[k].clear();
-            if (latest[k]) piece->moving[k].assign(latest[k], latest[k] + range.size);
+            piece->moving[k] = latest[k] ? table_of(range, latest[k]) : nullptr;
             piece->moving_at[k] = range.at;
             piece->moving_size[k] = range.size;
         }
@@ -325,18 +396,17 @@ public:
         if (!size || at >= high || at + size <= low) return;
         Piece *&hit = hits[(at >> PAGE) % HITS];
         if (hit && hit->placed && at >= hit->out.at && at + size <= hit->end()) return seen_drawn(hit);
-        if (!is_near(at, size)) return;
-        for (auto k = first(at); k != pieces.end() && k->first < at + size; ++k) seen_drawn(hit = k->second);
+        each(at, size, [&](Roll &, Row &row) { seen_drawn(hit = row.piece); });
     }
 
     void wrote(u64 at, u64 size, bool whole) {
-        if (!size || !is_near(at, size)) return;
-        for (auto k = first(at); k != pieces.end() && k->first < at + size;) {
-            Piece *piece = k->second;
-            bool covered = whole && at <= piece->out.at && at + size >= piece->end();
+        if (!size || at >= high || at + size <= low) return;
+        each(at, size, [&](Roll &roll, Row &row) {
+            Piece *piece = row.piece;
+            bool covered = whole && at <= row.at && at + size >= row.end;
             if (piece->waits && !covered && piece->frame >= gpu_frame) ++made_before, call(piece);
-            k = drop(k);
-        }
+            drop(roll, row);
+        });
     }
 
     void uses(const Stage &stage, bool whole) {
@@ -376,18 +446,13 @@ public:
 
     u64 room(void) const {
         u64 bytes = numbers.capacity() + loads.capacity();
-        auto count = [&](const Piece *piece) {
-            for (const std::vector<u8> &moving : piece->moving) bytes += moving.capacity();
-        };
-        for (const std::vector<Piece *> &shelf : spare)
-            for (const Piece *piece : shelf) count(piece);
-        for (const auto &[at, piece] : pieces) count(piece);
+        for (const Table *table : tables) bytes += table->bytes.capacity();
         return bytes;
     }
 
     void print(void) const {
         if (cloth_seen) say("late cloth: %llu runs asked, %llu left out, %llu run just before a reader, %llu run to keep up", cloth_seen, cloth_rested, cloth_worn, cloth_kept);
-        if (seen) say("late skinning: %llu of %llu pieces left for later, %llu made one by one, %llu more in %llu goes at once, %llu before a write over them, %llu thrown away, %llu asked after their frame, %llu passes cut; %llu KB kept in %u pieces", left, seen, made_alone, made_together, together, made_before, thrown, closed, cut, room() >> 10, made);
+        if (seen) say("late skinning: %llu of %llu pieces left for later, %llu made one by one, %llu more in %llu goes at once, %llu before a write over them, %llu thrown away, %llu asked after their frame, %llu passes cut; %llu KB kept in %u pieces and %zu tables of bones", left, seen, made_alone, made_together, together, made_before, thrown, closed, cut, room() >> 10, made, tables.size());
     }
 
     void frame(void) {
@@ -409,16 +474,12 @@ public:
         bool forgets = drawn.size() > MANY;
         if (forgets) drawn.clear();
         low = ~0ull, high = 0;
-        for (auto k = pieces.begin(); k != pieces.end();) {
-            Piece *piece = k->second;
-            if (piece->frame + LIFE < gpu_frame) {
-                k = drop(k);
-                continue;
-            }
-            low = low < piece->out.at ? low : piece->out.at;
-            high = high > piece->end() ? high : piece->end();
-            if (forgets) piece->drawn = &drawn.try_emplace(piece->key, gpu_frame).first->second;
-            ++k;
+        for (Roll &roll : rolls) {
+            if (roll.frame + LIFE < gpu_frame) empty(roll);
+            if (roll.rows.empty()) continue;
+            low = std::min(low, roll.low), high = std::max(high, roll.high);
+            for (Row &row : roll.rows)
+                if (forgets && row.piece) row.piece->drawn = &drawn.try_emplace(row.piece->key, gpu_frame).first->second;
         }
     }
 };
