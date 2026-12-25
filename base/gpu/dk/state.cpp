@@ -27,6 +27,16 @@ struct State {
     u8 marks[2][3];
 };
 
+void alpha_factors_send(DkCmdBuf to, const State &state) {
+    constexpr u32 ONE_WORD = 1u << 29 | 1u << 16, ALPHA_TARGET = 0x786, NEXT = 8;
+    for (u32 k = 0; k < 8; ++k) {
+        u32 factor = state.blends[k].dstAlphaBlendFactor;
+        if (!(state.color.blendEnableMask >> k & 1) || factor == (u32)state.blends[k].dstColorBlendFactor) continue;
+        u32 words[2] = {ONE_WORD | (ALPHA_TARGET + NEXT * k), (factor & 0x1F) | (factor & 0x20 ? 0xC000 : 0)};
+        dkCmdBufReplayCmds(to, words, 2);
+    }
+}
+
 void state_send(DkCmdBuf to, const State &state, u32 changed) {
     if (changed & 1) {
         DkViewportSwizzle axes = {DkSwizzle_PositiveX, state.upside_down ? DkSwizzle_NegativeY : DkSwizzle_PositiveY, DkSwizzle_PositiveZ, DkSwizzle_PositiveW};
@@ -43,6 +53,7 @@ void state_send(DkCmdBuf to, const State &state, u32 changed) {
         dkCmdBufBindColorState(to, &state.color);
         dkCmdBufBindColorWriteState(to, &state.writes);
         dkCmdBufBindBlendStates(to, 0, state.blends, 8);
+        alpha_factors_send(to, state);
         dkCmdBufSetBlendConst(to, state.constants[0], state.constants[1], state.constants[2], state.constants[3]);
     }
     if (changed & 8) {
