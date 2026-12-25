@@ -124,12 +124,27 @@ data too, and of the disc only `eboot.bin`, `sce_sys` and the other small files 
 
 Shaders the Mac never met are written by the console itself to `user/export`; `tools/switch/console.sh shaders` brings them.
 
-A shader can be packed before anybody meets it. `games/<name>/shaders/states.xz` is optional: for each shader it holds the place of
-the code in the archives, the words the game changes in it, the levels whose archives have it, and the states it is drawn with, but
-no code. From it `pack.sh` makes the same records a run would write (`tools/shaders/foresee.py`, then `foresee.cpp`, which rebuilds
-the memory the translator reads) and packs them after the recorded ones; a state another variant already serves is left out.
-`layouts.txt` next to it lists the vertex layouts of the game, the stride of streams of three floats and of four: a vertex shader seen
-with one of them is packed with the others too, because the same mesh comes bent by a compute shader as well.
+A shader can be packed before anybody meets it. `games/<name>/scripts/every_shader.py <packed data> <list>` is optional: it lists
+every shader of the game, and for each the place of the code in the archives, the words the game changes in it, the levels that draw
+it and the states it is drawn with, but no code. `tools/shaders/states.py` has the layout of the list. When the script exists,
+`pack.sh` makes the list from the files of the game alone and does not look at recorded runs: from the list it makes the records a run
+would write (`tools/shaders/foresee.py`, then `foresee.cpp`, which rebuilds the memory the translator reads). Without the script the
+recorded runs are packed.
+
+A state is bare: registers only, with what the shader's inputs are bound to where that is known. `foresee.cpp` makes up tables,
+images, samplers and buffers that fit what the code does with them. The kind of an image, the stride of a buffer and the order of the
+channels of a written image matter to the translator; sizes and addresses do not. A shader no level draws is marked rare: its programs
+stay on the card until somebody draws them.
+
+For The Last of Us the list comes from:
+
+- `effects.py` and `pak.py`, the packages of the levels: the techniques of every effect with their code;
+- `vertex_formats.py`, the vertex streams of the meshes each technique draws;
+- `pixel_states.py`, the targets of the pass a technique belongs to, the numbers of its inputs and the kinds of its images;
+- `shader_levels.py`, the levels that draw a shader;
+- `service_files.py`, the shaders of the engine: each has a file of its own that names every input, its register and its stride. The
+  formats of the targets are not there, so the common ones are all made;
+- `shader_files.py`, the words the game changes at loading, by fixed rules.
 
 The translation of a shader can be too big for the compiler of the console: a shader that keeps an array in registers and indexes it
 turns into thousands of comparisons. The log of `pack.sh` then says `scratch: … bytes`, and the console journal `has no code`. Such a
@@ -149,22 +164,6 @@ The console keeps in memory the list of programs and, for good, the programs no 
 other programs of a level, 2 to 8 MB, are read in the background as soon as the game reads past the first megabyte of the archive of
 that level; a program is unpacked when it is drawn first. The journal counts what had to be read from the card inside a frame, which
 should stay near zero.
-
-A state can also be bare: registers only, with what the shader's inputs are bound to where that is known. Then `foresee.cpp` makes up
-tables, images, samplers and buffers that fit what the code does with them. The kind of an image, the stride of a buffer and the order
-of the channels of a written image matter to the translator; sizes and addresses do not. A shader with bare states is marked rare: its
-programs stay on the card until somebody draws them.
-
-`tools/shaders/states.py` has the layout of the file. For The Last of Us two scripts make it. `games/tlou/scripts/shader_states.py`
-takes the states of a list, its sources are in `THIRD_PARTY_NOTICES.md`. `games/tlou/scripts/every_shader.py` then adds every other
-shader from the archives alone:
-
-- `shader_files.py`, the shaders of the levels: the header before the code gives the registers, the vertex streams are those of the
-  shaders most like it and the usual ones for the numbers it reads, and the words the game changes at loading follow fixed rules;
-- `service_files.py`, the pixel and compute shaders of the engine: each has a file of its own that names every input, its register and
-  its stride. The formats of the targets are not there, so the common ones are all made.
-
-The vertex shaders of the engine come from recorded runs only.
 
 ## 6. Speed
 

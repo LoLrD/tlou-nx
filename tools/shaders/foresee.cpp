@@ -24,8 +24,7 @@ namespace {
 using Shader::SrtOp;
 using Words = std::vector<uint32_t>;
 
-constexpr uint32_t THREE_FLOATS = 0x2006F3AC, FOUR_FLOATS = 0x20077FAC, STRIDE = 0x3FFF0000, STREAMS = 3, PLAIN_STREAMS = 2;
-constexpr uint32_t SOME_PLACE = 0x100000, COLOR_FORMAT = 10 << 20, DEPTH_FORMAT = 2 << 20, PLAIN_IMAGE = 0x90000FAC, CUBE_IMAGE = 0xB0000FAC, ARRAY_IMAGE = 0xD0000FAC, SOME_RECORDS = 0x10000;
+constexpr uint32_t SOME_PLACE = 0x100000, COLOR_FORMAT = 10 << 20, DEPTH_FORMAT = 2 << 20, PLAIN_IMAGE = 0x90000FAC, CUBE_IMAGE = 0xB0000FAC, ARRAY_IMAGE = 0xD0000FAC, SOME_RECORDS = 0x10000, EVERY_FLAG = 0x7FFFFFFF;
 constexpr uint32_t SOME_SAMPLER[] = {0x92, 0xFFF000, 0x4000000, 0x40000000};
 constexpr uint64_t TABLES = 0x500000000000ull;
 constexpr uint64_t ADDRESS = 0xFFFFFFFFFFFFull, INVENTED = 0x600000000000ull, APART = 0x100000, CHUNK = 1024, LOOK = 32;
@@ -34,10 +33,6 @@ constexpr int TURNS = 6;
 struct Job {
     RecordHead head;
     uint32_t number, code_size, flat_count, bare_size;
-};
-
-struct Layout {
-    uint32_t three, four;
 };
 
 struct State {
@@ -202,50 +197,6 @@ Memory remembered(const Job &job, const uint8_t *code, const Words &program, con
     return memory;
 }
 
-struct Stream {
-    gcn_sharp_fetch sharp;
-    uint32_t word;
-    bool four;
-};
-
-std::vector<Stream> streams_of(const gcn_shader *shader, const Layout &layout, const State &state) {
-    std::vector<Stream> streams;
-    gcn_shader_info info;
-    gcn_shader_get_info(shader, &info);
-    bool four = false;
-    for (uint32_t k = 0; k < info.num_buffers && streams.size() < STREAMS; ++k) {
-        gcn_buffer_binding binding;
-        uint32_t words[4];
-        gcn_shader_get_buffer(shader, k, &binding);
-        if (binding.is_written || !gcn_shader_fetch_buffer_sharp(shader, k, state.flat.data(), state.head.code, words)) break;
-        bool wide = words[3] == FOUR_FLOATS;
-        if ((!wide && words[3] != THREE_FLOATS) || (wide && four) || (words[1] & STRIDE) >> 16 != (wide ? layout.four : layout.three)) break;
-        four |= wide;
-        streams.push_back({binding.sharp, words[1], wide});
-    }
-    if (!four && streams.size() > PLAIN_STREAMS) streams.resize(PLAIN_STREAMS);
-    return streams;
-}
-
-std::vector<State> laid_out(const gcn_shader *shader, const std::vector<Layout> &layouts, const State &state) {
-    std::vector<State> states;
-    for (const Layout &layout : layouts) {
-        std::vector<Stream> streams = streams_of(shader, layout, state);
-        if (streams.empty()) continue;
-        for (const Layout &other : layouts) {
-            if (&other == &layout) continue;
-            std::vector<Stream> bent;
-            std::copy_if(streams.begin(), streams.end(), std::back_inserter(bent), [&](const Stream &stream) { return !stream.four || other.four; });
-            State made = state;
-            for (const Stream &stream : bent) {
-                made.change(stream.sharp, 1, (stream.word & ~STRIDE) | (stream.four ? other.four : other.three) << 16);
-                if (&stream == &bent.front() || &stream == &bent.back()) states.push_back(made);
-            }
-        }
-    }
-    return states;
-}
-
 std::vector<State> filled(const gcn_shader *shader, const State &state) {
     gcn_shader_info info;
     gcn_shader_get_info(shader, &info);
@@ -291,7 +242,7 @@ struct Tables {
             case SrtOp::ClearUnless: at += 2; break;
             case SrtOp::LoadFlat: case SrtOp::Imm: at += 1; break;
             default:
-                if (op < SrtOp::Add || op > SrtOp::BfeU) return;
+                if ((op < SrtOp::Add || op > SrtOp::BfeU) && op != SrtOp::ULt && op != SrtOp::SLt) return;
             }
         }
     }
@@ -371,7 +322,7 @@ State invented(const gcn_shader *shader, const Job &job, const uint8_t *code, co
         for (uint32_t word = 0; word < std::size(SOME_SAMPLER); ++word) state.change(binding.sharp, word, SOME_SAMPLER[word]);
     }
     for (uint32_t flag : tables.flags)
-        if (flag < state.flat.size()) state.flat[flag] = ~0u;
+        if (flag < state.flat.size()) state.flat[flag] = EVERY_FLAG;
     std::vector<State> full = filled(shader, state);
     if (!full.empty()) state = full[0];
     std::set<std::string> cubes = cubes_of(code, job.bare_size);
@@ -400,7 +351,7 @@ std::optional<State> completed(const Job &job, const uint8_t *code, const Words 
     return state;
 }
 
-bool foresee(const std::filesystem::path &folder, const std::vector<Layout> &layouts, const Job &job, const uint8_t *code, const Words &flat) {
+bool foresee(const std::filesystem::path &folder, const Job &job, const uint8_t *code, const Words &flat) {
     State state = {job.head, flat};
     Memory memory = {{}, code, job.head.code, job.code_size, 0, false, false};
     std::string why;
@@ -420,7 +371,7 @@ bool foresee(const std::filesystem::path &folder, const std::vector<Layout> &lay
     snprintf(name + length, sizeof name - (size_t)length, "f%03u.rec", job.number);
     save(folder / name, state.head, memory);
     made = translate(state.head, memory, why);
-    std::vector<State> others = job.head.stage == GCN_HW_VS ? laid_out(made, layouts, state) : filled(made, state);
+    std::vector<State> others = job.head.stage == GCN_HW_VS ? std::vector<State>() : filled(made, state);
     gcn_shader_destroy(made);
     for (size_t k = 0; k < others.size(); ++k) {
         snprintf(name + length, sizeof name - (size_t)length, "g%03u_%zu.rec", job.number, k);
@@ -429,7 +380,7 @@ bool foresee(const std::filesystem::path &folder, const std::vector<Layout> &lay
     return true;
 }
 
-int work(const std::vector<uint8_t> &data, const std::filesystem::path &folder, const std::vector<Layout> &layouts, uint32_t part, uint32_t parts) {
+int work(const std::vector<uint8_t> &data, const std::filesystem::path &folder, uint32_t part, uint32_t parts) {
     uint32_t count = 0, good = 0;
     for (size_t at = 0; at < data.size(); ++count) {
         Job job;
@@ -438,7 +389,7 @@ int work(const std::vector<uint8_t> &data, const std::filesystem::path &folder, 
         Words flat(job.flat_count);
         memcpy(flat.data(), code + job.code_size, flat.size() * 4);
         at += sizeof job + job.code_size + flat.size() * 4;
-        if (count % parts == part) good += foresee(folder, layouts, job, code, flat);
+        if (count % parts == part) good += foresee(folder, job, code, flat);
     }
     uint32_t mine = (count + parts - 1 - part) / parts;
     if (good != mine) fprintf(stderr, "%u of %u states were not foreseen\n", mine - good, mine);
@@ -448,13 +399,11 @@ int work(const std::vector<uint8_t> &data, const std::filesystem::path &folder, 
 }
 
 int main(int, char **arguments) {
-    std::ifstream file(arguments[1], std::ios::binary), layout_file(arguments[4]);
+    std::ifstream file(arguments[1], std::ios::binary);
     std::vector<uint8_t> data(std::istreambuf_iterator<char>(file), {});
-    std::vector<Layout> layouts;
-    for (Layout layout; layout_file >> layout.three >> layout.four;) layouts.push_back(layout);
     uint32_t parts = (uint32_t)atoi(arguments[3]);
     for (uint32_t part = 0; part < parts; ++part)
-        if (!fork()) _exit(work(data, arguments[2], layouts, part, parts));
+        if (!fork()) _exit(work(data, arguments[2], part, parts));
     int failed = 0;
     for (uint32_t part = 0; part < parts; ++part) {
         int status;

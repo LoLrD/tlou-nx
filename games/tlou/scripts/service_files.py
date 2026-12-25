@@ -22,9 +22,11 @@ IMAGES = {0: (0x1C2, 0x204), 1: (0x1C5, 0x22C), 2: (0x1C6, 0x3AC), 3: (0x1CC, 0x
 STRUCTURED_WORD, RAW_WORD, CONSTANT_STRIDE, CONSTANT_WORD = 0x20027204, 0x2000C004, 16 << 16, 0x20077FAC
 VERTEX_COUNT, VERTEX_SLOTS, SOME_PLACE, SOME_RECORDS, COLOR, BYTE_COLOR = 11, 12, 0x100000, 0x10000, 4, (4, 0x20050FAC)
 LOAD_TABLE, WAIT_LOADED, FETCH_FORMAT, FETCH_FROM, FETCH_END = 0xC0800300, 0xBF8C007F, 0xE0002000, 0x80000000, (0xBF8C0000, 0xBE802000)
+QUAD_STRIDE, MESH_BUFFERS = 64, {"t_indexStream": ((2 << 16, 0x20014004),), "t_posStream": ((0, 0x2000C004), (12 << 16, 0x2006F3AC)), "t_uvStream": ((8 << 16, 0x2005F22C),)}
+BLENDED, BLENDED_INDEX = ("b_input", "b_delta"), "b_index"
 CHANNELS = (0xFAC, 0x3AC, 0x22C, 0x204, 0x924, 0x800, 0xF2E)
 FIRST_LABEL, THREADS, GROUP_IDS, GROUP_MEMORY, COMPUTE_AT = 0x0F, 8, 7, 15, 432
-TARGETS = (RGBA16F, (6, 7, (4, 5, 6, 0)), RGBA8, (1, 0, (4, 0, 0, 0)), (3, 0, (4, 5, 0, 0)), (2, 7, (4, 0, 0, 0)), RG16F, (4, 7, (4, 0, 0, 0)), (14, 7, (4, 5, 6, 7)))
+TARGETS = (RGBA16F, (6, 7, (4, 5, 6, 0)), RGBA8, (1, 0, (4, 0, 0, 0)), (3, 0, (4, 5, 0, 0)), (2, 7, (4, 0, 0, 0)), RG16F, (4, 7, (4, 0, 0, 0)), (14, 7, (4, 5, 6, 7)), (9, 0, (6, 5, 4, 7)))
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,17 @@ class Description:
             inner = self.after(inner)
         return inner
 
+    def outer(self) -> Iterator[Member]:
+        at = 0
+        while at < len(self.members):
+            yield self.members[at]
+            at = self.after(at)
+
+    def sizes(self) -> dict[str, int]:
+        buffers = [entry for entry in self.entries if entry.kind in STRUCTURED]
+        elements = [member for member in self.outer() if not member.name]
+        return {buffer.name: element.size for buffer, element in zip(buffers, elements)} if len(buffers) == len(elements) else {}
+
     def inside(self, member: Member) -> Iterator[Member]:
         at = member.first
         for _ in range(member.count):
@@ -145,28 +158,27 @@ class Service:
     def at(self, register: int) -> int:
         return place(register) if register < DIRECT else place(self.rest(), register - DIRECT)
 
-    def named(self, entry: Entry, table: int) -> int:
+    def named(self, entry: Entry, table: int) -> list[int]:
         names = re.split(r"(->|\.)", entry.name)
         member = next(member for member in self.description.members if member.name == names[0])
-        way, at = [], 0
-        for step, name in zip(names[1::2], names[2::2]):
-            name, _, index = name.partition("[")
-            member = next(inner for inner in self.description.inside(member) if inner.name == name)
+        way, at, repeats = [], 0, range(1)
+        for outer, step, name in zip(names[::2], names[1::2], names[2::2]):
+            fields = list(self.description.inside(member))
             if step == "->":
                 way.append(at // 4 + (0 if way else table))
-                at = 0
-            at += member.offset + int(index[:-1] or 0) * member.size
-        way.append(at // 4 + (0 if way else table))
-        return place(*way)
+            elif outer.endswith("]"):
+                repeats = range(0, member.size, fields[-1].offset + fields[-1].size - fields[0].offset)
+            member = next(inner for inner in fields if inner.name == name.removesuffix("[0]"))
+            at = member.offset
+        return [place(*way, (at + more) // 4 + (0 if way else table)) for more in repeats]
 
     def direct(self, entry: Entry) -> int:
         ways = (WAYS[entry.kind], READ) if entry.kind in WAYS else ANY_WAY
         return self.at(next(slot.register for way in ways for slot in self.slots if slot.way == way and slot.number == entry.number))
 
-    @cached_property
-    def vertex_inputs(self) -> list[tuple[int, int]]:
-        first, count = VERTEX_SLOTS + len(self.slots), self.header[VERTEX_COUNT] & 0xFF
-        return [(word >> 8 & 0xFF, word >> 16 & 0xFF) for word in self.header[first:first + count]]
+    def vertex_inputs(self, header: tuple[int, ...]) -> tuple[tuple[int, int], ...]:
+        first, count = VERTEX_SLOTS + len(self.slots), header[VERTEX_COUNT] & 0xFF
+        return tuple((word >> 8 & 0xFF, word >> 16 & 0xFF) for word in header[first:first + count])
 
     @cached_property
     def fetches(self) -> bool:
@@ -175,7 +187,8 @@ class Service:
     @cached_property
     def places(self) -> list[tuple[int, Entry]]:
         table = next((slot.register for slot in self.slots if slot.way == TABLE), None)
-        return [(self.direct(entry) if table is None else self.named(entry, table), entry) for entry in self.description.entries if entry.kind not in NOT_BOUND]
+        entries = [entry for entry in self.description.entries if entry.kind not in NOT_BOUND]
+        return [(at, entry) for entry in entries for at in ([self.direct(entry)] if table is None else self.named(entry, table))]
 
     def inputs(self) -> list[int]:
         count = self.header[LABELS] & 0xFF
@@ -183,9 +196,9 @@ class Service:
         return [(words[k // 2] >> 16 * (k % 2) & 0xFFFF) - FIRST_LABEL & 31 for k in range(count)]
 
 
-def bound(entry: Entry, channels: int) -> tuple[int, int] | None:
+def bound(entry: Entry, channels: int, sizes: dict[str, int]) -> tuple[int, int] | None:
     if entry.kind in STRUCTURED:
-        return entry.size << 16, STRUCTURED_WORD
+        return sizes.get(entry.name, entry.size) << 16, STRUCTURED_WORD
     if entry.kind in RAW:
         return 0, RAW_WORD
     if entry.kind == CONSTANT:
@@ -199,12 +212,20 @@ def bound(entry: Entry, channels: int) -> tuple[int, int] | None:
     return None
 
 
+def blended(service: Service) -> list[dict[int, tuple[int, int]]]:
+    streams = [[at for at, entry in service.places if entry.name.endswith(f"].{name}")] for name in BLENDED]
+    indices = {at: MESH_BUFFERS["t_indexStream"][0] for at, entry in service.places if entry.name.endswith(f"].{BLENDED_INDEX}")}
+    vectors = [(stride << 16, word) for stride, word in (ELEMENTS[2], ELEMENTS[3])]
+    return [indices | {at: vectors[k >= shorter] for places in streams for k, at in enumerate(places)} for shorter in range(len(indices) + 1)]
+
+
 def bindings(service: Service) -> list[tuple[Stream, ...]]:
     written = [at for at, entry in service.places if entry.kind in VIEWS and WAYS.get(entry.kind) == WRITTEN]
     constants, several = {service.at(slot.register): (CONSTANT_STRIDE, CONSTANT_WORD) for slot in service.slots if slot.way == CONSTANTS}, []
-    for orders in product(CHANNELS, repeat=min(len(written), MOST_ORDERS)):
+    sizes, meshes = service.description.sizes(), {at: MESH_BUFFERS[entry.name] for at, entry in service.places if entry.name in MESH_BUFFERS}
+    for orders, streams, passes in product(product(CHANNELS, repeat=min(len(written), MOST_ORDERS)), product(*meshes.values()), blended(service)):
         order = dict(zip(written, orders + orders[-1:] * len(written)))
-        words = constants | {at: bound(entry, order.get(at, 0)) for at, entry in service.places}
+        words = constants | {at: bound(entry, order.get(at, 0), sizes) for at, entry in service.places} | dict(zip(meshes, streams)) | passes
         several.append(tuple(Stream(at, *pair) for at, pair in words.items() if pair))
     return several
 
@@ -215,10 +236,10 @@ def compute_runtime(header: tuple[int, ...]) -> bytes:
     return bytes(result)
 
 
-def fetch_code(service: Service) -> bytes:
-    free = (service.header[RSRC2] >> 1 & 31) + 3 & ~3
-    room = max(1, ((service.header[RSRC1] >> 6 & 15) * 8 + 8 - free) // 4)
-    words, inputs = [], list(enumerate(service.vertex_inputs))
+def fetch_code(header: tuple[int, ...], registers: Iterable[tuple[int, int]]) -> bytes:
+    free = (header[RSRC2] >> 1 & 31) + 3 & ~3
+    room = max(1, ((header[RSRC1] >> 6 & 15) * 8 + 8 - free) // 4)
+    words, inputs = [], list(enumerate(registers))
     for first in range(0, len(inputs), room):
         batch = inputs[first:first + room]
         words += [LOAD_TABLE | free + 4 * k << 15 | 4 * number for k, (number, _) in enumerate(batch)] + [WAIT_LOADED]
@@ -227,17 +248,20 @@ def fetch_code(service: Service) -> bytes:
     return struct.pack(f"<{len(words) + 2}I", *words, *FETCH_END)
 
 
+def vertex_table(fields: Iterable[tuple[int, int]]) -> bytes:
+    return b"".join(struct.pack("<4I", SOME_PLACE, stride, SOME_RECORDS, word) for stride, word in fields)
+
+
 def vertex_tables(service: Service) -> list[bytes]:
-    counts, several = [count for _, count in service.vertex_inputs], {}
+    counts, several = [count for _, count in service.vertex_inputs(service.header)], {}
     for first in range(len(counts) + 1):
         fields = [BYTE_COLOR if count == COLOR and k >= first else ELEMENTS[count - 1] for k, count in enumerate(counts)]
-        stride = sum(size for size, _ in fields) << 16
-        several[b"".join(struct.pack("<4I", SOME_PLACE, stride, SOME_RECORDS, word) for _, word in fields)] = None
+        for stride in (sum(size for size, _ in fields), QUAD_STRIDE):
+            several[vertex_table((stride << 16, word) for _, word in fields)] = None
     return list(several)
 
 
-def fetching(service: Service, program: Program) -> None:
-    code, tables = fetch_code(service), vertex_tables(service)
+def fetching(program: Program, code: bytes, tables: list[bytes]) -> None:
     program.extra = code + b"".join(tables)
     places = [program.extra_at + len(code) + k * len(tables[0]) for k in range(len(tables))]
     program.states = [replace(state, user=struct.pack("<2Q", program.extra_at, at) + bytes(48)) for state in program.states for at in places]
@@ -249,7 +273,7 @@ def runtimes(service: Service) -> list[bytes]:
     if service.stage == COMPUTE:
         return [compute_runtime(service.header)]
     count = sum(1 for k in range(8) if service.header[COLOR_OUT] >> 4 * k & 15)
-    targets = [(target,) * count for target in TARGETS] if count else [(), (RGBA16F,)]
+    targets = [(), *((target,) * count for target in TARGETS)] if count else [(), (RGBA16F,)]
     return [pixel_runtime(service.header, service.inputs(), several, False) for several in targets]
 
 
@@ -263,7 +287,7 @@ def service_shaders(name: str, archive: Archive, known: set[int]) -> Iterable[Pr
             continue
         known.add(service.hash)
         states = [State(service.stage, bytes(64), b"", runtime, streams) for streams in bindings(service) for runtime in runtimes(service)]
-        program = Program(service.hash, name, number, service.start, service.size, service.footer + FOOTER_SIZE - service.start, [], [], states, rare=True)
+        program = Program(service.hash, name, number, service.start, service.size, service.footer + FOOTER_SIZE - service.start, [], [], states)
         if service.fetches:
-            fetching(service, program)
+            fetching(program, fetch_code(service.header, service.vertex_inputs(service.header)), vertex_tables(service))
         yield program

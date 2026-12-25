@@ -12,18 +12,33 @@ mkdir -p out
 build_library
 prepare out/tools -S tools/shaders -DSDK="$SDK" -DLZ4="$(brew --prefix lz4)" -DRECOMPILER="$ROOT/out/shader/libgcn_recompiler.a" -DGAME_SHADERS="$GAME_FOLDER/natives/shaders.c"
 build out/tools pack
-STATES="$GAME_FOLDER/shaders/states.xz"
-LAYOUTS="$GAME_FOLDER/shaders/layouts.txt"
+EVERY="$GAME_FOLDER/scripts/every_shader.py"
+STATES=out/shaders/states.xz
 FORESEEN=out/shaders/foreseen
+RECORDED="$USER_DATA/export"
 mkdir -p "$FORESEEN"
-if [ -f "$STATES" ] && { [ ! -f "$FORESEEN/done" ] || [ ! -f "$FORESEEN/levels.txt" ] || [ -n "$(find "$STATES" "$LAYOUTS" out/tools/foresee -newer "$FORESEEN/done")" ]; }; then
+if [ -f "$EVERY" ]; then
   [ -d "$PACKED" ] || PACKED="$DISC_DATA"
-  rm -f "$FORESEEN/done"
-  find "$FORESEEN" -name "*.rec" -delete
-  nice -n 10 python3 tools/shaders/foresee.py "$STATES" "$PACKED" out/shaders/jobs.bin "$FORESEEN/levels.txt"
-  nice -n 10 out/tools/foresee out/shaders/jobs.bin "$FORESEEN" 4 "$LAYOUTS"
-  rm out/shaders/jobs.bin
-  touch "$FORESEEN/done"
+  RECORDED=out/shaders/recorded
+  mkdir -p "$RECORDED"
+  if [ ! -f "$STATES" ] || [ -n "$(find "$GAME_FOLDER/scripts" tools/shaders/states.py tools/psarc.py -name "*.py" -newer "$STATES")" ]; then
+    nice -n 10 python3 "$EVERY" "$PACKED" "$STATES"
+  fi
+  if [ ! -f "$FORESEEN/done" ] || [ -n "$(find "$STATES" out/tools/foresee -newer "$FORESEEN/done")" ]; then
+    rm -f "$FORESEEN/done"
+    find "$FORESEEN" -name "*.rec" -delete
+    nice -n 10 python3 tools/shaders/foresee.py "$STATES" "$PACKED" out/shaders/jobs.bin "$FORESEEN/levels.txt"
+    nice -n 10 out/tools/foresee out/shaders/jobs.bin "$FORESEEN" "${PACKERS:-4}"
+    rm out/shaders/jobs.bin
+    touch "$FORESEEN/done"
+  fi
+else
+  : > "$FORESEEN/levels.txt"
 fi
-[ -f "$STATES" ] || : > "$FORESEEN/levels.txt"
-nice -n 10 out/tools/pack out/shaders 4 "$USER_DATA/export" "$FORESEEN" "${SHADER_LEVELS:-}" "$GAME_FOLDER/shaders"
+PACKS=out/shaders
+if [ -n "${UAM_FLAGS:-}" ]; then
+  PACKS="out/shaders-$UAM_FLAGS"
+  mkdir -p "$PACKS"
+  ln -sfn ../shaders/cache "$PACKS/cache"
+fi
+nice -n 10 out/tools/pack "$PACKS" "${PACKERS:-4}" "$RECORDED" "$FORESEEN" "${SHADER_LEVELS:-}" "$GAME_FOLDER/shaders"
