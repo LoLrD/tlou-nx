@@ -13,16 +13,17 @@
 
 namespace {
 
-constexpr u32 KEPT = 512, CODE_BLOCK = 4 << 20, SIMILAR = 16, DROPS = 8, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
+constexpr u32 KEPT = 2048, CODE_BLOCK = 4 << 20, SIMILAR = 16, DROPS = 8, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
 constexpr u64 IDLE_LOOK = 60;
 
 struct Program {
     std::vector<Built *> variants;
     std::vector<const gcn_shader *> list;
+    std::vector<u8> own_lists;
     std::unordered_map<u64, u32> chosen;
     bool simple, rated, filled;
-    u32 drawn_similar, left_out;
-    u64 used;
+    u32 drawn_similar, left_out, last;
+    u64 used, last_key;
     CatalogName name;
     const PackProgram *known;
     Program *similar;
@@ -153,6 +154,8 @@ void fill(Program &program, const PackProgram *known, u64 code) {
         program.list.push_back(program.variants.back()->shader);
         program.rated |= entries[k].rated;
     }
+    program.own_lists.clear();
+    for (const gcn_shader *shader : program.list) program.own_lists.push_back(shader != program.list[0] && !gcn_shader_same_srt(program.list[0], shader));
     program.simple = catalog_simple(program.list.data(), program.list.size());
     program.filled = true;
     spent(host_now() - began);
@@ -175,7 +178,9 @@ void drop(Program &program) {
     dropped_count += program.variants.size();
     program.variants = {};
     program.list = {};
+    program.own_lists = {};
     program.chosen = {};
+    program.last = 0;
     program.filled = false;
     drop_similar(program);
 }
@@ -256,8 +261,9 @@ static bool choose(Program &program, gcn_runtime_info &runtime, Stage *out) {
     const std::vector<const gcn_shader *> &list = program.list;
     flatten(program.variants[0], out);
     u64 key = program.simple ? catalog_key(list[0], &program.variants[0]->info, out->flat.data(), out->user, out->code, &runtime, guest_read) : 0;
-    auto known = program.simple ? program.chosen.find(key) : program.chosen.end();
-    int found = known == program.chosen.end() ? -1 : (int)known->second;
+    int found = -1;
+    if (program.simple && program.last && program.last_key == key) found = (int)program.last - 1;
+    else if (auto known = program.simple ? program.chosen.find(key) : program.chosen.end(); known != program.chosen.end()) found = (int)known->second;
     if (found < 0) {
         found = gcn_shader_find_compatible_flat(list.data(), (u32)list.size(), out->user, out->flat.data(), out->flat.size(), &runtime, guest_read, nullptr);
         if (program.simple && found >= 0) program.chosen[key] = (u32)found;
@@ -266,8 +272,9 @@ static bool choose(Program &program, gcn_runtime_info &runtime, Stage *out) {
         ++chosen_fast;
     }
     if (found < 0) return false;
+    if (program.simple) program.last_key = key, program.last = (u32)found + 1;
     out->shader = program.variants[(size_t)found];
-    if (found && !gcn_shader_same_srt(list[0], list[(size_t)found])) flatten(out->shader, out);
+    if (program.own_lists[(size_t)found]) flatten(out->shader, out);
     return true;
 }
 
