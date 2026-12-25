@@ -159,6 +159,54 @@ static NodeSet FindDivergentLoops(const IR::Program& program, const RuntimeInfo&
     return divergent_loops;
 }
 
+static bool ReadsWhatOthersWrite(const IR::Inst& inst, const Info& info) {
+    const IR::Opcode op = inst.GetOpcode();
+    const auto from = [op](IR::Opcode first, IR::Opcode last) { return op >= first && op <= last; };
+    if (op == IR::Opcode::ReadConstBuffer) {
+        const IR::Value binding = inst.Arg(0);
+        return !binding.IsImmediate() || info.buffers[binding.U32()].is_written;
+    }
+    return op == IR::Opcode::ImageRead || from(IR::Opcode::LoadBufferU8, IR::Opcode::LoadBufferFormatF32) ||
+           from(IR::Opcode::BufferAtomicIAdd32, IR::Opcode::BufferAtomicFCmpSwap32) ||
+           from(IR::Opcode::ImageAtomicIAdd32, IR::Opcode::ImageAtomicCmpSwap32);
+}
+
+static bool IsExposed(const IR::U1& cond, const Info& info) {
+    return IR::BreadthFirstSearch(cond, [&info](IR::Inst* inst) -> std::optional<bool> {
+               return ReadsWhatOthersWrite(*inst, info) ? std::optional{true} : std::nullopt;
+           }) == true;
+}
+
+static bool HoldsBarrier(const IR::AbstractSyntaxList& syntax, size_t open) {
+    using Type = IR::AbstractSyntaxNode::Type;
+    const IR::Block* const merge = syntax[open].data.if_node.merge;
+    for (size_t k = open + 1; syntax[k].type != Type::EndIf || syntax[k].data.end_if.merge != merge; ++k) {
+        if (syntax[k].type == Type::Block &&
+            std::ranges::any_of(syntax[k].data.block->Instructions(), [](const IR::Inst& inst) {
+                return inst.GetOpcode() == IR::Opcode::Barrier;
+            })) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void AskGroupWhereExposed(IR::Program& program) {
+    for (size_t k = 0; k < program.syntax_list.size(); ++k) {
+        IR::AbstractSyntaxNode& node = program.syntax_list[k];
+        if (node.type != IR::AbstractSyntaxNode::Type::If ||
+            program.predicated_merges.contains(node.data.if_node.merge) ||
+            !IsExposed(node.data.if_node.cond, program.info) || !HoldsBarrier(program.syntax_list, k)) {
+            continue;
+        }
+        IR::U1& cond = node.data.if_node.cond;
+        const IR::Inst* const ref = cond.TryInst();
+        const bool wrapped = ref && ref->GetOpcode() == IR::Opcode::ConditionRef;
+        IR::IREmitter ir{*program.syntax_list[k - 1].data.block};
+        cond = ir.ConditionRef(ir.WorkgroupAny(wrapped ? IR::U1{ref->Arg(0)} : cond));
+    }
+}
+
 static constexpr u32 GcnSubgroupSize = 64;
 
 void SharedMemoryBarrierPass(IR::Program& program, const RuntimeInfo& runtime_info,
@@ -224,6 +272,7 @@ void SharedMemoryBarrierPass(IR::Program& program, const RuntimeInfo& runtime_in
                                program.predicated_blocks.contains(node.data.block));
         }
     }
+    AskGroupWhereExposed(program);
 }
 
 } // namespace Shader::Optimization
