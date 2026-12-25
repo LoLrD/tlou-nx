@@ -30,6 +30,8 @@ typedef struct GuestThread {
     u32 id, finished, detached, priority;
     u64 affinity;
     i32 error;
+    u32 to_wake;
+    bool suspending;
     char name[32];
     struct Stack *own;
     struct GuestThread *next;
