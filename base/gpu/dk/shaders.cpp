@@ -50,7 +50,7 @@ std::set<std::pair<u64, u32>> broken;
 struct Room {
     std::vector<DkMemBlock> blocks;
     std::unordered_set<u64> names;
-    u32 used = CODE_BLOCK;
+    u32 used = CODE_BLOCK, held = 0;
 };
 
 Room common_room, scene_room;
@@ -74,6 +74,7 @@ void room_empty(Room &room) {
     std::erase_if(places, [&](const Placed &one) { return room.names.contains(one.in_pack); });
     for (u64 name : room.names) placed.erase(name);
     for (DkMemBlock block : room.blocks) dkMemBlockDestroy(block);
+    code_total -= room.held;
     room = Room();
 }
 
@@ -96,6 +97,7 @@ const DkShader *code_place(Room &room, const u8 *data, u64 name, u32 size) {
         room.names.insert(name);
         u32 taken = (head.code_size + DK_SHADER_CODE_ALIGNMENT - 1) & ~(DK_SHADER_CODE_ALIGNMENT - 1);
         room.used += taken;
+        room.held += taken;
         code_total += taken;
         barrier_wanted();
     }
@@ -237,6 +239,7 @@ extern "C" void render_scene(void) {
         if (program.known && program.known->scene) sized.push_back(&program);
     }
     for (Program *program : sized) drop(*program);
+    std::fill(kept, kept + KEPT, Kept());
     room_empty(scene_room);
     library_scene();
     for (Program *program : sized) program->known = library_find(program->name.whole, program->known->stage);
