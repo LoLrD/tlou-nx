@@ -18,9 +18,9 @@ const void *guest_latest(u64 at, u64 size);
 
 template <typename Stage>
 class Late {
-    static constexpr u32 ALONE = 8, MOST_BUFFERS = 10, MOST_BONES = 32, BONE_SIZE = 48, BONE_SHIFT = 22, MANY = 65536, SHELVES = 40;
+    static constexpr u32 ALONE = 8, ALONE_SOONER = 64, MOST_BUFFERS = 10, MOST_BONES = 32, BONE_SIZE = 48, BONE_SHIFT = 22, MANY = 65536, SHELVES = 40;
     static constexpr u32 PAGE = 12, PAGES = 1 << 14, HITS = 256, FEW_PAGES = 16;
-    static constexpr u64 KEEP = 60, LIFE = 1;
+    static constexpr u64 KEEP = 60, KEEP_SOONER = 4, LIFE = 1;
 
     struct Piece {
         Stage stage;
@@ -149,11 +149,17 @@ class Late {
         piece->placed = true;
     }
 
+    static bool sooner(void) {
+        static const bool on = option(SET_LATE_SOONER);
+        return on;
+    }
+
     void seen_drawn(Piece *piece) {
         *piece->drawn = gpu_frame;
         if (!piece->waits) return;
         if (piece->frame < gpu_frame) return void(++closed);
-        if (alone == ALONE) call_all(piece->frame);
+        if (alone == (sooner() ? ALONE_SOONER : ALONE)) call_all(piece->frame);
+        else if (sooner()) ++alone, call_body(*piece);
         else ++alone, ++made_alone, call(piece);
     }
 
@@ -161,6 +167,11 @@ class Late {
         piece->waits = false;
         piece->called = true;
         called.push_back(piece);
+    }
+
+    void call_body(const Piece &body) {
+        for (auto &[at, piece] : pieces)
+            if (piece->waits && piece->frame == body.frame && piece->moving_at[0] == body.moving_at[0]) ++made_alone, call(piece);
     }
 
     void call_all(u64 frame) {
@@ -184,7 +195,7 @@ class Late {
         Copies &copy = copies[positions.at];
         if (copy.frame != gpu_frame) copy = {gpu_frame, 0};
         u64 key = positions.at * 0x9E3779B97F4A7C15ull ^ copy.count++, *last = &drawn.try_emplace(key, gpu_frame).first->second;
-        bool waits = *last + KEEP < gpu_frame && readable && is_calm(counts) && is_calm(positions) && is_calm(weights);
+        bool waits = *last + (sooner() ? KEEP_SOONER : KEEP) < gpu_frame && readable && is_calm(counts) && is_calm(positions) && is_calm(weights);
         Piece *piece = take(waits ? moving : 0);
         piece->out = out;
         piece->key = key;
@@ -212,7 +223,7 @@ class Late {
     }
 
 public:
-    u64 seen = 0, left = 0, made_alone = 0, made_together = 0, made_before = 0, together = 0, thrown = 0, closed = 0;
+    u64 seen = 0, left = 0, made_alone = 0, made_together = 0, made_before = 0, together = 0, thrown = 0, closed = 0, cut = 0;
 
     bool put_off(const Stage &stage, const u32 *groups) {
         static const bool on = option(SET_LATE_SKINNING);
@@ -292,7 +303,7 @@ public:
     }
 
     void print(void) const {
-        if (seen) say("late skinning: %llu of %llu pieces left for later, %llu made one by one, %llu more in %llu goes at once, %llu before a write over them, %llu thrown away, %llu asked after their frame; %llu KB kept in %u pieces", left, seen, made_alone, made_together, together, made_before, thrown, closed, room() >> 10, made);
+        if (seen) say("late skinning: %llu of %llu pieces left for later, %llu made one by one, %llu more in %llu goes at once, %llu before a write over them, %llu thrown away, %llu asked after their frame, %llu passes cut; %llu KB kept in %u pieces", left, seen, made_alone, made_together, together, made_before, thrown, closed, cut, room() >> 10, made);
     }
 
     void frame(void) {

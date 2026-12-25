@@ -375,7 +375,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
         for (const Stage &stage : stages) late.uses(stage, false);
         if (draw->indexed) late.read(draw->indices, (u64)(draw->indirect ? draw->index_room : draw->first + draw->count) * (draw->index_type ? 4 : 2));
         if (draw->indirect) late.read(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20));
-        if (late.wanted()) late_launch();
+        if (late.wanted()) late.cut += pass_continues(pass, bounds), late_launch();
         if (!pass_continues(pass, bounds)) pass_begin(pass);
         state_set(registers, pass);
         static const bool unfiltered = option(SET_PLAIN_SHADOWS);

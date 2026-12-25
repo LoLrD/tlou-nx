@@ -163,7 +163,8 @@ void render_draw(const GpuState *state, const Draw *draw) {
         if (arguments == DK_GPU_ADDR_INVALID || !draws) return clears_only(pass), void(++skipped[SKIP_KIND]);
     }
     for (const Bound &bound : bounds) layers_settle(bound);
-    if (!pass_continues(pass, bounds)) pass_begin(pass);
+    bool continues = pass_continues(pass, bounds);
+    if (!continues) pass_begin(pass);
     static const bool unfiltered = option(SET_PLAIN_SHADOWS);
     bool sharp = !unfiltered || !pass.shadow();
     const DkShader *codes[2] = {};
@@ -177,7 +178,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
         if (draw->indirect) hazards.arguments(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20)), late.read(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20));
     };
     bind();
-    if (late.wanted()) late_launch(), bind();
+    if (late.wanted()) late.cut += continues, late_launch(), bind();
     static const bool light = option(SET_LIGHT_WAITS);
     hazards_place(draw->indirect || (draw->indexed && !light));
     gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
