@@ -23,7 +23,7 @@ namespace {
 
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
 constexpr u32 PAUSE = 7, QUEUE_ROOM = 2 << 20, QUEUE_JOBS = 2048;
-constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, AGAIN_AREA = 64 << 20, AGAIN_SHOWN = 6, BOUNDLESS = 1 << 20;
+constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, STILL = 1u << 31, AGAIN_AREA = 64 << 20, AGAIN_SHOWN = 6, BOUNDLESS = 1 << 20;
 
 struct Label {
     u64 at, value, event;
@@ -340,16 +340,19 @@ void chunk_ready(u64 at, bool write) {
     ++mapped_chunks;
 }
 
+u32 still_mark(void) { return (u32)(STILL | gpu_frame); }
+
 void cache_ready(u64 at, u64 size) {
     static u64 frame;
     if (size <= CACHE_PAGE) return cleaned_small += size, cache_clean_now(at, size);
     if (frame != frame_number) frame = frame_number, frame_round = flush_round - 1;
+    u32 still = still_mark(), mark = option(SET_CLEAN_ONCE) && gpu_memory_still(at) ? still : flush_round;
     for (u64 page = at / CACHE_PAGE, last = (at + size - 1) / CACHE_PAGE; page <= last;) {
         u64 slot = page - space_base / CACHE_PAGE, run = 0;
-        while (page + run <= last && flushed[slot + run] != flush_round) {
+        while (page + run <= last && flushed[slot + run] != flush_round && flushed[slot + run] != still) {
             Again &area = again[(slot + run) * CACHE_PAGE / AGAIN_AREA];
-            ++area.pages, area.again += flushed[slot + run] > frame_round;
-            flushed[slot + run++] = flush_round;
+            ++area.pages, area.again += flushed[slot + run] > frame_round && flushed[slot + run] < STILL;
+            flushed[slot + run++] = mark;
         }
         if (run) cache_clean_now(page * CACHE_PAGE, run * CACHE_PAGE);
         page += run ? run : 1;
@@ -564,6 +567,12 @@ void guest_written(u64 at, u64 size) {
     pending.write(at, size, batch_number);
     images_written(at, size);
     filled.wrote(at, size);
+}
+
+void guest_bent(u64 at, u64 size) {
+    guest_written(at, size);
+    if (!option(SET_CLEAN_ONCE)) return;
+    for (u64 slot = (at - space_base + CACHE_PAGE - 1) / CACHE_PAGE, end = (at + size - space_base) / CACHE_PAGE; slot < end; ++slot) flushed[slot] = still_mark();
 }
 
 const void *guest_latest(u64 at, u64 size) { return pending.latest(at, size, batch_done()); }

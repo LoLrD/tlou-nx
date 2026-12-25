@@ -110,6 +110,7 @@ DkGpuAddr guest_gpu(u64 at, u64 size, bool write, u64 end);
 DkGpuAddr guest_window(u32 index);
 void guest_window_ready(void);
 void guest_written(u64 at, u64 size);
+void guest_bent(u64 at, u64 size);
 void guest_wait(u64 at, u64 size);
 const void *guest_latest(u64 at, u64 size);
 void guest_copying(u64 to, u64 from, u64 size);

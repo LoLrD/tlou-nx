@@ -1,3 +1,4 @@
+#include "../../../base/gpu/pm4/render.h"
 #include "runtime.h"
 
 enum { FRAME = 0x1559E80, RESOURCES = 0x155E200, LEVEL_PAGES = 0x1754C10, TEXTURES = 0x19B3A00, LEVEL_BUFFERS = 0x19B8770, HANDED = 0x1AE6150 };
@@ -13,6 +14,8 @@ static u64 arena_used(u32 id) {
 }
 
 static u64 taken(u32 allocator, u32 shift) { return (word(allocator + 0x58) - word(allocator + 0x60)) << shift >> 20; }
+
+bool gpu_memory_still(u64 at) { return game_image() && at - word(LEVEL_BUFFERS + 0x50) < word(LEVEL_BUFFERS + 0x58) << 8; }
 
 void game_memory_print(void) {
     if (!game_image()) return;

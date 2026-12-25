@@ -130,6 +130,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
     Span constants = {};
     u32 filled = pack->flat * 4, table = pack->table_words * 4;
     u64 table_at = 0;
+    bool bends = where == DkStage_Compute && gpu_shader_skin(shader->info.pgm_hash);
     bool tabled = table_ready(stage, &table_at), pointed = tabled && pack->table_slot == PACK_POINTER;
     u32 room = pack->words * 4 + (tabled ? table : 0);
     if (room) {
@@ -188,7 +189,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
             extents[slot] = {gpu & ~3ull, (u32)(size + (gpu & 3))};
             if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = (u32)(size + (gpu & 3));
             parts.add(about.base_address, size, binding.is_written);
-            if (binding.is_written) guest_written(about.base_address, size), hazards.range(about.base_address, size, true);
+            if (binding.is_written) bends ? guest_bent(about.base_address, size) : guest_written(about.base_address, size), hazards.range(about.base_address, size, true);
             if (binding.is_read || !binding.is_written) hazards.range(about.base_address, size, false);
             break;
         }
