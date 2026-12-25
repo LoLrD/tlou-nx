@@ -62,9 +62,16 @@ The stand
   code has a text of its own runs by the text of the code that is bound.
 
 The last line is `YES` or `NO`. `NO` also comes when the game did not get to the room or the GPU worked in it for less than 30 seconds:
-then nothing is known about it. It takes about twenty minutes and six places in the queue.
+then nothing is known about it. It takes about twenty minutes and seven places in the queue.
 `STAND_PIECE_US` is the speed of the GPU. To see that it still notices: `STAND_BREAK_DRAW=3000` or `STAND_BREAK_JOB=6000` breaks one call
-on purpose, and `out/stand/gpu-stop.bin` is then a record for `stopped.py`. Memory gets the same GPU addresses as on the console. Shaders
+on purpose, `STAND_HANG_DRAW=3000` stops at it without a word, `STAND_HANG_FENCE=3000` after the last mark
+of the batch, `STAND_HANG_MS=6000` lets it go on after so long, `STAND_KEEP_PICTURES=300` lets the screen keep its
+pictures, `STAND_KEEP_MARKS=300` lets the GPU wait for the screen for ever,
+`STAND_LOSE_EVENT=500` keeps from the game that the first frame with so many jobs is done,
+`STAND_LOSE_WAKES=1000` loses every thousandth wake of a thread,
+`STAND_LOSE_WAKE_OF="gpu finisher"` one wake of this thread after a submission of many jobs,
+`STAND_STOP_RECORDER=500` and `STAND_HANG_JOBS=500` stop the thread that sends commands or the GPU so many jobs into a submission,
+`STAND_NO_WATCH=1` lets the port wait for the GPU without its watch, and `out/stand/gpu-stop.bin` is then a record for `stopped.py`. Memory gets the same GPU addresses as on the console. Shaders
 that are missing in the pack are saved in `export` of the user folder, as on the console.
 
 `YES` means that the port sends the GPU nothing impossible, not that the picture is right. The stand runs the texts of the shaders, not

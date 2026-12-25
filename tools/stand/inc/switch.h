@@ -1,6 +1,7 @@
 #pragma once
 #include <malloc/malloc.h>
 #include <stdint.h>
+#include <time.h>
 typedef uint32_t _LOCK_T;
 typedef struct { uint32_t lock, thread_tag, counter; } _LOCK_RECURSIVE_T;
 #ifdef __cplusplus
@@ -9,6 +10,8 @@ extern "C" {
 #include "switch/types.h"
 #include "switch/result.h"
 #include "switch/arm/counter.h"
+static inline u64 stand_tick(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) * 12 / 625; }
+#define armGetSystemTick stand_tick
 #include "switch/arm/cache.h"
 #include "switch/kernel/svc.h"
 #include "switch/kernel/mutex.h"

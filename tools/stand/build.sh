@@ -9,7 +9,7 @@ mkdir -p "$OUT/deko" "$OUT/render" "$OUT/inc" "$OUT/code"
 ln -sfn "$ROOT/../sysroot/libnx/include/switch" "$OUT/inc/switch"
 cp "$HERE/inc/switch.h" "$OUT/inc/switch.h"
 COMPILE="nice -n 10 clang++ -target arm64-apple-macos15 -O1 -g -w -Wno-invalid-constexpr -DNDEBUG -I$OUT/inc -I$OUT/dk/include"
-if [ ! -f "$OUT/deko/ready" ] || [ "$HERE/prepare.py" -nt "$OUT/deko/ready" ]; then
+if [ ! -f "$OUT/deko/ready" ] || [ "$HERE/prepare.py" -nt "$OUT/deko/ready" ] || [ "$HERE/inc/switch.h" -nt "$OUT/deko/ready" ]; then
   rm -rf "$OUT/dk"
   cp -R "$DEKO3D" "$OUT/dk"
   python3 "$HERE/prepare.py" "$OUT/dk/source"
@@ -29,8 +29,9 @@ for f in "$HERE"/*.cpp; do $COMPILE -std=c++23 $RENDER -c "$f" -o "$OUT/render/s
 nice -n 10 clang -target arm64-apple-macos15 -O1 -g -w -I"$OUT/inc" -I"$OUT/dk/include" $RENDER -c base/gpu/dk/system.c -o "$OUT/render/system.c.o"
 PLAIN="nice -n 10 clang -target arm64-apple-macos15 -O1 -g -w -std=gnu11 -fno-strict-aliasing -fwrapv -DHOST_MAC=1 -Ibase/recomp -Ibase/platform -Ibase/runtime -Ibase/third_party -Igenerated"
 $PLAIN -Dreaddir=stand_readdir -c base/runtime/files.c -o "$OUT/render/files.c.o"
-$PLAIN -Ibase/platform/mac -Dhost_pool_map=mac_pool_map "-DGAME_NAME=\"$GAME-nx\"" -c base/platform/mac/host_mac.c -o "$OUT/render/host_mac.c.o"
-OWN="runtime/files.c.o|platform/mac/host_mac.c.o" MOVIES=""
+$PLAIN -Ibase/platform/mac -Dhost_pool_map=mac_pool_map -Dhost_wake=mac_wake -Dhost_wait=mac_wait "-DGAME_NAME=\"$GAME-nx\"" -c base/platform/mac/host_mac.c -o "$OUT/render/host_mac.c.o"
+$PLAIN -Dqueue_trigger=stand_trigger -c base/gpu/pm4/processor.c -o "$OUT/render/processor.c.o"
+OWN="runtime/files.c.o|platform/mac/host_mac.c.o|gpu/pm4/processor.c.o" MOVIES=""
 if [ -d "$FFMPEG/include" ]; then
   $PLAIN -I"$FFMPEG/include" -DAV_PIX_FMT_NVTEGRA=AV_PIX_FMT_VIDEOTOOLBOX -DAV_HWDEVICE_TYPE_NVTEGRA=AV_HWDEVICE_TYPE_VIDEOTOOLBOX -c base/platform/switch/video_switch.c -o "$OUT/render/video_switch.c.o"
   OWN="$OWN|platform/mac/video_mac.c.o" MOVIES="-L$FFMPEG/lib -lavcodec -lavutil"

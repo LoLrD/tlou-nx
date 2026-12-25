@@ -21,6 +21,16 @@ def edit(name: str, *pairs: tuple[str, str]) -> None:
 edit("dk_device.cpp",
      ("\tdiagAbortWithResult(MAKERESULT(359, result));", "\t__wrap__ZN2dk6detail10RaiseErrorE8DkResult(result);"),
      ('#include "dk_device.h"\n', '#include "dk_device.h"\nextern "C" [[noreturn]] void __wrap__ZN2dk6detail10RaiseErrorE8DkResult(DkResult result);\n'))
+edit("dk_queue.cpp",
+     ("using namespace dk::detail;\n", "using namespace dk::detail;\nextern \"C\" void stand_full(int ring);\n"),
+     ("\twhile (!availableSize)\n", "\tif (!availableSize) stand_full(0);\n\twhile (!availableSize)\n"),
+     ("\tdo\n\t{\n\t\twaitFenceRing(peek);\n", "\tdo\n\t{\n\t\tif (!peek) stand_full(1);\n\t\twaitFenceRing(peek);\n"),
+     ("\tfence.m_type = DkFence::Internal;\n", "\tif (flush) stand_submitted();\n\tfence.m_type = DkFence::Internal;\n"),
+     ("extern \"C\" void stand_full(int ring);\n", "extern \"C\" void stand_full(int ring);\nextern \"C\" void stand_submitted(void);\n"))
+edit("maxwell/gpu_compute.cpp",
+     ("using namespace dk::detail;\n", "using namespace dk::detail;\nextern \"C\" void stand_full(int ring);\n"),
+     ("\tuint32_t jobId = m_curJob;\n", "\tstand_full(4);\n\tuint32_t jobId = m_curJob;\n"),
+     ("\t\tusing ISC = C::InvalidateShaderCaches;\n\t\tw << CmdInline(Compute, WaitForIdle{}, 0);\n", "\t\tusing ISC = C::InvalidateShaderCaches;\n\t\tstand_full(3);\n\t\tw << CmdInline(Compute, WaitForIdle{}, 0);\n"))
 edit("cmdbuf_writer.h",
      ('#include "maxwell/helpers.h"\n', '#include "maxwell/helpers.h"\nextern "C" void stand_over(const void *from, long over);\n'),
      ("\t\tbool m_dirty;\n", "\t\tbool m_dirty;\n\t\tmaxwell::CmdWord* m_limit = nullptr;\n"),

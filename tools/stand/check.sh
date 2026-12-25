@@ -9,6 +9,8 @@ if [ -f "$BUILD/commits.txt" ]; then
   read -r COMMIT _ < "$BUILD/commits.txt"
   git diff --quiet "$COMMIT" -- base "$GAME_FOLDER/natives" || { echo "this folder holds other code than $BUILD, check out $COMMIT first"; exit 2; }
 fi
+SAVES="${SAVES:-$DATA/$CONTINUED}"
+[ -d "$SAVES" ] || { echo "no saves in $SAVES to try Continue with, make them as docs/debugging.md says"; exit 2; }
 for elf in "$BUILD"/*.elf; do
   [ ! -f "$elf" ] || python3 tools/stand/same_translator.py "$elf" "$BUILD/shaders.bin" "$BUILD/all.bin" || { echo "NO: do not put this build on the console"; exit 1; }
 done
@@ -19,6 +21,7 @@ play() {
   local run="$1" scenario="$2" seconds="$3" library="$4" settings="$GAME_FOLDER/scenarios/$5.env"
   rm -rf "$PLAYER" "out/runs/$NAME-$run"
   mkdir -p "$PLAYER"
+  [ "$run" != continue ] || cp -R "$SAVES" "$PLAYER/save"
   (
     set -a
     [ ! -f "$settings" ] || source "$settings"
@@ -33,4 +36,5 @@ play long "$LONG_SCENARIO" 300 "$BUILD/all.bin" "$LONG_SCENARIO"
 play plain "$SCENARIO" 100 "$BUILD/all.bin" switches
 play movie movie 130 "$BUILD/all.bin" movie
 play measure measure 270 "$BUILD/all.bin" measure
+play continue continue 120 "$BUILD/all.bin" continue
 python3 tools/stand/verdict.py "out/runs/$NAME" "$GAME_FOLDER/scenarios" "${JUDGED[@]}"

@@ -30,6 +30,7 @@ struct Job {
     Trouble troubles[32];
     uint8_t *(*memory)(uint64_t at, uint64_t size);
     Landing (*landing)(uint64_t at);
+    void (*touch)(const uint8_t *at, uint32_t size, bool write, uint32_t slot);
     bool keep;
 };
 
@@ -64,6 +65,7 @@ template <typename T> struct Cell {
         if (at + sizeof(T) <= one.size) {
             uint8_t *found = one.cpu ? one.cpu + at : job.memory(one.gpu + at, sizeof(T));
             if (!found) ++trouble.lost, trouble.lost_at = one.gpu + at;
+            else if (job.touch) job.touch(found, sizeof(T), write, slot);
             return found;
         }
         Landing where = job.landing(one.gpu + at);

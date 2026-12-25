@@ -1,14 +1,17 @@
 #include "stand.h"
 
 #include <dlfcn.h>
+#include <deque>
 #include <map>
 #include <stdio.h>
+#include <string>
 #include <string.h>
 
 #include "shader.h"
 
 namespace {
 
+constexpr u32 SLOT_MOST = 64 << 20, UNIFORM_MOST = 64 << 10;
 constexpr u32 REGION = 0x582, SLOTS = 32, REST = 1, BOUND = 16, STORAGE = 0x100 + 160 + 160, UNIFORMS = 0x100 + 32;
 
 struct Tally {
@@ -75,19 +78,104 @@ void troubles_tell(u64 hash, const Job &job) {
 
 }
 
+namespace {
+
+struct Kept {
+    std::string name, about, bytes;
+    u64 frame;
+};
+
+struct Dump {
+    const char *folder = getenv("STAND_DUMP");
+    u64 busy = knob("STAND_DUMP_BUSY", 150), frames = knob("STAND_DUMP_FRAMES", 3), room = knob("STAND_DUMP_MB", 12000) << 20;
+    std::deque<Kept> waiting;
+    u64 frame = 0, held = 0, order = 0, begun = 0, written = 0;
+    FILE *list = nullptr;
+} dump;
+
+void put(std::string &to, const void *from, size_t size) { to.append((const char *)from, size); }
+
+Kept job_keep(const Found &found, const Job &job, const u8 *raw) {
+    Kept kept;
+    char text[256];
+    snprintf(text, sizeof text, "%06llu_%016llx_%u_%s_%u.job", dump.order++, found.whole, found.variant, found.fast ? "fast" : "plain", found.split);
+    kept.name = text;
+    put(kept.bytes, job.groups, 12);
+    for (const Slot &slot : job.slots) {
+        u32 size = slot.cpu && slot.size <= SLOT_MOST ? slot.size : 0;
+        put(kept.bytes, &size, 4), put(kept.bytes, slot.cpu, size);
+    }
+    for (u32 k = 0; k < 16; ++k) {
+        u32 size = UNIFORM_MOST;
+        const u8 *from = nullptr;
+        while (size >= 256 && !(from = cpu_of(((const u64 *)(raw + UNIFORMS))[k], size))) size /= 2;
+        if (!from) size = 0;
+        put(kept.bytes, &size, 4), put(kept.bytes, from, size);
+    }
+    for (const Slot &slot : job.slots) put(kept.bytes, &slot.gpu, 8);
+    snprintf(text, sizeof text, "%s frame %llu groups %u %u %u buffers %u bytes %zu\n", kept.name.c_str(), frames_shown, job.groups[0], job.groups[1], job.groups[2], found.buffers, kept.bytes.size());
+    kept.about = text, kept.frame = frames_shown;
+    return kept;
+}
+
+void kept_write(const Kept &kept) {
+    FILE *to = fopen((std::string(dump.folder) + "/" + kept.name).c_str(), "wb");
+    if (!to || fwrite(kept.bytes.data(), 1, kept.bytes.size(), to) != kept.bytes.size()) return trouble("stand", "%s was not written", kept.name.c_str());
+    fclose(to);
+    fputs(kept.about.c_str(), dump.list);
+    dump.written += kept.bytes.size();
+}
+
+void dump_begin(void) {
+    dump.begun = frames_shown;
+    dump.list = fopen((std::string(dump.folder) + "/jobs.txt").c_str(), "w");
+    say("STAND: the jobs are written from frame %llu, %zu of them came before it was known", frames_shown, dump.waiting.size());
+    for (const Kept &kept : dump.waiting) kept_write(kept);
+    dump.waiting.clear();
+}
+
+void dump_end(void) {
+    fclose(dump.list);
+    say("STAND: %llu jobs are written, %llu MB", dump.order, dump.written >> 20);
+    dump.folder = nullptr;
+}
+
+void job_dump(const Found &found, const Job &job, const u8 *raw) {
+    if (!dump.folder) return;
+    if (dump.begun && (frames_shown - dump.begun >= dump.frames || dump.written >= dump.room)) return dump_end();
+    if (!dump.begun && dump.frame != frames_shown) dump.frame = frames_shown, dump.held = 0;
+    while (!dump.waiting.empty() && dump.waiting.front().frame + 1 < frames_shown) dump.waiting.pop_front();
+    ++dump.held;
+    Kept kept = job_keep(found, job, raw);
+    if (dump.begun) return kept_write(kept);
+    dump.waiting.push_back(std::move(kept));
+    if (dump.held >= dump.busy) dump_begin();
+}
+
+void job_read(const Found &found, const u8 *raw, Job &job) {
+    const u32 *words = (const u32 *)raw;
+    job.groups[0] = words[12] / found.split, job.groups[1] = words[13] & 0xFFFF, job.groups[2] = words[13] >> 16;
+    job.memory = cpu_of;
+    job.landing = landing_of;
+    job.touch = waits_watched() ? waits_touch : nullptr;
+    job.keep = true;
+    slots_fill(raw, found.buffers, job);
+}
+
+}
+
 void job_run(const u8 *raw) {
     const u32 *words = (const u32 *)raw;
     const Found found = program_at(address_of(TO_COMPUTE, REGION) + words[8]);
     if (!found.known) return;
+    Job job = {};
+    job_read(found, raw, job);
+    job_dump(found, job, raw);
     const ShaderCode *code = code_for(found);
+    for (u32 k = 0; k < found.buffers && k < SLOTS && !(code && code->run); ++k)
+        if (job.slots[k].size != ~0u) waits_range(job.slots[k].gpu, job.slots[k].size, false, k, true);
     if (!code) return trouble("stand", "there is no text of compute shader %016llx variant %u, its writes are not checked", found.hash, found.variant);
     if (!code->run) return;
-    Job job = {};
-    job.groups[0] = words[12] / found.split, job.groups[1] = words[13] & 0xFFFF, job.groups[2] = words[13] >> 16;
-    job.memory = cpu_of;
-    job.landing = landing_of;
-    job.keep = true;
-    slots_fill(raw, found.buffers, job);
     u64 began = host_now();
     for (u32 z = 0; z < job.groups[2]; ++z)
         for (u32 y = 0; y < job.groups[1]; ++y)

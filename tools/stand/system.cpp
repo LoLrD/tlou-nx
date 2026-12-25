@@ -1,9 +1,11 @@
 #include "areas.h"
 #include "stand.h"
 
+#include <atomic>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <map>
+#include <pthread.h>
 #include <set>
 #include <stdarg.h>
 #include <stdio.h>
@@ -68,6 +70,43 @@ u64 room_take(u64 size) {
 }
 
 u64 frames_shown;
+
+namespace {
+
+constexpr u64 CHANNEL_FULL_NS = 100000000, GRAPHICS_DONE = 0x40;
+
+struct Entry {
+    u64 at;
+    u32 count, flags;
+};
+
+std::vector<Entry> entries;
+std::atomic<u64> filled[RINGS], wakes_lost, submitted_places;
+const char *victim = getenv("STAND_LOSE_WAKE_OF");
+std::mutex sleepers_guard;
+std::map<const u32 *, std::string> sleepers;
+
+bool victim_wake(const u32 *at) {
+    static const u64 busy = knob("STAND_LOSE_WAKE_JOBS", 500);
+    static u64 before;
+    static bool lost;
+    if (!victim || lost) return false;
+    std::lock_guard hold(sleepers_guard);
+    auto one = sleepers.find(at);
+    if (one == sleepers.end() || one->second != victim) return false;
+    u64 more = filled[RING_PLACES] - before;
+    before = filled[RING_PLACES];
+    if (more < busy) return false;
+    lost = true;
+    say("STAND: one wake of the thread %s is lost on purpose, %llu jobs were sent since the one before", victim, more);
+    return true;
+}
+
+}
+
+void ring_filled(Ring ring) { ++filled[ring]; }
+u64 ring_fills(Ring ring) { return filled[ring]; }
+u64 wakes_gone(void) { return wakes_lost; }
 
 u64 knob(const char *name, u64 usual) {
     const char *text = getenv(name);
@@ -213,23 +252,89 @@ Result __real_nvAddressSpaceUnmap(NvAddressSpace *space, iova_t gpu) {
 }
 Result nvAddressSpaceUnmap(NvAddressSpace *space, iova_t gpu) { return (__wrap_nvAddressSpaceUnmap ? __wrap_nvAddressSpaceUnmap : __real_nvAddressSpaceUnmap)(space, gpu); }
 
-Result nvFenceWait(NvFence *fence, s32 timeout) { return host_sleep(200000), 0; }
-Result nvMultiFenceWait(NvMultiFence *fence, s32 timeout) { return 0; }
+void mac_wake(uint32_t *at, bool all);
+bool mac_wait(uint32_t *at, uint32_t expected, uint64_t ns);
 
-Result nvGpuChannelCreate(NvGpuChannel *channel, NvAddressSpace *space, NvChannelPriority priority) { return memset(channel, 0, sizeof *channel), 0; }
+bool host_wait(uint32_t *at, uint32_t expected, uint64_t ns) {
+    if (victim) {
+        char name[64] = "";
+        pthread_getname_np(pthread_self(), name, sizeof name);
+        std::lock_guard hold(sleepers_guard);
+        sleepers[at] = name;
+    }
+    return mac_wait(at, expected, ns);
+}
+
+void host_wake(uint32_t *at, bool all) {
+    static const u64 every = knob("STAND_LOSE_WAKES", 0);
+    static std::atomic<u64> asked;
+    if (victim_wake(at)) return void(++wakes_lost);
+    if (every && ++asked % every == 0) return void(++wakes_lost);
+    mac_wake(at, all);
+}
+
+void queue_trigger(struct Queue *queue, u64 id, s16 filter, s64 data, const u64 *user);
+void stand_trigger(struct Queue *queue, u64 id, s16 filter, s64 data, const u64 *user) {
+    static const u64 busy = knob("STAND_LOSE_EVENT", 0);
+    static u64 before;
+    static bool lost;
+    u64 now = jobs_ran(), more = now - before;
+    if (id == GRAPHICS_DONE) before = now;
+    if (busy && !lost && id == GRAPHICS_DONE && more >= busy) {
+        lost = true;
+        say("STAND: the event %#llx after %llu jobs is lost on purpose, its mark in memory stays", id, more);
+        return;
+    }
+    queue_trigger(queue, id, filter, data, user);
+}
+
+void stand_full(int ring) {
+    static const u64 most = knob("STAND_STOP_RECORDER", 0);
+    ring_filled((Ring)ring);
+    if (!most || ring != RING_PLACES || filled[RING_PLACES] - submitted_places < most) return;
+    say("STAND: the thread that sends commands stops for ever on purpose, %llu jobs into a submission", most);
+    for (;;) host_sleep(1000000000);
+}
+
+void stand_submitted(void) {
+    static u64 before[RINGS], batches;
+    u64 now[RINGS], more[RINGS];
+    for (u32 k = 0; k < RINGS; ++k) now[k] = filled[k], more[k] = now[k] - before[k], before[k] = now[k];
+    submitted_places = now[RING_PLACES];
+    ++batches;
+    if (more[RING_COMMANDS] || more[RING_FENCES] || more[RING_CHANNEL] || more[RING_JOBS] > 1)
+        say("STAND: submission %llu of %llu jobs filled the ring of commands %llu times, of fences %llu, the channel %llu, and went round the places of jobs %llu times", batches, more[RING_PLACES], more[RING_COMMANDS], more[RING_FENCES], more[RING_CHANNEL], more[RING_JOBS]);
+}
+
+
+Result nvGpuChannelCreate(NvGpuChannel *channel, NvAddressSpace *space, NvChannelPriority priority) {
+    memset(channel, 0, sizeof *channel);
+    channel->fence.id = CHANNEL_POINT;
+    return 0;
+}
 void nvGpuChannelClose(NvGpuChannel *channel) {}
 Result nvGpuChannelZcullBind(NvGpuChannel *channel, iova_t at) { return 0; }
 Result nvGpuChannelKickoff(NvGpuChannel *channel) {
     u32 notice;
     if (channel_stopped(&notice)) return 1;
+    if (!channel->num_entries) return 0;
+    for (bool first = true; pieces_left() + channel->num_entries > GPFIFO_QUEUE_SIZE; first = false) {
+        if (first) ring_filled(RING_CHANNEL);
+        host_sleep(CHANNEL_FULL_NS);
+        if (channel_stopped(&notice)) return 1;
+    }
+    for (const Entry &entry : entries) piece_send(entry.at, entry.count, entry.flags);
+    entries.clear();
+    channel->fence.value += channel->fence_incr;
     channel->num_entries = 0, channel->fence_incr = 0;
     return 0;
 }
 Result __real_nvGpuChannelAppendEntry(NvGpuChannel *channel, iova_t at, size_t count, u32 flags, u32 threshold) {
     u32 notice;
     if (channel_stopped(&notice)) return 1;
-    channel->num_entries = channel->num_entries % (GPFIFO_QUEUE_SIZE - 1) + 1;
-    piece_send(at, (u32)count, flags);
+    if (channel->num_entries >= GPFIFO_QUEUE_SIZE - threshold && nvGpuChannelKickoff(channel)) return 1;
+    entries.push_back({at, (u32)count, flags});
+    ++channel->num_entries;
     return 0;
 }
 Result nvGpuChannelAppendEntry(NvGpuChannel *channel, iova_t at, size_t count, u32 flags, u32 threshold) {
@@ -266,23 +371,6 @@ void stand_over(const void *from, long over) {
 void stand_code_start(void) __asm__("__start");
 void stand_code_start(void) {}
 
-NWindow *nwindowGetDefault(void) {
-    static NWindow window;
-    return &window;
-}
-Result nwindowConfigureBuffer(NWindow *window, s32 slot, NvGraphicBuffer *buffer) { return 0; }
-Result nwindowDequeueBuffer(NWindow *window, s32 *slot, NvMultiFence *fence) {
-    static s32 turn;
-    if (fence) fence->num_fences = 0;
-    *slot = turn++ % 3;
-    return 0;
-}
-Result nwindowQueueBuffer(NWindow *window, s32 slot, const NvMultiFence *fence) { return host_sleep(16000000), 0; }
-Result nwindowReleaseBuffers(NWindow *window) { return 0; }
-Result nwindowSetCrop(NWindow *window, s32 left, s32 top, s32 right, s32 bottom) { return 0; }
-Result nwindowSetDimensions(NWindow *window, u32 width, u32 height) { return 0; }
-Result nwindowSetSwapInterval(NWindow *window, u32 interval) { return 0; }
-Result nwindowSetTransform(NWindow *window, u32 transform) { return 0; }
 
 void switch_monitor_frame(uint32_t width, uint32_t height) {
     static const u64 every = knob("STAND_PRINT_EVERY", 50);

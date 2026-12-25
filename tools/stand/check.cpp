@@ -44,10 +44,12 @@ const char *stage_name(u32 stage) {
 }
 
 void picture_written(u64 at) {
+    waits_picture(at, true);
     if (const u8 *there = cpu_of(at, 1)) written_kinds[there] = kind_of(at);
 }
 
 void picture_read(const char *whose, u64 at, u32 width, u32 height) {
+    waits_picture(at, false);
     auto written = written_kinds.find(cpu_of(at, 1));
     if (written != written_kinds.end() && written->second != kind_of(at)) trouble("kind", "the %s reads the picture %ux%u at %#llx as memory of kind %#x, it was written as kind %#x", whose, width, height, at, kind_of(at), written->second);
 }
@@ -56,6 +58,7 @@ void check_uniform(const char *whose, const Bound &one) {
     if (!one.size) return;
     if (one.at & 255 || one.size > MOST_CONSTANTS) trouble("size", "constants of the %s at %#llx, %u bytes: the address must be a multiple of 256 and the size at most %u", whose, one.at, one.size, MOST_CONSTANTS);
     check_range("constants", one.at, one.size);
+    waits_range(one.at, one.size, false, 30, true);
 }
 
 void check_picture(const char *whose, u32 handle, bool stored, bool read) {
@@ -80,6 +83,7 @@ void check_buffers(u32 stage, const Found &found, const u32 *handles, const Boun
     for (u32 k = 0; k < found.buffers && k < BUFFERS; ++k) {
         const Bound &one = buffers[k];
         if (one.size != ~0u) check_range("a buffer", one.at, one.size);
+        if (stage != STAGES && one.size != ~0u) waits_range(one.at, one.size, false, k, true);
         if (found.wide >> k & 1 && one.at & 15) trouble("alignment", "%s %016llx reads buffer %u at %#llx sixteen bytes at a time", stage_name(stage), found.hash, k, one.at);
     }
     char whose[40];
@@ -114,10 +118,12 @@ void check_draw(bool indexed, const std::vector<u32> &values) {
     if (!indexed) return;
     u32 width = 1u << registers[TO_3D][INDICES + 4];
     u64 from = address_of(TO_3D, INDICES) + (u64)values[3] * width;
-    if (values[1]) check_range("indices", from, (u64)values[1] * width);
+    if (values[1]) check_range("indices", from, (u64)values[1] * width), waits_range(from, (u64)values[1] * width, false, 29, false);
 }
 
 }
+
+u64 drawn_program(void) { return program_at(address_of(TO_3D, REGION) + programs[STAGES].offset).whole; }
 
 void check_range(const char *what, u64 at, u64 size) {
     Mapping where;
