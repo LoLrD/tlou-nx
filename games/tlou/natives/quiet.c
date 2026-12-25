@@ -5,7 +5,7 @@
 #include <string.h>
 
 enum { EFFECT = 0x20, LEFT_OUT = 0x30, CHANGES = 0x70 };
-enum { BUS_SIZE = 0x80, CHANNELS = 8, RESTING = 16, QUIET_BLOCKS = 188, LONGEST = 1024 };
+enum { BUS_SIZE = 0x80, CHANNELS = 8, RESTING = 16, QUIET_SAMPLES = 48000, LONGEST = 1024 };
 
 typedef struct {
     u64 effect;
@@ -51,11 +51,11 @@ static Ret run_listening(Rest *rest, GuestFn *original, u64 rdi, u64 rsi, u64 rd
     for (u32 k = 0; k < outputs; ++k) memcpy(before[k], channels[k], count * sizeof **before);
     Ret done = original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, none, none, none, none, none, none, none, none);
     for (u32 k = 0; k < outputs; ++k) most = fmaxf(most, loudest(channels[k], before[k], count));
-    rest->quiet = most < 1e-6f ? rest->quiet + 1 : 0;
+    rest->quiet = most < 1e-6f ? rest->quiet + count : 0;
     return done;
 }
 
-static bool may_rest(const Rest *rest, u64 state) { return rest->quiet >= QUIET_BLOCKS && !*(const u32p *)(state + CHANGES); }
+static bool may_rest(const Rest *rest, u64 state) { return rest->quiet >= QUIET_SAMPLES && !*(const u32p *)(state + CHANGES); }
 
 static Ret run_or_rest(GuestFn *original, u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c) {
     V none = {0};
