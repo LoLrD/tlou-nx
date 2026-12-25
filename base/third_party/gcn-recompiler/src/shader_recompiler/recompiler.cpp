@@ -70,6 +70,75 @@ IR::Inst* EmitControlFlowGraph(IR::Program& program, Pools& pools, Gcn::CFG& cfg
     return started;
 }
 
+static bool SameRegister(const Gcn::InstOperand& a, const Gcn::InstOperand& b) {
+    return a.field == b.field && a.code == b.code;
+}
+
+static bool IsRegisterWaterfall(std::span<const Gcn::GcnInst> loop) {
+    const Gcn::InstOperand& lane = loop[0].src[0];
+    const Gcn::InstOperand& index = loop[0].dst[0];
+    u32 compares = 0, indices = 0, masks = 0;
+    for (const Gcn::GcnInst& inst : loop.subspan(1, loop.size() - 2)) {
+        switch (inst.opcode) {
+        case Gcn::Opcode::V_CMPX_EQ_U32:
+            compares += SameRegister(inst.src[0], index) && SameRegister(inst.src[1], lane);
+            break;
+        case Gcn::Opcode::S_MOV_B32:
+            if (inst.dst[0].field != Gcn::OperandField::M0 || !SameRegister(inst.src[0], index)) {
+                return false;
+            }
+            ++indices;
+            break;
+        case Gcn::Opcode::S_ANDN2_B64:
+            ++masks;
+            break;
+        case Gcn::Opcode::S_MOV_B64:
+            if (inst.dst[0].field != Gcn::OperandField::ExecLo) {
+                return false;
+            }
+            break;
+        case Gcn::Opcode::V_MOVRELS_B32:
+        case Gcn::Opcode::V_MOVRELD_B32:
+            if (SameRegister(inst.dst[0], lane)) {
+                return false;
+            }
+            break;
+        default:
+            return false;
+        }
+    }
+    return compares == 1 && indices == 1 && masks == 1;
+}
+
+static bool RunRegisterWaterfallsOnce(std::vector<Gcn::GcnInst>& list) {
+    bool found = false;
+    std::vector<u32> places;
+    u32 pc = 0;
+    for (const Gcn::GcnInst& inst : list) {
+        places.push_back(pc);
+        pc += inst.length;
+    }
+    for (size_t first = 0; first < list.size(); ++first) {
+        if (list[first].opcode != Gcn::Opcode::V_READFIRSTLANE_B32) {
+            continue;
+        }
+        size_t last = first + 1;
+        while (last < list.size() && !list[last].IsConditionalBranch() && !list[last].IsUnconditionalBranch() &&
+               !list[last].IsTerminateInstruction()) {
+            ++last;
+        }
+        if (last >= list.size() || list[last].opcode != Gcn::Opcode::S_CBRANCH_SCC1 ||
+            list[last].BranchTarget(places[last]) != places[first] ||
+            !IsRegisterWaterfall(std::span{list}.subspan(first, last - first + 1))) {
+            continue;
+        }
+        list[first].opcode = Gcn::Opcode::V_MOV_B32;
+        list[last].opcode = Gcn::Opcode::S_NOP;
+        found = true;
+    }
+    return found;
+}
+
 IR::Program TranslateProgram(const std::span<const u32>& code, Pools& pools, Info& info,
                              RuntimeInfo& runtime_info, const Profile& profile,
                              Gcn::CFG::CodeReader read_code) {
@@ -88,6 +157,8 @@ IR::Program TranslateProgram(const std::span<const u32>& code, Pools& pools, Inf
     while (!slice.atEnd()) {
         program.ins_list.emplace_back(decoder.decodeInstruction(slice));
     }
+
+    program.runs_waterfalls_once = profile.fast_code && RunRegisterWaterfallsOnce(program.ins_list);
 
     // Clear any previous pooled data.
     pools.ReleaseContents();

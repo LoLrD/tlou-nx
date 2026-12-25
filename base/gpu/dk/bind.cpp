@@ -6,7 +6,7 @@
 
 #include "stopped.h"
 
-u64 constants_copied;
+u64 constants_copied, sharing;
 
 namespace {
 
@@ -18,6 +18,23 @@ struct PushData {
     u32 sizes[GCN_MAX_BUFFERS];
     float point_size;
     u32 object_id, pad[2];
+};
+
+struct Parts {
+    struct Part {
+        u64 from, to;
+        bool written;
+    } list[PACK_BUFFERS];
+    u32 count = 0;
+
+    void add(u64 from, u32 size, bool written) { list[count++] = {from, from + size, written}; }
+
+    bool meet() const {
+        for (u32 a = 0; a < count; ++a)
+            for (u32 b = 0; b < count && list[a].written; ++b)
+                if (a != b && list[a].from < list[b].to && list[b].from < list[a].to) return true;
+        return false;
+    }
 };
 
 void constants_fill(Span block, u32 at, u64 from, u64 room, u32 bytes) {
@@ -102,6 +119,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
     push.yscale = registers.viewport_control.yscale_enable ? port.yscale : 1;
     push.point_size = 1;
     DkBufExtents extents[PACK_BUFFERS] = {};
+    Parts parts;
     Span constants = {};
     u32 filled = pack->flat * 4, table = pack->table_words * 4;
     u64 table_at = 0;
@@ -162,6 +180,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
             if (gpu == DK_GPU_ADDR_INVALID) break;
             extents[slot] = {gpu & ~3ull, (u32)(size + (gpu & 3))};
             if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = (u32)(size + (gpu & 3));
+            parts.add(about.base_address, size, binding.is_written);
             if (binding.is_written) guest_written(about.base_address, size), hazards.range(about.base_address, size, true);
             if (binding.is_read || !binding.is_written) hazards.range(about.base_address, size, false);
             break;
@@ -217,5 +236,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
     if (pack->storage_count) put_list(storage, pack->storage_count, [=](DkCmdBuf to, const DkResHandle *list, u32 count) { dkCmdBufBindImages(to, where, 0, list, count); });
     for (Image *image : bound.sampled) hazards.image(image->marks, Use::Sample);
     for (Image *image : bound.written) hazards.image(image->marks, Use::Store);
-    return aligned && tabled == (pack->table_words > 0);
+    bool shares = where == DkStage_Compute && shader->fast && parts.meet();
+    sharing += shares;
+    return aligned && !shares && tabled == (pack->table_words > 0);
 }

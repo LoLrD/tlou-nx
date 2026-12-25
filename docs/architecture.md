@@ -72,7 +72,7 @@ that exists, so there is a moment without `<NAME>`; the next start finishes the 
   that the processor fills for each call.
 - Nothing checks a buffer's bounds on the Switch, and a stray write lands in the commands or data next to it. So every write a
   shader makes is compared with the size of its buffer, and a shader with a write that cannot be compared is not packed.
-- `pack.cpp` compiles pixel and compute shaders a second time for speed; `fast_pixels` and `fast_compute` choose that code. What `gcn_profile.fast_code` changes in a translation goes only there, so these settings bring the plain code back. In
+- `pack.cpp` compiles pixel and compute shaders a second time for speed; `fast_pixels` and `fast_compute` choose that code. What `gcn_profile.fast_code` changes in a translation goes only there, so these settings bring the plain code back. Fast compute code takes different buffers for different memory, so a dispatch whose written buffer overlaps another runs the plain code. In
   a pixel shader a discard comes first, and a small table read by a variable index moves into the uniform buffer too, when the
   index is provably small.
 - `pm4/filled.h` remembers which CMASK and HTILE tables hold one value since their last fill. A fill or a copy that would write

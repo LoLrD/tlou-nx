@@ -55,7 +55,6 @@ private:
    void spread();
    bool mixes(const Instruction *) const;
    bool reads(const Instruction *) const;
-   bool quiet(const Instruction *) const;
    bool calm(const Instruction *) const;
    bool parted(int fork) const;
    bool divided(int block) const;
@@ -70,6 +69,7 @@ private:
    std::unordered_set<const Value *> mixed;
    Table before;
    bool paints;
+   const uint16_t *sides;
 };
 
 bool waits(const Instruction *i) { return i->op == OP_BAR && i->subOp == NV50_IR_SUBOP_BAR_SYNC; }
@@ -90,6 +90,124 @@ place(Value *value, int depth = 0)
          return found;
    }
    return -1;
+}
+
+struct Span
+{
+   uint64_t low, high;
+};
+
+const Span ANYWHERE = { 0, 0xFFFFFFFF };
+
+Span kept(uint64_t low, uint64_t high) { return high <= ANYWHERE.high ? Span{ low, high } : ANYWHERE; }
+
+Span spanOf(Value *, const uint16_t *sides, int depth = 0);
+
+Span
+half(Span whole, bool upper)
+{
+   if (whole.high < 0x10000)
+      return upper ? Span{ 0, 0 } : whole;
+   return Span{ 0, 0xFFFF };
+}
+
+Span
+xmadSpan(const Instruction *i, const uint16_t *sides, int depth)
+{
+   const int known = NV50_IR_SUBOP_XMAD_PSL | NV50_IR_SUBOP_XMAD_H1(0) | NV50_IR_SUBOP_XMAD_H1(1);
+   if (i->subOp & ~known || isSignedType(i->sType))
+      return ANYWHERE;
+   const Span a = half(spanOf(i->getSrc(0), sides, depth), i->subOp & NV50_IR_SUBOP_XMAD_H1(0));
+   const Span b = half(spanOf(i->getSrc(1), sides, depth), i->subOp & NV50_IR_SUBOP_XMAD_H1(1));
+   const Span c = spanOf(i->getSrc(2), sides, depth);
+   const int shift = i->subOp & NV50_IR_SUBOP_XMAD_PSL ? 16 : 0;
+   return kept((a.low * b.low << shift) + c.low, (a.high * b.high << shift) + c.high);
+}
+
+Span
+extbfSpan(const Instruction *i, const uint16_t *sides, int depth)
+{
+   const Span a = spanOf(i->getSrc(0), sides, depth), field = spanOf(i->getSrc(1), sides, depth);
+   const uint64_t width = field.low >> 8 & 0xFF;
+   if (field.low != field.high || field.low & 0xFF || !width || width > 32)
+      return ANYWHERE;
+   return a.high < 1ull << (width - isSignedType(i->dType)) ? a : ANYWHERE;
+}
+
+Span
+shladdSpan(const Instruction *i, const uint16_t *sides, int depth)
+{
+   const Span a = spanOf(i->getSrc(0), sides, depth), shift = spanOf(i->getSrc(1), sides, depth);
+   if (shift.low != shift.high || shift.low > 31 || i->src(0).mod != Modifier(0))
+      return ANYWHERE;
+   if (i->src(2).mod == Modifier(NV50_IR_MOD_NEG) && i->getSrc(2) == i->getSrc(0))
+      return kept((a.low << shift.low) - a.low, (a.high << shift.low) - a.high);
+   if (i->src(2).mod != Modifier(0))
+      return ANYWHERE;
+   const Span c = spanOf(i->getSrc(2), sides, depth);
+   return kept((a.low << shift.low) + c.low, (a.high << shift.low) + c.high);
+}
+
+bool
+plain(const Instruction *i)
+{
+   for (int s = 0; i->srcExists(s); ++s)
+      if (i->src(s).mod != Modifier(0))
+         return false;
+   return true;
+}
+
+Span
+spanOf(Value *value, const uint16_t *sides, int depth)
+{
+   if (value->asImm())
+      return Span{ value->reg.data.u32, value->reg.data.u32 };
+   const Instruction *i = value->asLValue() && value->reg.size == 4 ? value->getInsn() : NULL;
+   if (!i || ++depth > 12 || i->isPredicated() || i->saturate || isFloatType(i->dType))
+      return ANYWHERE;
+   if (i->op == OP_SHLADD)
+      return shladdSpan(i, sides, depth);
+   if (!plain(i))
+      return ANYWHERE;
+   switch (i->op) {
+   case OP_RDSV: {
+      const auto &sv = i->getSrc(0)->reg.data.sv;
+      return sv.sv == SV_TID && sides[sv.index] ? Span{ 0, sides[sv.index] - 1u } : ANYWHERE;
+   }
+   case OP_MOV:
+      return spanOf(i->getSrc(0), sides, depth);
+   case OP_ADD: {
+      const Span a = spanOf(i->getSrc(0), sides, depth), b = spanOf(i->getSrc(1), sides, depth);
+      return kept(a.low + b.low, a.high + b.high);
+   }
+   case OP_SHL: {
+      const Span a = spanOf(i->getSrc(0), sides, depth), b = spanOf(i->getSrc(1), sides, depth);
+      return b.high < 32 ? kept(a.low << b.low, a.high << b.high) : ANYWHERE;
+   }
+   case OP_AND:
+      return Span{ 0, std::min(spanOf(i->getSrc(0), sides, depth).high, spanOf(i->getSrc(1), sides, depth).high) };
+   case OP_EXTBF:
+      return extbfSpan(i, sides, depth);
+   case OP_XMAD:
+      return xmadSpan(i, sides, depth);
+   default:
+      return ANYWHERE;
+   }
+}
+
+Span
+sharedSpan(const Instruction *i, const uint16_t *sides)
+{
+   const Span at = i->src(0).isIndirect(0) ? spanOf(i->getIndirect(0, 0), sides) : Span{ 0, 0 };
+   const uint64_t base = uint32_t(i->getSrc(0)->reg.data.offset);
+   return kept(at.low + base, at.high + base + typeSizeof(i->dType) - 1);
+}
+
+bool
+meet(const Instruction *a, const Instruction *b, const uint16_t *sides)
+{
+   const Span one = sharedSpan(a, sides), two = sharedSpan(b, sides);
+   return one.low <= two.high && two.low <= one.high;
 }
 
 int buffer(const Instruction *i) { return i->src(0).isIndirect(0) ? place(i->getIndirect(0, 0)) : -1; }
@@ -130,7 +248,7 @@ passed(const Links &from)
    return table;
 }
 
-Barriers::Barriers(Function *func) : before(0), paints(false)
+Barriers::Barriers(Function *func) : before(0), paints(false), sides(func->getProgram()->driver->prop.cp.numThreads)
 {
    number(func);
    before = passed(prev);
@@ -251,21 +369,10 @@ Barriers::divided(int block) const
 }
 
 bool
-Barriers::quiet(const Instruction *load) const
-{
-   for (const Instruction *i = load->prev; !i || !waits(i); i = i->prev)
-      if (!i || stores(i, FILE_MEMORY_SHARED))
-         return false;
-   for (const Instruction *i = load->next; !i || !waits(i); i = i->next)
-      if (!i || stores(i, FILE_MEMORY_SHARED))
-         return false;
-   return true;
-}
-
-bool
 Barriers::calm(const Instruction *load) const
 {
-   const int wanted = buffer(load);
+   const bool shared = load->src(0).getFile() == FILE_MEMORY_SHARED;
+   const int wanted = shared ? -1 : buffer(load);
    for (int way = 0; way < 2; ++way) {
       const Links &links = way ? prev : next;
       std::vector<bool> seen(blocks.size(), false);
@@ -273,7 +380,7 @@ Barriers::calm(const Instruction *load) const
       const Instruction *i = way ? load->prev : load->next;
       for (int b = numbers.at(load->bb);;) {
          while (i && !waits(i)) {
-            if (touches(i, wanted))
+            if (shared ? stores(i, FILE_MEMORY_SHARED) && meet(load, i, sides) : touches(i, wanted))
                return false;
             i = way ? i->prev : i->next;
          }
@@ -316,9 +423,7 @@ Barriers::mixes(const Instruction *i) const
       return sv != SV_CTAID && sv != SV_NTID && sv != SV_NCTAID && sv != SV_GRIDID;
    }
    case OP_LOAD:
-      if (i->src(0).getFile() == FILE_MEMORY_SHARED)
-         return !quiet(i);
-      if (i->src(0).getFile() == FILE_MEMORY_GLOBAL)
+      if (i->src(0).getFile() == FILE_MEMORY_SHARED || i->src(0).getFile() == FILE_MEMORY_GLOBAL)
          return !calm(i);
       return i->src(0).getFile() != FILE_MEMORY_CONST;
    case OP_PHI:

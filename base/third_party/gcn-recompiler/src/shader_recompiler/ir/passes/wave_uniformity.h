@@ -108,12 +108,6 @@ public:
         return known.at(root);
     }
 
-private:
-    struct Frame {
-        IR::Inst* inst;
-        size_t next_arg;
-    };
-
     // Uniformity decided by the instruction itself, or nullopt when its arguments decide it.
     std::optional<bool> OwnUniformity(const IR::Inst& inst) const {
         if (inst.MayHaveSideEffects()) {
@@ -229,6 +223,12 @@ private:
             return std::nullopt;
         }
     }
+
+private:
+    struct Frame {
+        IR::Inst* inst;
+        size_t next_arg;
+    };
 
     const Info& info;
     const bool scalar_state;

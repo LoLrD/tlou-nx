@@ -34,7 +34,7 @@ struct Bound {
 
 extern Late<Stage> late;
 extern bool state_known;
-extern u64 states_kept, constants_copied;
+extern u64 states_kept, constants_copied, sharing;
 
 void textures_prepare(Stage &stage, Bound &bound);
 bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where, u32 groups, bool sharp);

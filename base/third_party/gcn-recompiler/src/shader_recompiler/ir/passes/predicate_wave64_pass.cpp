@@ -29,7 +29,13 @@
 // values).
 
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <map>
+#include <numeric>
 #include <ranges>
+#include <set>
+#include <span>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -289,10 +295,10 @@ std::optional<size_t> WrittenOperand(IR::Opcode op) {
 
 class Pass {
 public:
-    Pass(IR::Program& program_, u32 num_threads, bool force_fallback_)
+    Pass(IR::Program& program_, const std::array<u32, 3>& workgroup_size_, u32 num_threads, const Profile& profile)
         : program{program_}, syntax{program_.syntax_list}, uniformity{program_.info},
-          wave_uniformity{program_.info, true}, lds_needs_wave{num_threads == 64},
-          force_fallback{force_fallback_} {}
+          wave_uniformity{program_.info, true}, workgroup_size{workgroup_size_}, lds_needs_wave{num_threads == 64},
+          force_fallback{profile.wave64_force_fallback}, fast_code{profile.fast_code} {}
 
     void Run() {
         if (!BuildRegions()) {
@@ -309,6 +315,10 @@ public:
                 }
             }
             lanes_may_end = false;
+        }
+        if (fast_code && ends.empty()) {
+            FindUniformRegions();
+            KeepLanesInOrder();
         }
         if (!AssignModes()) {
             return;
@@ -432,7 +442,7 @@ private:
         case IR::Opcode::ReadFirstLane:
             return !uniformity.IsUniform(inst.Arg(0));
         case IR::Opcode::Ballot:
-            return MaskNeedsWave(inst);
+            return MaskNeedsWave(inst, !fast_code);
         case IR::Opcode::Barrier:
             return true;
         default:
@@ -466,6 +476,15 @@ private:
         case IR::Opcode::SetScc:
         case IR::Opcode::GetScc:
             return std::pair{IR::Opcode::GetScc, u64{0}};
+        case IR::Opcode::SetGotoVariable:
+        case IR::Opcode::GetGotoVariable:
+            return std::pair{IR::Opcode::GetGotoVariable, u64{inst.Arg(0).U32()}};
+        case IR::Opcode::SetExec:
+        case IR::Opcode::GetExec:
+            return std::pair{IR::Opcode::GetExec, u64{0}};
+        case IR::Opcode::SetVcc:
+        case IR::Opcode::GetVcc:
+            return std::pair{IR::Opcode::GetVcc, u64{0}};
         default:
             return std::nullopt;
         }
@@ -475,7 +494,8 @@ private:
         return op == IR::Opcode::GetScalarRegister || op == IR::Opcode::GetVectorRegister ||
                op == IR::Opcode::GetVirtualRegister || op == IR::Opcode::GetVccLo ||
                op == IR::Opcode::GetVccHi || op == IR::Opcode::GetM0 ||
-               op == IR::Opcode::GetScc;
+               op == IR::Opcode::GetScc || op == IR::Opcode::GetGotoVariable ||
+               op == IR::Opcode::GetExec || op == IR::Opcode::GetVcc;
     }
 
     // The register reads the write `set` reaches (on a path without another write of the
@@ -624,16 +644,26 @@ private:
         return false;
     }
 
+    static bool IsUnused(const IR::Inst& inst) {
+        if (IsRegisterWrite(inst.GetOpcode())) {
+            bool read = false;
+            ForEachReachedRead(inst, [&](const IR::Inst*) { read = true; });
+            return !read;
+        }
+        return !inst.MayHaveSideEffects() &&
+               std::ranges::all_of(inst.Uses(), [](const IR::Use& use) { return IsUnused(*use.user); });
+    }
+
     // Whether a ballot's mask is used beyond per-lane tests of the lane's own bit. A mask that
     // only goes through lane-wise bit operations with other masks and through registers into
     // InverseBallot (an EXEC save and restore, a v_cndmask on a compare result) gives every lane
     // the same bit from its own subgroup's ballot: it needs no exchange. Any other use (s_bcnt1,
     // s_ff1, a compare of the mask, a shift, memory, a constant such as an exec_hi write) reads
     // or builds the whole wave's mask.
-    bool MaskNeedsWave(const IR::Inst& ballot) {
+    bool MaskNeedsWave(const IR::Inst& ballot, bool with_unused) {
         return WalkMask(ballot, [&](const IR::Inst& user) {
             const IR::Opcode op = user.GetOpcode();
-            if (op == IR::Opcode::InverseBallot || IsRegisterWrite(op)) {
+            if (op == IR::Opcode::InverseBallot || IsRegisterWrite(op) || (!with_unused && IsUnused(user))) {
                 return false;
             }
             return !IsMaskPassThrough(op) || MixesLayouts(user);
@@ -826,6 +856,12 @@ private:
     }
 
     // Whether the region (nested regions included) accesses workgroup memory.
+    bool NeedsWriteOrder(const Region& region) const {
+        return lds_needs_wave && std::ranges::any_of(SubtreeBlocks(region), [](const IR::Block* block) {
+                   return std::ranges::any_of(block->Instructions(), IsSharedWrite);
+               });
+    }
+
     bool HasSharedAccess(const Region& region) const {
         for (const IR::Block* block : SubtreeBlocks(region)) {
             for (const IR::Inst& inst : block->Instructions()) {
@@ -844,7 +880,7 @@ private:
     // lock-step LDS order, and running the region per lane would lose that.
     bool CanHoistLaneReads(const Region& region) {
         return region.type == NodeType::If && region.divergent && region.cond == CondKind::Lane &&
-               region.needs_wave && !region.child_needs_wave &&
+               region.needs_wave && !region.child_needs_wave && !region.wave_insts.empty() &&
                std::ranges::all_of(region.wave_insts,
                                    [&](const IR::Inst* inst) { return IsHoistable(region, *inst); }) &&
                (lds_needs_wave || !HasSharedAccess(region)) && ScalarStateStaysInScope(region);
@@ -924,6 +960,568 @@ private:
             }
         }
         return has_regions && stack.empty();
+    }
+
+    static IR::Value WrittenValue(const IR::Inst& write) {
+        return write.Arg(write.NumArgs() - 1);
+    }
+
+    bool Encloses(int outer, int inner) const {
+        for (int r = inner; r >= 0; r = regions[r].parent) {
+            if (r == outer) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool IsWithin(int region, const std::vector<bool>& chosen) const {
+        for (int r = region; r >= 0; r = regions[r].parent) {
+            if (chosen[r]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    int RegionOf(const IR::Block* block) const {
+        const auto found = region_of.find(block);
+        return found == region_of.end() ? -1 : found->second;
+    }
+
+    bool SameThere(const IR::Value& value, int reader) const {
+        if (value.IsImmediate()) {
+            return true;
+        }
+        const IR::Inst& inst = *value.Inst();
+        for (int r = RegionOf(inst.GetParent()); r >= 0; r = regions[r].parent) {
+            if (regions[r].type == NodeType::Loop && mixed_regions[r] && !Encloses(r, reader)) {
+                return false;
+            }
+        }
+        return Same(inst);
+    }
+
+    struct Place {
+        std::array<s64, 3> lanes{};
+        std::map<const IR::Inst*, s64> shared;
+        s64 at = 0;
+        s64 loose = 0;
+
+        bool operator==(const Place&) const = default;
+
+        bool IsNumber() const {
+            return lanes == std::array<s64, 3>{} && shared.empty() && !loose;
+        }
+
+        s64 Step() const {
+            s64 step = loose;
+            std::ranges::for_each(lanes, [&](s64 one) { step = std::gcd(step, one); });
+            std::ranges::for_each(shared, [&](const auto& term) { step = std::gcd(step, term.second); });
+            return step;
+        }
+
+        static s64 Wrapped(s64 value) {
+            return s64(s32(u32(value)));
+        }
+
+        template <typename F>
+        Place Each(F&& change) const {
+            Place out = *this;
+            out.at = Wrapped(change(at));
+            out.loose = change(loose);
+            std::ranges::for_each(out.lanes, [&](s64& step) { step = Wrapped(change(step)); });
+            std::ranges::for_each(out.shared, [&](auto& term) { term.second = Wrapped(change(term.second)); });
+            std::erase_if(out.shared, [](const auto& term) { return term.second == 0; });
+            return out;
+        }
+
+        Place Times(s64 factor) const {
+            return Each([&](s64 step) { return step * factor; });
+        }
+
+        std::optional<Place> Over(s64 unit) const {
+            const Place out = Each([&](s64 step) { return step / unit; });
+            return out.Times(unit) == *this ? std::optional{out} : std::nullopt;
+        }
+
+        Place Plus(const Place& other, s64 sign) const {
+            Place out = *this;
+            out.at = Wrapped(at + other.at * sign);
+            out.loose = std::gcd(loose, other.loose);
+            for (size_t k = 0; k < lanes.size(); ++k) {
+                out.lanes[k] = Wrapped(lanes[k] + other.lanes[k] * sign);
+            }
+            for (const auto& [value, step] : other.shared) {
+                out.shared[value] = Wrapped(out.shared[value] + step * sign);
+            }
+            std::erase_if(out.shared, [](const auto& term) { return term.second == 0; });
+            return out;
+        }
+    };
+
+    std::pair<s64, s64> RangeOf(const Place& place) const {
+        s64 first = place.at, last = place.at;
+        for (size_t k = 0; k < place.lanes.size(); ++k) {
+            const s64 reach = place.lanes[k] * (s64(workgroup_size[k]) - 1);
+            first += std::min<s64>(reach, 0);
+            last += std::max<s64>(reach, 0);
+        }
+        return {first, last};
+    }
+
+    bool InLoop(const IR::Inst& inst) const {
+        for (int r = RegionOf(inst.GetParent()); r >= 0; r = regions[r].parent) {
+            if (regions[r].type == NodeType::Loop) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static Place Unknown(s64 step = 1) {
+        return {.loose = step};
+    }
+
+    Place PlaceOfRegister(const IR::Inst& read) {
+        const auto writes = reaching_writes.find(&read);
+        if (writes == reaching_writes.end() || !places_open.insert(&read).second) {
+            return Unknown();
+        }
+        const Place place = PlaceOf(WrittenValue(*writes->second.front()));
+        const bool one = std::ranges::all_of(writes->second, [&](const IR::Inst* write) { return place == PlaceOf(WrittenValue(*write)); });
+        places_open.erase(&read);
+        return one ? place : Unknown();
+    }
+
+    std::optional<Place> PlaceOfMath(const IR::Inst& inst) {
+        const auto arg = [&](size_t k) { return PlaceOf(inst.Arg(k)); };
+        const auto by_power = [&](auto&& change) {
+            const Place a = arg(0), b = arg(1);
+            return b.IsNumber() && b.at >= 0 && b.at < 32 ? change(a, s64{1} << b.at) : Unknown();
+        };
+        switch (inst.GetOpcode()) {
+        case IR::Opcode::IAdd32:
+            return arg(0).Plus(arg(1), 1);
+        case IR::Opcode::ISub32:
+            return arg(0).Plus(arg(1), -1);
+        case IR::Opcode::IMul32: {
+            const Place a = arg(0), b = arg(1);
+            return b.IsNumber() ? a.Times(b.at) : a.IsNumber() ? b.Times(a.at) : Unknown();
+        }
+        case IR::Opcode::ShiftLeftLogical32:
+            return by_power([](const Place& a, s64 unit) { return a.Times(unit); });
+        case IR::Opcode::ShiftRightLogical32:
+            return by_power([](const Place& a, s64 unit) { return a.Over(unit).value_or(Unknown()); });
+        case IR::Opcode::BitwiseAnd32: {
+            const Place a = arg(0), b = arg(1);
+            const Place& value = b.IsNumber() ? a : b;
+            const u32 mask = b.IsNumber() ? u32(b.at) : a.IsNumber() ? u32(a.at) : 1;
+            const s64 unit = mask ? s64{1} << std::countr_zero(mask) : 1;
+            return mask == ~u32(unit - 1) && value.Over(unit) ? value : Unknown(unit);
+        }
+        case IR::Opcode::BitFieldSExtract: {
+            const Place a = arg(0), from = arg(1), count = arg(2);
+            if (!a.shared.empty() || a.loose || from != Place{} || !count.IsNumber()) {
+                return Unknown();
+            }
+            const auto [first, last] = RangeOf(a);
+            return first >= 0 && last < s64{1} << (count.at - 1) ? a : Unknown();
+        }
+        default:
+            return std::nullopt;
+        }
+    }
+
+    Place PlaceOf(const IR::Value& value) {
+        if (value.IsImmediate()) {
+            return value.Type() == IR::Type::U32 ? Place{.at = Place::Wrapped(value.U32())} : Unknown();
+        }
+        const IR::Inst& inst = *value.Inst();
+        if (IsRegisterRead(inst.GetOpcode())) {
+            return PlaceOfRegister(inst);
+        }
+        Place place;
+        if (inst.GetOpcode() == IR::Opcode::GetAttributeU32 &&
+            inst.Arg(0).Attribute() == IR::Attribute::LocalInvocationId) {
+            const u32 k = inst.Arg(1).U32();
+            place.lanes[k] = workgroup_size[k] > 1;
+            return place;
+        }
+        if (const auto known = PlaceOfMath(inst); known && *known != Unknown()) {
+            return *known;
+        }
+        place.shared[&inst] = 1;
+        return Same(inst) && !InLoop(inst) ? place : Unknown();
+    }
+
+    enum class Memory { Shared, Buffer, Image, Guest };
+
+    struct Touch {
+        IR::Inst* inst;
+        Memory memory;
+        bool write;
+        bool atomic = false;
+        s64 unit = 0;
+        s64 size = 0;
+    };
+
+    static std::optional<Touch> TouchOf(IR::Inst& inst) {
+        const IR::Opcode op = inst.GetOpcode();
+        const auto from = [&](IR::Opcode first, IR::Opcode last) { return op >= first && op <= last; };
+        const auto dwords = [&](IR::Opcode first) { return 4 * (s64(op) - s64(first) + 1); };
+        const bool load = from(IR::Opcode::LoadBufferU8, IR::Opcode::LoadBufferFormatF32) || op == IR::Opcode::ReadConstBuffer;
+        const bool store = from(IR::Opcode::StoreBufferU8, IR::Opcode::StoreBufferFormatF32);
+        if (IsSharedAccess(op)) {
+            const bool write = IsSharedWrite(inst);
+            const bool atomic = from(IR::Opcode::SharedAtomicIAdd32, IR::Opcode::SharedAtomicCmpSwap64);
+            const bool half = op == IR::Opcode::LoadSharedU16 || op == IR::Opcode::WriteSharedU16;
+            const bool word = op == IR::Opcode::LoadSharedU32 || op == IR::Opcode::WriteSharedU32;
+            return Touch{&inst, Memory::Shared, write, atomic, 1, half ? 2 : word ? 4 : 8};
+        }
+        if (load || store) {
+            Touch touch{&inst, Memory::Buffer, store};
+            if (op == IR::Opcode::ReadConstBuffer) {
+                touch.size = 4;
+            } else if (from(IR::Opcode::LoadBufferU32, IR::Opcode::LoadBufferU32x4)) {
+                touch.size = dwords(IR::Opcode::LoadBufferU32);
+            } else if (from(IR::Opcode::LoadBufferF32, IR::Opcode::LoadBufferF32x4)) {
+                touch.size = dwords(IR::Opcode::LoadBufferF32);
+            } else if (from(IR::Opcode::StoreBufferU32, IR::Opcode::StoreBufferU32x4)) {
+                touch.size = dwords(IR::Opcode::StoreBufferU32);
+            } else if (from(IR::Opcode::StoreBufferF32, IR::Opcode::StoreBufferF32x4)) {
+                touch.size = dwords(IR::Opcode::StoreBufferF32);
+            }
+            touch.unit = touch.size ? 4 : 0;
+            return touch;
+        }
+        if (from(IR::Opcode::BufferAtomicIAdd32, IR::Opcode::BufferAtomicFCmpSwap32)) {
+            return Touch{&inst, Memory::Buffer, true, true};
+        }
+        if (op == IR::Opcode::ImageRead || op == IR::Opcode::ImageWrite) {
+            return Touch{&inst, Memory::Image, op == IR::Opcode::ImageWrite};
+        }
+        if (from(IR::Opcode::ImageAtomicIAdd32, IR::Opcode::ImageAtomicCmpSwap32)) {
+            return Touch{&inst, Memory::Image, true, true};
+        }
+        return op == IR::Opcode::StoreGuestU32 ? std::optional{Touch{&inst, Memory::Guest, true}} : std::nullopt;
+    }
+
+    static bool IsElsewhere(const Touch& a, const Touch& b) {
+        if (a.memory == Memory::Guest || b.memory == Memory::Guest) {
+            return a.memory != Memory::Buffer && b.memory != Memory::Buffer;
+        }
+        if (a.memory != b.memory) {
+            return true;
+        }
+        const IR::Value one = a.inst->Arg(0), two = b.inst->Arg(0);
+        return a.memory != Memory::Shared && one.IsImmediate() && two.IsImmediate() && one.U32() != two.U32();
+    }
+
+    bool MayMeet(const Touch& a, const Touch& b) {
+        if (!(a.write || b.write) || (a.atomic && b.atomic) || IsElsewhere(a, b)) {
+            return false;
+        }
+        const auto place = [&](const Touch& touch) {
+            return PlaceOf(touch.inst->Arg(touch.memory == Memory::Shared ? 0 : 1)).Times(touch.unit);
+        };
+        if (!a.unit || !b.unit) {
+            return true;
+        }
+        const Place one = place(a), two = place(b);
+        if (one.loose || two.loose || one.shared != two.shared) {
+            const s64 step = std::gcd(one.Step(), two.Step());
+            const s64 gap = ((two.at - one.at) % step + step) % step;
+            return gap < a.size || step - gap < b.size;
+        }
+        const auto [first, last] = RangeOf(one);
+        const auto [start, end] = RangeOf(two);
+        if (last + a.size <= start || end + b.size <= first) {
+            return false;
+        }
+        if (one.lanes != two.lanes) {
+            return true;
+        }
+        const s64 across = workgroup_size[0], down = workgroup_size[1], deep = workgroup_size[2];
+        for (s64 z = 1 - deep; z < deep; ++z) {
+            for (s64 y = 1 - down; y < down; ++y) {
+                for (s64 x = 1 - across; x < across; ++x) {
+                    const s64 gap = one.at - two.at + one.lanes[0] * x + one.lanes[1] * y + one.lanes[2] * z;
+                    if ((x || y || z) && gap < b.size && -gap < a.size) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    bool IsCalm(IR::Inst& load, bool back) {
+        const Touch read = *TouchOf(load);
+        const auto quiet = [&](IR::Inst& inst, bool& waited) {
+            waited = inst.GetOpcode() == IR::Opcode::Barrier;
+            const auto touch = TouchOf(inst);
+            return waited || !touch || !touch->write || !MayMeet(*touch, read);
+        };
+        std::unordered_set<IR::Block*> seen;
+        std::vector<IR::Block*> pending;
+        const auto walk = [&](IR::Block* block, bool own) {
+            auto& list = block->Instructions();
+            const auto at = IR::Block::InstructionList::s_iterator_to(load);
+            bool waited = false;
+            if (back) {
+                for (auto it = own ? at : list.end(); it != list.begin() && !waited;) {
+                    if (!quiet(*--it, waited)) {
+                        return false;
+                    }
+                }
+            } else {
+                for (auto it = own ? std::next(at) : list.begin(); it != list.end() && !waited; ++it) {
+                    if (!quiet(*it, waited)) {
+                        return false;
+                    }
+                }
+            }
+            for (IR::Block* next : waited ? std::span<IR::Block* const>{} : back ? block->ImmPredecessors() : block->ImmSuccessors()) {
+                if (seen.insert(next).second) {
+                    pending.push_back(next);
+                }
+            }
+            return true;
+        };
+        if (!walk(load.GetParent(), true)) {
+            return false;
+        }
+        while (!pending.empty()) {
+            IR::Block* const block = pending.back();
+            pending.pop_back();
+            if (!walk(block, false)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool IsSame(IR::Inst& inst) {
+        if (IsRegisterRead(inst.GetOpcode())) {
+            const auto writes = reaching_writes.find(&inst);
+            return writes != reaching_writes.end() &&
+                   std::ranges::none_of(writes->second, [&](const auto* write) { return mixed_writes.contains(write); });
+        }
+        const auto touch = TouchOf(inst);
+        const bool load = touch && !touch->write && touch->memory != Memory::Image;
+        if (load && !(IsCalm(inst, true) && IsCalm(inst, false))) {
+            return false;
+        }
+        if (const auto own = uniformity.OwnUniformity(inst); own && !load) {
+            return *own;
+        }
+        for (size_t arg = 0; arg < inst.NumArgs(); ++arg) {
+            if (!SameThere(inst.Arg(arg), RegionOf(inst.GetParent()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool Same(const IR::Inst& inst) const {
+        return !mixed_values.contains(&inst);
+    }
+
+    bool LoopIsMixed(int loop) const {
+        if (!SameThere(Unwrapped(syntax[regions[loop].close].data.repeat.cond), loop)) {
+            return true;
+        }
+        for (size_t r = 0; r < regions.size(); ++r) {
+            for (const size_t b : regions[r].breaks) {
+                if (BreakTarget(b, int(r)) != loop) {
+                    continue;
+                }
+                if (!SameThere(Unwrapped(syntax[b].data.break_node.cond), int(r))) {
+                    return true;
+                }
+                for (int inner = int(r); inner != loop; inner = regions[inner].parent) {
+                    if (mixed_regions[inner]) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    bool HasExchange(const Region& region) {
+        return std::ranges::any_of(SubtreeBlocks(region), [&](const IR::Block* block) {
+            return std::ranges::any_of(block->Instructions(), [&](const IR::Inst& inst) {
+                return NeedsWave(inst) || (inst.GetOpcode() == IR::Opcode::Ballot && MaskNeedsWave(inst, true));
+            });
+        });
+    }
+
+    void FindUniformRegions() {
+        for (size_t r = 0; r < regions.size(); ++r) {
+            for (const size_t b : regions[r].blocks) {
+                region_of.try_emplace(BlockAt(b), int(r));
+            }
+        }
+        mixed_regions.assign(regions.size(), false);
+        freed_regions.assign(regions.size(), false);
+        for (const IR::Block* block : program.blocks) {
+            for (const IR::Inst& inst : block->Instructions()) {
+                if (RegisterKey(inst) && !IsRegisterRead(inst.GetOpcode())) {
+                    ForEachReachedRead(inst, [&](const IR::Inst* read) { reaching_writes[read].push_back(&inst); });
+                }
+            }
+        }
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (IR::Block* block : program.blocks) {
+                for (IR::Inst& inst : block->Instructions()) {
+                    if (Same(inst) && !IsSame(inst)) {
+                        mixed_values.insert(&inst);
+                        changed = true;
+                    }
+                }
+            }
+            for (size_t r = 0; r < regions.size(); ++r) {
+                const bool mixed = regions[r].type == NodeType::If
+                                       ? !SameThere(Unwrapped(syntax[regions[r].open].data.if_node.cond), regions[r].parent)
+                                       : LoopIsMixed(int(r));
+                if (mixed && !mixed_regions[r]) {
+                    mixed_regions[r] = changed = true;
+                }
+            }
+            for (const IR::Block* block : program.blocks) {
+                const int region = RegionOf(block);
+                const bool apart = IsWithin(region, mixed_regions);
+                for (const IR::Inst& inst : block->Instructions()) {
+                    const bool write = RegisterKey(inst) && !IsRegisterRead(inst.GetOpcode());
+                    if (write && !mixed_writes.contains(&inst) && (apart || !SameThere(WrittenValue(inst), region))) {
+                        mixed_writes.insert(&inst);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        for (size_t r = 0; r < regions.size(); ++r) {
+            const bool kept = mixed_regions[r] || NeedsWriteOrder(regions[r]);
+            freed_regions[r] = regions[r].divergent && !kept && HasExchange(regions[r]);
+            regions[r].divergent = regions[r].divergent && kept;
+            if (!regions[r].divergent) {
+                const auto& node = syntax[regions[r].open];
+                program.uniform_merges.insert(regions[r].type == NodeType::If ? node.data.if_node.merge
+                                                                              : node.data.loop.merge);
+            }
+        }
+    }
+
+    bool WasOrdered(const IR::Block* block) const {
+        return program.runs_waterfalls_once || IsWithin(RegionOf(block), freed_regions);
+    }
+
+    std::vector<Touch> TouchesBefore(const Touch& later, IR::Block* start, IR::Block::iterator end, const IR::Block* gate) {
+        std::vector<Touch> found;
+        std::vector<std::pair<IR::Block*, bool>> pending;
+        std::set<std::pair<IR::Block*, bool>> seen;
+        const auto walk = [&](IR::Block* block, IR::Block::iterator from, bool counts) {
+            for (auto it = from; it != block->begin();) {
+                --it;
+                if (it->GetOpcode() == IR::Opcode::Barrier) {
+                    return;
+                }
+                if (const auto touch = counts ? TouchOf(*it) : std::nullopt; touch && MayMeet(*touch, later)) {
+                    found.push_back(*touch);
+                }
+            }
+            for (IR::Block* before : block->ImmPredecessors()) {
+                const std::pair next{before, counts || (gate ? block == gate : WasOrdered(before))};
+                if (seen.insert(next).second) {
+                    pending.push_back(next);
+                }
+            }
+        };
+        walk(start, end, !gate && WasOrdered(later.inst->GetParent()));
+        while (!pending.empty()) {
+            const auto [block, counts] = pending.back();
+            pending.pop_back();
+            walk(block, block->end(), counts);
+        }
+        return found;
+    }
+
+    IR::Block* EntryOf(int region) const {
+        IR::Block* const header = BlockAt(regions[region].open - 1);
+        if (regions[region].type == NodeType::If) {
+            return header;
+        }
+        const auto outside = [&](const IR::Block* block) { return !Encloses(region, RegionOf(block)); };
+        const auto entry = std::ranges::find_if(header->ImmPredecessors(), outside);
+        ASSERT(entry != header->ImmPredecessors().end() && (*entry)->ImmSuccessors().size() == 1);
+        return *entry;
+    }
+
+    void WaitInLoops(const std::vector<Touch>& touches) {
+        for (size_t r = 0; r < regions.size(); ++r) {
+            if (regions[r].type != NodeType::Loop || !freed_regions[r]) {
+                continue;
+            }
+            IR::Block* const header = BlockAt(regions[r].open - 1);
+            const auto inside = [&](const Touch& touch) { return Encloses(int(r), RegionOf(touch.inst->GetParent())); };
+            const auto meets = [&](const Touch& later) {
+                const auto at = IR::Block::InstructionList::s_iterator_to(*later.inst);
+                return inside(later) && std::ranges::any_of(TouchesBefore(later, later.inst->GetParent(), at, header), inside);
+            };
+            if (std::ranges::any_of(touches, meets)) {
+                IR::IREmitter ir{*header, header->begin()};
+                ir.Barrier();
+            }
+        }
+    }
+
+    void KeepMixedLoops(const std::vector<Touch>& touches) {
+        for (size_t r = 0; r < regions.size(); ++r) {
+            const int parent = regions[r].parent;
+            if (!mixed_regions[r] || !IsWithin(parent, freed_regions) || IsWithin(parent, mixed_regions)) {
+                continue;
+            }
+            const auto inside = [&](int region, const Touch& touch) { return Encloses(region, RegionOf(touch.inst->GetParent())); };
+            for (size_t loop = r; loop < regions.size(); ++loop) {
+                if (regions[loop].type != NodeType::Loop || !Encloses(int(r), int(loop))) {
+                    continue;
+                }
+                const IR::Block* const header = BlockAt(regions[loop].open - 1);
+                regions[r].needs_wave |= std::ranges::any_of(touches, [&](const Touch& later) {
+                    const auto at = IR::Block::InstructionList::s_iterator_to(*later.inst);
+                    return inside(int(r), later) &&
+                           std::ranges::any_of(TouchesBefore(later, later.inst->GetParent(), at, header), [&](const Touch& before) { return inside(int(r), before); });
+                });
+            }
+        }
+    }
+
+    void KeepLanesInOrder() {
+        std::vector<Touch> touches;
+        for (IR::Block* block : program.blocks) {
+            for (IR::Inst& inst : block->Instructions()) {
+                if (const auto touch = TouchOf(inst); touch && !(lds_needs_wave && touch->memory == Memory::Shared)) {
+                    touches.push_back(*touch);
+                }
+            }
+        }
+        KeepMixedLoops(touches);
+        WaitInLoops(touches);
+        for (const Touch& later : touches) {
+            int mixed = -1;
+            for (int r = RegionOf(later.inst->GetParent()); r >= 0; r = regions[r].parent) {
+                mixed = mixed_regions[r] ? r : mixed;
+            }
+            IR::Block* const block = mixed < 0 ? later.inst->GetParent() : EntryOf(mixed);
+            const auto at = mixed < 0 ? IR::Block::InstructionList::s_iterator_to(*later.inst) : block->end();
+            if (!TouchesBefore(later, block, at, nullptr).empty()) {
+                IR::IREmitter ir{*block, at};
+                ir.Barrier();
+            }
+        }
     }
 
     CondKind Kind(const IR::U1& cond) {
@@ -1891,7 +2489,7 @@ private:
                     if (inst.GetOpcode() != IR::Opcode::Ballot) {
                         continue;
                     }
-                    if (MaskNeedsWave(inst)) {
+                    if (MaskNeedsWave(inst, !fast_code)) {
                         WalkMask(inst, [](const IR::Inst&) { return false; }, &wave_masks);
                     } else {
                         candidates.push_back(&inst);
@@ -2022,7 +2620,9 @@ private:
     IR::AbstractSyntaxList& syntax;
     WaveUniformity uniformity;      // the same in the whole workgroup
     WaveUniformity wave_uniformity; // the same in every lane of each wave
+    const std::array<u32, 3> workgroup_size;
     const bool lds_needs_wave;
+    const bool fast_code;
     const bool force_fallback; // GCN_COMPILE_WAVE64_FALLBACK (tests)
     std::vector<Region> regions;
     std::unordered_set<const IR::Inst*> mask_values;
@@ -2042,6 +2642,12 @@ private:
     std::unordered_map<const IR::Block*, int> innermost; // the region a block is directly in
     std::unordered_set<u32> wave_gotos;                   // FindWaveGotos
     std::optional<WaveUniformity> late_wave_uniformity;   // wave_uniformity knowing wave_gotos
+    std::unordered_map<const IR::Block*, int> region_of;
+    std::unordered_set<const IR::Inst*> mixed_values;
+    std::unordered_map<const IR::Inst*, std::vector<const IR::Inst*>> reaching_writes;
+    std::unordered_set<const IR::Inst*> mixed_writes;
+    std::unordered_set<const IR::Inst*> places_open;
+    std::vector<bool> mixed_regions, freed_regions;
     bool lanes_may_end = false;
     std::vector<std::pair<size_t, int>> ends; // Return / Unreachable nodes in regions, their region
     IR::VirtualReg running{};      // lanes_may_end: the lane has not ended (PredicateEnd)
@@ -2060,7 +2666,7 @@ void PredicateWave64Pass(IR::Program& program, const RuntimeInfo& runtime_info,
         num_threads <= 32) {
         return;
     }
-    Pass{program, num_threads, profile.wave64_force_fallback}.Run();
+    Pass{program, runtime_info.hw.cs.workgroup_size, num_threads, profile}.Run();
 }
 
 } // namespace Shader::Optimization

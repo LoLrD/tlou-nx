@@ -54,6 +54,7 @@ static std::vector<IR::Block*> FindUniformBlocks(const IR::Program& program,
             }
             // a predicated if runs in every invocation (predicate_wave64_pass.cpp)
             const bool divergent = !program.predicated_merges.contains(node.data.if_node.merge) &&
+                                   !program.uniform_merges.contains(node.data.if_node.merge) &&
                                    !uniformity.IsUniform(cond);
             conditionals.push_back({node.data.if_node.merge, divergent});
             divergence_depth += static_cast<u32>(divergent);
@@ -66,12 +67,14 @@ static std::vector<IR::Block*> FindUniformBlocks(const IR::Program& program,
             break;
         case Type::Loop:
             // a predicated loop iterates in every invocation until none runs it any more
-            if (!program.predicated_merges.contains(node.data.loop.merge)) {
+            if (!program.predicated_merges.contains(node.data.loop.merge) &&
+                !program.uniform_merges.contains(node.data.loop.merge)) {
                 loops.push_back(node.data.loop.merge);
             }
             break;
         case Type::Repeat:
-            if (program.predicated_merges.contains(node.data.repeat.merge)) {
+            if (program.predicated_merges.contains(node.data.repeat.merge) ||
+                program.uniform_merges.contains(node.data.repeat.merge)) {
                 break;
             }
             if (loops.empty() || loops.back() != node.data.repeat.merge) {

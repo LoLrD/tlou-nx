@@ -24,6 +24,8 @@ struct Program {
     // predicated mode. Every invocation of the workgroup runs their blocks (outside the real
     // branches nested in them).
     std::unordered_set<const Block*> predicated_merges;
+    std::unordered_set<const Block*> uniform_merges;
+    bool runs_waterfalls_once{};
     // PS4Recomp (predicate_wave64_pass.cpp): the blocks of predicated ifs and loops (outside the
     // branches nested in them), and their ballots that stay per subgroup (no exchange needed)
     std::unordered_set<const Block*> predicated_blocks;
