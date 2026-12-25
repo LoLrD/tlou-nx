@@ -2563,6 +2563,8 @@ static unsigned g_banjo_flags2 = 0;
 extern "C" void nv50_ir_set_banjo_flags2(unsigned flags) { g_banjo_flags2 = flags; }
 extern "C" unsigned nv50_ir_get_banjo_flags2() { return g_banjo_flags2; }
 static const unsigned WIDE_READS = 8;
+static const unsigned TRIPLES = 64;
+static const int REST_SLOT = 2;
 static uint32_t g_wide_buffers = 0;
 extern "C" uint32_t nv50_ir_take_wide_buffers() { const uint32_t taken = g_wide_buffers; g_wide_buffers = 0; return taken; }
 namespace nv50_ir {
@@ -3567,11 +3569,12 @@ wideAllowed(const Program *prog, const Value *address, int bytes)
    } else if (add->src(at ^ 1).isIndirect(0)) {
       return false;
    }
-   const int first = prog->driver->io.bufInfoBase, offset = base->reg.data.offset;
-   if (base->reg.file != FILE_MEMORY_CONST || base->reg.fileIndex != prog->driver->io.auxCBSlot || offset < first ||
+   const bool rest = base->reg.fileIndex == REST_SLOT;
+   const int first = rest ? 0 : prog->driver->io.bufInfoBase, offset = base->reg.data.offset;
+   if (base->reg.file != FILE_MEMORY_CONST || (!rest && base->reg.fileIndex != prog->driver->io.auxCBSlot) || offset < first ||
        offset >= first + 16 * 16 || ((offset - first) & 15) || (1 << MIN2(lowZeros(add->src(at), 0), 30)) < bytes)
       return false;
-   g_wide_buffers |= 1u << ((offset - first) / 16);
+   g_wide_buffers |= 1u << ((offset - first) / 16 + (rest ? 16 : 0));
    return true;
 }
 
@@ -3584,13 +3587,16 @@ MemoryOpt::combineLd(Record *rec, Instruction *ld)
    int sizeLd = typeSizeof(ld->dType);
    int size = sizeRc + sizeLd;
    int d, j;
+   const bool triple = (g_banjo_flags2 & TRIPLES) && size == 12 && ld->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL;
 
+   if (triple)
+      size = 16;
    if (!prog->getTarget()->
        isAccessSupported(ld->getSrc(0)->reg.file, typeOfSize(size)))
       return false;
    // no unaligned loads
    if (((size == 0x8) && (MIN2(offLd, offRc) & 0x7)) ||
-       ((size == 0xc) && (MIN2(offLd, offRc) & 0xf)))
+       ((size == 0xc || triple) && (MIN2(offLd, offRc) & 0xf)))
       return false;
    const bool wide = (g_banjo_flags2 & WIDE_READS) && ld->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL && rec->rel[0] &&
       !rec->rel[1] && ld->cache == CACHE_CA && rec->insn->cache == CACHE_CA && wideAllowed(prog, rec->rel[0], size);
@@ -3600,6 +3606,8 @@ MemoryOpt::combineLd(Record *rec, Instruction *ld)
    // banjo-nx (2026-10-18): nor are global ones in any stage (GlobalOffsetFold: a storage buffer's words at
    // address + 4k, the address 4-byte aligned only)
    if ((banjoFlags & 2) && ld->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL && rec->rel[0] && !wide)
+      return false;
+   if (triple && !wide)
       return false;
 
    assert(sizeRc + sizeLd <= 16 && offRc != offLd);
@@ -3631,6 +3639,8 @@ MemoryOpt::combineLd(Record *rec, Instruction *ld)
       sizeLd -= ld->getDef(j)->reg.size;
       rec->insn->setDef(d, ld->getDef(j));
    }
+   if (triple)
+      rec->insn->setDef(rec->insn->defCount(), new_LValue(func, FILE_GPR));
 
    rec->size = size;
    rec->insn->getSrc(0)->reg.size = size;
@@ -5740,6 +5750,9 @@ DeadCodeElim::checkSplitLoad(Instruction *ld1)
       if (!ld1->getDef(d)->refCount() && ld1->getDef(d)->reg.data.id < 0)
          mask &= ~(1 << d);
    if (mask == 0xffffffff)
+      return;
+   if ((g_banjo_flags2 & TRIPLES) && ld1->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL && ld1->dType == TYPE_B128 &&
+       d == 4 && __builtin_popcount(~mask) == 1)
       return;
 
    addr1 = ld1->getSrc(0)->reg.data.offset;

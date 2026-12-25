@@ -227,6 +227,12 @@ A skinning shader: 13 loads for a bone became 4, 69 instructions of the loop bec
 became 227. Checked with an interpreter over the printed IR (`UAM_IR_DEBUG=1`), 400 random vertices of each of the four skinning
 shaders: the same words stored.
 
+tlou: **Wide reads past buffer 16 and rows of three words** (`mesa-imported/codegen/nv50_ir_peephole.cpp`). `wideAllowed` also
+knows an address read from uniform buffer 1, so `Result::wide` has bits 16 to 31. With `triples` of `compileWide` three words of
+a row that starts at a multiple of 16 are one load of 16 bytes, the fourth register is spare; `DeadCodeElim` leaves such a load
+whole. The packer asks for it only where a shader has more than 16 storage buffers, the cloth and the hair: 36 % and 41 % fewer
+loads.
+
 tlou: **Reads stay on their side of a barrier** (`mesa-imported/glsl/opt_tree_grafting.cpp`). The pass puts an expression where its
 only use is, and `barrier()` did not stop it: a read of shared memory or of a storage buffer could move past the barrier, where
 another part of the group may have written the word already. The branch of `?:` used to end the block before that; with one select

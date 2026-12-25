@@ -35,7 +35,7 @@ Result compile(Stage stage, const char* glsl);
 // a compile something waits on; about a quarter of a pixel shader's full compile time. Vertex shaders are the same.
 Result compileFast(Stage stage, const char* glsl);
 // tlou: compile() with neighbouring words of a storage buffer read by one load of 8 or 16 bytes and ?: as one select, see PATCHES.md
-Result compileWide(Stage stage, const char* glsl, bool selects = true);
+Result compileWide(Stage stage, const char* glsl, bool selects = true, bool triples = false);
 
 // banjo-nx (2026-10-18): banjo-nx's codegen passes (nv50_ir_peephole.cpp): 1 PRMT byte moves, 2 the storage buffer
 // offset fold, 4 the shift distribution, 8 the fragment input interpolation cache, 16 choose per fragment shader

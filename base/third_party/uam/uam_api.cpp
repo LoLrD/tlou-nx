@@ -76,11 +76,11 @@ Result compileFast(Stage stage, const char* glsl) {
 extern "C" unsigned nv50_ir_get_banjo_flags2();
 extern "C" uint32_t nv50_ir_take_wide_buffers();
 
-Result compileWide(Stage stage, const char* glsl, bool selects) {
-    constexpr unsigned WIDE_READS = 8, SELECTS = 16, FLAT_GRADIENTS = 32;
+Result compileWide(Stage stage, const char* glsl, bool selects, bool triples) {
+    constexpr unsigned WIDE_READS = 8, SELECTS = 16, FLAT_GRADIENTS = 32, TRIPLES = 64;
     const unsigned flags = nv50_ir_get_banjo_flags2();
     nv50_ir_take_wide_buffers();
-    nv50_ir_set_banjo_flags2(flags | WIDE_READS | FLAT_GRADIENTS | (selects ? SELECTS : 0));
+    nv50_ir_set_banjo_flags2(flags | WIDE_READS | FLAT_GRADIENTS | (selects ? SELECTS : 0) | (triples ? TRIPLES : 0));
     Result r = compile(stage, glsl);
     nv50_ir_set_banjo_flags2(flags);
     r.wide = nv50_ir_take_wide_buffers();
