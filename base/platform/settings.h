@@ -37,6 +37,7 @@ extern "C" {
     X(SYSTEM, FAST_PIXELS, SWITCH, "1", "Switch: use the second, faster code of pixel shaders, with small tables of game memory in constants") \
     X(SYSTEM, SHADERS_KEPT, NUMBER, "3000", "Switch: with more shaders than this in memory those unused for shaders_idle frames leave it, the oldest first, 0 keeps them all") \
     X(SYSTEM, FAST_SOUND, SWITCH, "1", "Decode the sound of the game with vector instructions, the samples are the same") \
+    X(SYSTEM, IDLE_SLEEP, SWITCH, "1", "Let the threads of the game sleep until there is work instead of looking for it again and again, for games that say when it comes") \
     X(SYSTEM, FAST_MOVIES, SWITCH, "1", "Switch: the video unit plays the movies, off leaves them to the processor") \
     X(SYSTEM, SHADERS_IDLE, NUMBER, "1800", "Switch: how many frames a shader is unused before it may leave memory") \
     X(SYSTEM, LIGHT_CACHE, SWITCH, "1", "Switch: write the processor cache back without dropping it, and only the first megabyte of a buffer without an end") \

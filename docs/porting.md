@@ -46,6 +46,7 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 | `replaced.txt` | address of a function you write yourself |
 | `patches.txt` | address, old bytes, new bytes |
 | `ordered.txt` | start and end of code that needs the memory order of the PS4 |
+| `idle.txt` | address of a `pause` in a loop that waits for work; `natives` calls `guest_work` when work comes |
 
 `games/<name>/natives` is C linked into the program. It must define all of these; empty bodies and lists are fine to begin with:
 

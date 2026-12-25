@@ -30,6 +30,7 @@ class World:
         self.unsupported = defaultdict(list)
         self.setters = {}
         self.replaced: frozenset[int] = frozenset()
+        self.idle: frozenset[int] = frozenset()
         self.info = InstructionInfoFactory()
         self.stubs: dict[int, str] = {}
         self.missing: set[int] = set()

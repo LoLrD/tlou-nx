@@ -20,6 +20,7 @@ import emit
 import flow
 import image as images
 import test_translator as single
+from generate import addresses
 from world import WRITES, World
 
 STATES = 12
@@ -269,6 +270,7 @@ void guest_int(Thread *c, u64 at, int number) { abort(); }
 _Noreturn void guest_trap(Thread *c, u64 at) { abort(); }
 _Noreturn void guest_missing(Thread *c, u64 at, const char *what) { abort(); }
 void guest_pause(Thread *c) {}
+void guest_idle(Thread *c) {}
 u64 guest_tsc(void) { return 0; }
 void guest_set_mxcsr(Thread *c, u32 value) {}
 Ret guest_stub(const char *name, u64 a, u64 b, u64 c, u64 d) { return (Ret){0}; }
@@ -290,7 +292,9 @@ Ret guest_stub(const char *name, u64 a, u64 b, u64 c, u64 d) { return (Ret){0}; 
     (args.work / "x86.c").write_text(x86)
     generated = sorted((ROOT / "out" / "mac" / "obj" / "generated").glob("code_*.o")) + [ROOT / "out" / "mac" / "obj" / "generated" / name for name in ("image.S.o", "stubs.c.o")]
     includes = [f"-I{ROOT / folder}" for folder in ("base/recomp", "base/runtime", "base/platform", "generated")]
-    jobs = [subprocess.Popen(["clang", "-O1", "-std=gnu11", "-w", "-DHOST_MAC=1", *includes, "-Xclang", "-no-enable-noundef-analysis", "-Wl,-dead_strip",
+    replaced = [world.name(start) for start in addresses(game.folder / "config" / "replaced.txt")]
+    aliases = [f"-Wl,-alias,_{name}_original,_{name}" for name in sorted(replaced)]
+    jobs = [subprocess.Popen(["clang", "-O1", "-std=gnu11", "-w", "-DHOST_MAC=1", *includes, "-Xclang", "-no-enable-noundef-analysis", "-Wl,-dead_strip", *aliases,
                               "-o", args.work / "arm", args.work / "arm.c", *generated]),
             subprocess.Popen(["clang", "-arch", "x86_64", "-O1", "-w", "-o", args.work / "x86", args.work / "x86.c"])]
     if any(job.wait() for job in jobs):

@@ -14,7 +14,7 @@ from world import REGION, World
 
 BUCKET = 15
 WORLD: World | None = None
-SHARED = re.compile(r"__atomic_|guest_pause\(|GUEST_[SL]FENCE\(")
+SHARED = re.compile(r"__atomic_|guest_(?:pause|idle)\(|GUEST_[SL]FENCE\(")
 PLAIN = re.compile(r"\b(LW?|S)(8|16|32|64)\(")
 REFERENCE = re.compile(r"\b(f_[0-9a-f]{7}(?:_original)?|imp_\w+|f_missing_\w+)\b")
 HEAD = '#include "guest.h"\n#include "regions.h"\n\n'
@@ -28,10 +28,11 @@ def write(path: Path, text: str) -> bool:
     return True
 
 
-def prepare(executable: Path, names: Path, replaced: frozenset[int], patches: Path | None, ordered: list[tuple[int, int]], loose: list[int] | None = None) -> None:
+def prepare(executable: Path, names: Path, replaced: frozenset[int], idle: frozenset[int], patches: Path | None, ordered: list[tuple[int, int]], loose: list[int] | None = None) -> None:
     global WORLD
     WORLD = World(images.load(executable, patches), names, loose)
     WORLD.replaced = replaced
+    WORLD.idle = idle
     WORLD.ordered = ordered
 
 
@@ -43,6 +44,11 @@ def translate(start: int) -> str:
     if SHARED.search(text) or any(low <= start < high for low, high in world.ordered):
         text = PLAIN.sub(lambda found: f"{'SO' if found[1] == 'S' else 'LA'}{found[2]}(", text)
     return text
+
+
+def addresses(path: Path | None) -> frozenset[int]:
+    lines = path.read_text().splitlines() if path else []
+    return frozenset(int(line.split()[0], 16) for line in lines if line.strip())
 
 
 def ranges(path: Path | None) -> list[tuple[int, int]]:
@@ -116,15 +122,15 @@ def main() -> int:
     parser.add_argument("output", type=Path)
     parser.add_argument("--names", type=Path, default=Path(__file__).resolve().parent.parent / "runtime" / "names.txt")
     parser.add_argument("--replaced", type=Path)
+    parser.add_argument("--idle", type=Path)
     parser.add_argument("--patches", type=Path)
     parser.add_argument("--ordered", type=Path)
     parser.add_argument("--jobs", type=int, default=6)
     args = parser.parse_args()
     begin = time.time()
-    lines = args.replaced.read_text().splitlines() if args.replaced else []
-    replaced = frozenset(int(line.split()[0], 16) for line in lines if line.strip())
+    replaced, idle = addresses(args.replaced), addresses(args.idle)
     ordered = ranges(args.ordered)
-    prepare(args.executable, args.names, replaced, args.patches, ordered)
+    prepare(args.executable, args.names, replaced, idle, args.patches, ordered)
     buckets = defaultdict(list)
     for start in sorted(WORLD.functions):
         buckets[start >> BUCKET].append(start)
@@ -134,7 +140,7 @@ def main() -> int:
     tables(WORLD, folder)
     jobs = [(number, starts, folder) for number, starts in sorted(buckets.items(), key=lambda item: -len(item[1]))]
     unsupported, missing, changed = defaultdict(list), set(), 0
-    with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(args.executable, args.names, replaced, args.patches, ordered, WORLD.loose)) as pool:
+    with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(args.executable, args.names, replaced, idle, args.patches, ordered, WORLD.loose)) as pool:
         for result in pool.map(bucket, jobs, chunksize=2):
             changed += result["changed"]
             missing.update(result["missing"])

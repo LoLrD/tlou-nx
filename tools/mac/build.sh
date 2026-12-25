@@ -12,7 +12,7 @@ start="$(date +%s)"
 if [ -n "${GENERATE:-}" ]; then
   build_queue "translate and build $GAME $TARGET"
   nice -n 10 ../venv/bin/python base/recomp/generate.py "$DISC_DATA/eboot.bin" generated \
-    --replaced "$GAME_FOLDER/config/replaced.txt" --patches "$GAME_FOLDER/config/patches.txt" --ordered "$GAME_FOLDER/config/ordered.txt" --jobs 3
+    --replaced "$GAME_FOLDER/config/replaced.txt" --idle "$GAME_FOLDER/config/idle.txt" --patches "$GAME_FOLDER/config/patches.txt" --ordered "$GAME_FOLDER/config/ordered.txt" --jobs 3
 fi
 python3 tools/configure.py "$TARGET" ${CONFIGURE_ARGS:-}
 steps="$(ninja -C "out/$TARGET" -n "$@" | grep -c '^\[' || true)"

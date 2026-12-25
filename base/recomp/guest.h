@@ -29,7 +29,7 @@ typedef i64 VSQ __attribute__((vector_size(16)));
 typedef struct Thread {
     u64 fs;
     u32 mxcsr;
-    u32 pauses;
+    u32 pauses, idle, seen;
     void *fiber;
     void *host;
 } Thread;
@@ -49,6 +49,7 @@ void guest_int(Thread *c, u64 at, int number);
 _Noreturn void guest_trap(Thread *c, u64 at);
 _Noreturn void guest_missing(Thread *c, u64 at, const char *what);
 void guest_pause(Thread *c);
+void guest_idle(Thread *c);
 u64 guest_tsc(void);
 void guest_set_mxcsr(Thread *c, u32 value);
 

@@ -59,6 +59,7 @@ Ret guest_call_at(u64 rsp, Thread *context, GuestFn *function, u64 a, u64 b, u64
 void threads_print(void);
 
 void lock_take(u32 *word);
+void guest_work(bool one);
 void lock_give(u32 *word);
 
 Queue *queue_create(const char *name);

@@ -1250,7 +1250,7 @@ HANDLERS: dict[str, Callable[[Emitter, Instruction, str], list[str]]] = {
     "NOT": negate, "SHL": shift, "SAL": shift, "SHR": shift, "SAR": shift, "ROL": rotate, "ROR": rotate, "SHLD": double_shift,
     "SHRD": double_shift, "IMUL": multiply, "MUL": multiply, "DIV": divide, "IDIV": divide, "XCHG": exchange, "XADD": exchange_add,
     "CMPXCHG": compare_exchange, "CMPXCHG16B": compare_exchange_pair, "BSWAP": byte_swap, "INT": interrupt, "INT3": interrupt,
-    "INT1": interrupt, "UD2": interrupt, "RDTSC": clock, "PAUSE": lambda e, ins, name: ["guest_pause(c);"],
+    "INT1": interrupt, "UD2": interrupt, "RDTSC": clock, "PAUSE": lambda e, ins, name: ["guest_idle(c);" if ins.ip in e.world.idle else "guest_pause(c);"],
     "VDPPS": dot, "VPTEST": test_vector, "VINSERTPS": insert_lane, "VEXTRACTPS": extract_lane, "VMOVDDUP": duplicate,
     "VCVTPH2PS": packed_precision, "VCVTPS2PD": packed_precision, "VCVTPD2PS": packed_precision, "VCVTDQ2PD": packed_precision,
     "VLDMXCSR": control_word, "VSTMXCSR": control_word, "VCVTSS2SD": change_precision, "VCVTSD2SS": change_precision,

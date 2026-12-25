@@ -4,6 +4,7 @@
 #include <string.h>
 
 enum { DEFAULT_STACK = 1 << 20, SMALLEST_STACK = 64 << 10, TLS_AFTER = 256, DEFAULT_PRIORITY = 700 };
+enum { IDLE_LOOKS = 16, IDLE_NS = 1000000 };
 enum { KIND_ERRORCHECK = 1, KIND_RECURSIVE = 2, KIND_NORMAL = 3, KIND_ADAPTIVE = 4 };
 
 typedef struct {
@@ -137,6 +138,26 @@ void guest_pause(Thread *c) {
         return;
     }
     host_sleep(20000);
+}
+
+static u32 work, idlers;
+
+void guest_idle(Thread *c) {
+    u32 now = __atomic_load_n(&work, __ATOMIC_SEQ_CST);
+    if (!option(SET_IDLE_SLEEP)) return guest_pause(c);
+    if (now != c->seen) c->seen = now, c->idle = 0;
+    if (++c->idle < IDLE_LOOKS) {
+        __asm__ volatile("yield");
+        return;
+    }
+    __atomic_add_fetch(&idlers, 1, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&work, __ATOMIC_SEQ_CST) == now) host_wait(&work, now, IDLE_NS);
+    __atomic_sub_fetch(&idlers, 1, __ATOMIC_SEQ_CST);
+}
+
+void guest_work(bool one) {
+    __atomic_add_fetch(&work, 1, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&idlers, __ATOMIC_SEQ_CST)) host_wake(&work, !one);
 }
 
 void guest_set_mxcsr(Thread *c, u32 value) {
