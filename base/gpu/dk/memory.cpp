@@ -97,7 +97,7 @@ u64 mapped_chunks, image_bytes, arena_count;
 bool lists_known, light_cache;
 constexpr u32 PASSED = 2 * sizeof(Stamp), LOOKED = 3 * sizeof(Stamp), SAMPLES = 4 * sizeof(Stamp), MOST_SAMPLES = 4096 / sizeof(Stamp) - 4;
 constexpr u32 UNCACHED = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached;
-constexpr u64 RAISE_NS = 2000000000, STOPPING_NS = 10000000000;
+constexpr u64 RAISE_NS = 2000000000, STOPPING_NS = 10000000000, HUNG_NS = 4000000000;
 
 void take(u32 *lock) {
     u32 seen = 0;
@@ -245,8 +245,21 @@ void batch_check(const Batch *batch) {
     calls_stopped(stopped);
 }
 
+void batch_wait(Batch *batch) {
+    u32 before = 0, waited = 0;
+    DkResult result;
+    while ((result = dkFenceWait(&batch->fence, HUNG_NS)) == DkResult_Timeout) {
+        u32 passed = ((const volatile Stamp *)(batch->stamps.cpu + PASSED))->value;
+        waited = passed == before ? waited + 1 : 1;
+        before = passed;
+        say("GPU batch %llu: %u of %u calls after %llu more seconds", batch->number, passed - batch->first_call, batch->last_call - batch->first_call, HUNG_NS / 1000000000);
+        if (waited > 1) batch_check(batch);
+    }
+    if (result != DkResult_Success) say("GPU batch %llu did not finish", batch->number);
+}
+
 void batch_finish(Batch *batch) {
-    if (dkFenceWait(&batch->fence, -1) != DkResult_Success) say("GPU batch %llu did not finish", batch->number);
+    batch_wait(batch);
     if (dkQueueIsInErrorState(queue)) batch_check(batch);
     const volatile Stamp *stamps = (const volatile Stamp *)batch->stamps.cpu;
     u64 from = std::max((u64)stamps[0].time, gpu_last), to = stamps[1].time;
@@ -790,6 +803,11 @@ void gpu_watch(void) {
     watching = true;
     watching_together = !watching_together;
     gpu_stamp(0, 0, 0, 0);
+}
+
+void render_stuck(void) {
+    const Batch *batch = submitting;
+    say("stuck: GPU batches made %llu, sent %u, done %llu%s", batch_number - 1, __atomic_load_n(&sent_count, __ATOMIC_ACQUIRE), batch_done(), batch ? ", one is on its way to the GPU" : "");
 }
 
 u64 render_busy(void) { return __atomic_load_n(&gpu_busy, __ATOMIC_RELAXED); }

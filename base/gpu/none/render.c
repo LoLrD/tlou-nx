@@ -12,6 +12,7 @@ void render_store_get(u64 to, u32 place) {}
 void render_samples(u64 to) {}
 void render_submit(void) {}
 void render_drain(void) {}
+void render_stuck(void) {}
 void render_job(void) {}
 void render_pace(void) {}
 void render_present(const Screen *screen) {}

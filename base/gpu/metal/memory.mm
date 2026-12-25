@@ -142,6 +142,8 @@ void batch_wait(u64 number) {
 void render_job(void) {}
 void render_pace(void) { render_submit(); }
 
+void render_stuck(void) {}
+
 void render_drain(void) {
     @autoreleasepool {
         render_submit();

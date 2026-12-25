@@ -399,6 +399,25 @@ static bool step(Line *line) {
     return true;
 }
 
+static void line_stuck(u32 id) {
+    const Line *line = lines[id];
+    const Cursor *cursor = &cursors[id];
+    u32 jobs = __atomic_load_n(&line->tail, __ATOMIC_ACQUIRE) - __atomic_load_n(&line->head, __ATOMIC_ACQUIRE);
+    if (!jobs) return;
+    Span span = cursor->busy && cursor->depth ? cursor->stack[cursor->depth - 1] : (Span){0};
+    u32 packet = span.at < span.end ? *span.at : 0;
+    if (packet >> 30 != 3 || (packet >> 8 & 0xFF) != OP_WAIT_REG_MEM) return say("stuck: GPU line %u has %u jobs left and is at packet %08x", id, jobs, packet);
+    const u32 *body = span.at + 1;
+    u64 at = pair(body + 1) & ~3ull;
+    say("stuck: GPU line %u has %u jobs left and waits by rule %u for %#x under %#x at %#llx, there is %#x", id, jobs, body[0] & 7, body[3], body[4], at, *(const volatile u32 *)at);
+}
+
+void gpu_stuck(void) {
+    if (rendering) render_stuck();
+    u32 count = __atomic_load_n(&ring_count, __ATOMIC_ACQUIRE);
+    for (u32 id = 0; id <= count; ++id) line_stuck(id);
+}
+
 static void gpu_main(void *unused) {
     u32 idle = 0;
     for (;;) {

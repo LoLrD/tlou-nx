@@ -19,6 +19,7 @@ enum { ARGUMENTS = 16 };
 
 extern u8 guest_image[];
 void gpu_print(void);
+void gpu_stuck(void);
 u64 video_flips(void);
 void settings_print(void);
 static u64 begun;
@@ -130,13 +131,16 @@ static void run_game(void *unused) {
 }
 
 static void *heartbeat(u64 seconds) {
-    for (;;) {
+    for (u64 before = 0;;) {
         host_sleep(seconds * 1000000000ull);
         memory_print();
         stacks_print();
         gpu_print();
         heard_print();
-        say("flips: %llu", video_flips());
+        u64 flips = video_flips();
+        say("flips: %llu", flips);
+        if (flips == before) gpu_stuck();
+        before = flips;
     }
 }
 

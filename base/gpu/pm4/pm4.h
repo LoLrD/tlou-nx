@@ -32,6 +32,7 @@ void gpu_ring(u32 queue, u32 offset);
 u64 gpu_clock(void);
 u64 gpu_draws(void);
 void gpu_print(void);
+void gpu_stuck(void);
 bool video_screen(i32 index, Screen *out);
 u64 *video_labels(void);
 i32 video_submit(i32 index, i64 argument);
