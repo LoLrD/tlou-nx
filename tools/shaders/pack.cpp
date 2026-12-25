@@ -968,6 +968,8 @@ std::vector<uint32_t> scenes_of(const std::filesystem::path &path) {
     return {scene_sizes, scene_sizes + scene_size_count};
 }
 
+bool reads_push(const std::string &glsl) { return glsl.find("push_data.") != std::string::npos; }
+
 Dish cook(Input &input, const gcn_shader *shader, const gcn_shader *quick, uint32_t stage, const std::filesystem::path &folder, std::string &unfit, std::string &why, FILE *log) {
     Dish dish = {};
     Made made = {};
@@ -996,6 +998,7 @@ Dish cook(Input &input, const gcn_shader *shader, const gcn_shader *quick, uint3
         why = std::string("spirv-cross: ") + error.what();
     }
     if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS) made = {};
+    made.push = made.push && (reads_push(dish.glsl) || reads_push(dish.quick));
     dish.about.entry = entry_of(made, fast);
     dish.about.fast = fast.name;
     return dish;
