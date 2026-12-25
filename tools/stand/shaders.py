@@ -119,7 +119,8 @@ def variants(texts: Path) -> list[tuple[Path, str, int]]:
     out = []
     for path in sorted(texts.glob("*_6_*.glsl")):
         code = path.stem.split("_")[-3]
-        out.append((path, code, seen[code]))
+        fast = path.with_suffix(".fast")
+        out.append((fast if fast.exists() else path, code, seen[code]))
         seen[code] += 1
     return out
 
@@ -163,7 +164,8 @@ def main() -> int:
     table = args.folder / "table.cpp"
     table.write_text('#include "shader.h"\n' + "".join(f"extern const ShaderCode {name};\n" for name in names) + quiet + 'extern "C" {\nextern const ShaderCode *const shader_codes[];\nextern const unsigned shader_count;\nconst ShaderCode *const shader_codes[] = {' + ", ".join(f"&{name}" for name in all_names) + f"}};\nconst unsigned shader_count = {len(all_names)};\n}}\n")
     subprocess.run(["clang++", *FLAGS, f"-I{HERE}", "-dynamiclib", "-o", str(args.folder / "shaders.dylib"), str(table), *(str(done) for done, _ in made)], check=True)
-    print(f"{len(names)} of {len(every)} compute shaders write buffers and will run")
+    quick = sum(path.suffix == ".fast" for path, _, _ in writing)
+    print(f"{len(names)} of {len(every)} compute shaders write buffers and will run, {quick} of them by the text of their fast code")
     return 0
 
 
