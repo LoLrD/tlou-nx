@@ -14,13 +14,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 RUNS = ROOT / "out" / "runs"
-MARK = RUNS / "left_memory.json"
+SHARED = ROOT.parent / "locks"
+MARK = SHARED / "gpu_level.json"
+LEVELS = SHARED / "gpu_levels.csv"
 UNITS = {"B": 1 / 1048576, "K": 1 / 1024, "M": 1, "G": 1024, "T": 1048576}
 MB = 1048576
 NOISE = 3
 LIMIT_MOST = 600
+GROWTHS_MOST = 3
+SETTLE = 3
 OUTLIVES_PROCESS = {"_shm_open", "_shmget", "_sem_open"}
-VIRTUAL_MACHINE = "OrbStack Helper"
+MEASURE = "memory of the GPU"
 BUILD_LOCK = Path(os.environ["LOCKS"]) / "build.lock" / "owner"
 BUSY = "|".join(filter(None, (r"OrbStack Helper|clang|cc1plus|tools/pack$", os.environ["NEIGHBOURS"])))
 
@@ -56,16 +60,21 @@ def unowned_once() -> float:
     page = int(re.search(r"page size of (\d+) bytes", stat)[1])
     names = ("Anonymous pages", "Pages stored in compressor")
     pages = sum(int(re.search(rf"{name}:\s+(\d+)", stat)[1]) for name in names)
-    rows = re.findall(r"^([\d.]+)([BKMGT])\S*\s+(.*)$", output("top", "-l", "1", "-n", "10000", "-stats", "mem,command"), re.M)
-    return pages * page / MB - sum(float(size) * UNITS[unit] for size, unit, name in rows if not name.startswith(VIRTUAL_MACHINE))
+    rows = re.findall(r"^([\d.]+)([BKMGT])\S*\s+\S", output("top", "-l", "1", "-n", "10000", "-stats", "mem,command"), re.M)
+    return pages * page / MB - sum(float(size) * UNITS[unit] for size, unit in rows)
 
 
-def unowned(count: int = 3) -> tuple[float, float]:
+def gpu_taken() -> float:
+    return int(re.search(r'"Alloc system memory"=(\d+)', output("ioreg", "-r", "-d", "1", "-c", "IOAccelerator"))[1]) / MB
+
+
+def levels(count: int) -> tuple[float, float, float]:
     samples = []
     for _ in range(count):
-        samples.append(unowned_once())
+        samples.append((gpu_taken(), unowned_once()))
         time.sleep(1)
-    return statistics.median(samples), max(samples) - min(samples)
+    gpu, unowned = zip(*samples)
+    return statistics.median(gpu), max(gpu) - min(gpu), statistics.median(unowned)
 
 
 def outliving_calls(program: str) -> set[str]:
@@ -119,32 +128,22 @@ def watch(process: subprocess.Popen, args: argparse.Namespace, folder: Path) -> 
     return f"exited by itself with code {process.returncode}", peak
 
 
-def left_after(before: float, limit: float, noisy: bool) -> float:
-    left = 0.0
-    for pause in (3,) if noisy else (3, 5, 10, 10, 15):
-        time.sleep(pause)
-        left = unowned()[0] - before
-        if left <= limit:
-            break
-    return left
+def last_level() -> dict:
+    mark = json.loads(MARK.read_text()) if MARK.exists() else {}
+    return mark if mark.get("boot") == boot_time() else {}
 
 
-def still_taken() -> bool:
-    if not MARK.exists():
-        return False
-    mark = json.loads(MARK.read_text())
-    if mark["boot"] != boot_time():
-        return False
-    if "before_mb" not in mark:
-        print(f"NOT STARTED: an earlier run left memory taken, the level before it is not known: {MARK.read_text().strip()}", file=sys.stderr)
-        return True
-    left = unowned(5)[0] - mark["before_mb"]
-    if left > mark["limit_mb"]:
-        print(f"NOT STARTED: {mark['run']} left memory taken and {left:.0f} MB of it are still there, {mark['limit_mb']} MB allowed", file=sys.stderr)
-        return True
-    MARK.unlink()
-    print(f"the memory is back: {left:+.0f} MB against the level before {mark['run']}, {mark['limit_mb']} MB allowed")
-    return False
+def growths(last: dict, before: float, limit: float) -> int:
+    return last["grown"] + 1 if last and before - last["before_mb"] > limit else 0
+
+
+def levels_write(*row: str | float) -> None:
+    fresh = not LEVELS.exists()
+    with LEVELS.open("a", newline="") as file:
+        rows = csv.writer(file)
+        if fresh:
+            rows.writerow(("time", "run", "gpu_before", "grown", "gpu_left", "unowned_before", "unowned_left", "rough"))
+        rows.writerow((time.strftime("%m-%d %H:%M:%S"), *row))
 
 
 def main() -> int:
@@ -159,35 +158,44 @@ def main() -> int:
     cut = sys.argv.index("--")
     args = parser.parse_args(sys.argv[1:cut])
     command = sys.argv[cut + 1:]
-    if still_taken():
+    whose = f"{args.name} ({ROOT.name})"
+    last = last_level()
+    if last and last.get("measure") != MEASURE:
+        print(f"NOT STARTED: an earlier run left memory taken, the level before it is not known: {json.dumps(last)}", file=sys.stderr)
         return 75
     calls = outliving_calls(command[0])
     if calls:
         print(f"NOT STARTED: {command[0]} can leave memory after it dies: {', '.join(sorted(calls))}", file=sys.stderr)
         return 75
+    noisy = build_runs()
+    before, spread, unowned_before = levels(5)
+    limit = min(max(args.left_mb, round(NOISE * spread)), LIMIT_MOST)
+    grown = growths(last, before, limit)
+    if grown:
+        print(f"the GPU holds {before - last['before_mb']:.0f} MB more than before {last['run']}, {limit} MB allowed: {grown} times in a row, {GROWTHS_MOST} stop all", file=sys.stderr)
+    if grown >= GROWTHS_MOST:
+        print("NOT STARTED: the runs leave memory of the GPU taken, no more of them until the level is back or the Mac restarts", file=sys.stderr)
+        return 75
     folder = RUNS / args.name
     folder.mkdir(parents=True, exist_ok=True)
+    SHARED.mkdir(exist_ok=True)
     shots = folder / "shots"
     shots.mkdir(exist_ok=True)
     for old in (*shots.glob("[0-9]*.png"), *shots.glob("frame/[0-9]*.png")):
         old.unlink()
-    noisy = build_runs()
-    before, spread = unowned(5)
-    limit = min(max(args.left_mb, round(NOISE * spread)), LIMIT_MOST)
+    MARK.write_text(json.dumps({"boot": boot_time(), "measure": MEASURE, "run": whose, "before_mb": round(before), "grown": grown}))
     with (folder / "stdout.txt").open("wb") as out, (folder / "stderr.txt").open("wb") as err:
         process = subprocess.Popen(command, stdout=out, stderr=err, start_new_session=True, env={**os.environ, "SHOT_FOLDER": str(shots)})
         try:
             ending, peak = watch(process, args, folder)
         finally:
             stop(process)
-    left = left_after(before, limit, noisy)
+    time.sleep(SETTLE)
+    after, _, unowned_after = levels(3)
     noisy = noisy or build_runs()
     rough = ", rough: heavy work ran beside it" if noisy else ""
-    print(f"{args.name}: {ending}; peak {peak:.0f} MB; left without an owner {left:+.0f} MB, {limit} MB allowed{rough}")
-    if left > limit and not noisy:
-        MARK.write_text(json.dumps({"boot": boot_time(), "run": args.name, "before_mb": round(before), "left_mb": round(left), "limit_mb": limit}))
-        print("THE RUN LEFT MEMORY TAKEN: no more runs until the level before it is back or the Mac restarts", file=sys.stderr)
-        return 70
+    print(f"{args.name}: {ending}; peak {peak:.0f} MB; the GPU holds {after - before:+.0f} MB, without an owner {unowned_after - unowned_before:+.0f} MB{rough}")
+    levels_write(whose, round(before), grown, round(after - before), round(unowned_before), round(unowned_after - unowned_before), int(noisy))
     return 70 if "over the limit" in ending else 0
 
 
