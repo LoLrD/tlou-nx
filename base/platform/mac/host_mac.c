@@ -36,6 +36,9 @@ static void (*crash_report)(uint64_t, uint64_t, const uint64_t *);
 void host_start(void) { settings_start(); }
 
 uint64_t host_now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+uint64_t host_thread_time(void) { return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID); }
+uint64_t host_process_time(void) { return clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID); }
+bool host_docked(void) { return false; }
 
 void host_sleep(uint64_t ns) {
     struct timespec left = {(time_t)(ns / 1000000000), (long)(ns % 1000000000)};

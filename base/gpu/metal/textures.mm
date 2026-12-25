@@ -670,7 +670,10 @@ u32 meta_waiting(u64 at, u32 slices) {
 }
 
 id<MTLSamplerState> sampler_of(const u32 *words, bool compare, bool sharp) {
-    u64 key = ((words[0] * 0x9E3779B97F4A7C15ull ^ words[1]) * 0x9E3779B97F4A7C15ull ^ words[2]) * 0x9E3779B97F4A7C15ull ^ words[3] ^ (u64)compare << 63 ^ (u64)sharp << 62;
+    static u64 asked = ~0ull;
+    static u32 most;
+    if (asked != frame_number) asked = frame_number, most = MAX((u32)option(SET_ANISOTROPY), 1u);
+    u64 key = (((words[0] * 0x9E3779B97F4A7C15ull ^ words[1]) * 0x9E3779B97F4A7C15ull ^ words[2]) * 0x9E3779B97F4A7C15ull ^ words[3]) * 0x9E3779B97F4A7C15ull ^ (sharp ? most : 1) ^ (u64)compare << 63;
     __strong id<MTLSamplerState> &have = samplers[key];
     if (have) return have;
     gcn_sampler_desc about;
@@ -684,7 +687,6 @@ id<MTLSamplerState> sampler_of(const u32 *words, bool compare, bool sharp) {
     made.magFilter = about.xy_mag_filter & 1 ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
     made.minFilter = about.xy_min_filter & 1 ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
     made.mipFilter = about.mip_filter == 2 ? MTLSamplerMipFilterLinear : about.mip_filter == 1 ? MTLSamplerMipFilterNearest : MTLSamplerMipFilterNotMipmapped;
-    static const u32 most = MAX((u32)option(SET_ANISOTROPY), 1u);
     made.maxAnisotropy = sharp && about.xy_min_filter >= 2 ? MIN(most, 1u << MIN(about.max_aniso, 4)) : 1;
     made.lodMinClamp = about.min_lod;
     made.lodMaxClamp = MAX(about.max_lod, about.min_lod);

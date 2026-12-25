@@ -1,4 +1,5 @@
 #include "../gpu/pm4/pm4.h"
+#include "measure.h"
 
 static void submit(u32 count, u32 *const *lists, const u32 *sizes, u32 *const *constants, const u32 *constant_sizes) {
     for (u32 k = 0; k < count; ++k)
@@ -18,12 +19,14 @@ i32 IMPORT(sceGnmSubmitAndFlipCommandBuffers)(u32 count, u32 *const *lists, cons
                                               u64 rsp) {
     submit(count, lists, sizes, constants, constant_sizes);
     gpu_submit_flip(*(i32 *)(rsp + 8), *(i64 *)(rsp + 24));
+    measure_turn();
     return 0;
 }
 i32 IMPORT(sceGnmSubmitAndFlipCommandBuffersForWorkload)(u64 workload, u32 count, u32 *const *lists, const u32 *sizes, u32 *const *constants,
                                                          const u32 *constant_sizes, u64 rsp) {
     submit(count, lists, sizes, constants, constant_sizes);
     gpu_submit_flip(*(i32 *)(rsp + 16), *(i64 *)(rsp + 32));
+    measure_turn();
     return 0;
 }
 i32 IMPORT(sceGnmSubmitDone)(void) { return 0; }

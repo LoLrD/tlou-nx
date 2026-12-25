@@ -30,6 +30,7 @@ u32 gpu_map_compute(u32 pipe, u64 ring, u32 words, u32 *read_pointer);
 void gpu_unmap_compute(u32 queue);
 void gpu_ring(u32 queue, u32 offset);
 u64 gpu_clock(void);
+u64 gpu_draws(void);
 void gpu_print(void);
 bool video_screen(i32 index, Screen *out);
 u64 *video_labels(void);

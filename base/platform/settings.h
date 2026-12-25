@@ -60,6 +60,7 @@ extern "C" {
     X(DEBUG, GPU_LISTS, SWITCH, "0", "Switch: copy every command sent to the GPU and compare the copy with the memory when the GPU is done or stops; turns itself on after a stop") \
     X(DEBUG, JOURNAL_DIRECT, SWITCH, "0", "Switch: write every line of the journal to the card before going on") \
     X(DEBUG, PROFILE_SECONDS, NUMBER, "0", "Switch: length of one part of the function profile, 0 is off") \
+    X(DEBUG, MEASURE, TEXT, "", "Place where the port measures by itself what every setting of the picture costs, for games that have such places; the table is in the journal") \
     X(DEBUG, INPUT, TEXT, "", "Script of buttons, see games/*/scenarios") \
     X(DEBUG, ARGUMENTS, TEXT, "", "Command line of the game, words with spaces between them") \
     X(DEBUG, TRACE_FILES, SWITCH, "0", "Print every file the game opens") \
@@ -97,6 +98,8 @@ extern const uint32_t game_setting_count;
 
 void settings_start(void);
 void setting_set(Setting setting, const char *value);
+void setting_try(Setting setting, const char *value);
+const char *setting_name(Setting setting);
 uint64_t option(Setting setting);
 const char *option_text(Setting setting);
 

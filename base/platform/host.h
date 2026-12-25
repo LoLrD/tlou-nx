@@ -18,6 +18,9 @@ enum { HOST_PRIORITY_GPU = 256, HOST_PRIORITY_NORMAL = 700, HOST_PRIORITY_WORKER
 
 void host_start(void);
 uint64_t host_now(void);
+uint64_t host_thread_time(void);
+uint64_t host_process_time(void);
+bool host_docked(void);
 void host_sleep(uint64_t ns);
 bool host_wait(uint32_t *at, uint32_t expected, uint64_t ns);
 void host_wake(uint32_t *at, bool all);

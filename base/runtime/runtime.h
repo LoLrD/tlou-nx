@@ -81,6 +81,7 @@ void input_event(const char *name);
 u64 video_flips(void);
 void graphics_start(void);
 void saves_start(void);
+u64 saves_sum(void);
 bool save_path(const char *path, char *out, size_t size);
 bool save_changes(const char *path);
 bool guest_path(const char *path, char *out, size_t size);

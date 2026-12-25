@@ -782,9 +782,11 @@ void gpu_watch(void) {
     gpu_stamp(0, 0, 0, 0);
 }
 
+u64 render_busy(void) { return __atomic_load_n(&gpu_busy, __ATOMIC_RELAXED); }
+
 void render_print(void) {
     static u64 before_busy, before_time, before_batch, before_frame;
-    u64 busy = __atomic_load_n(&gpu_busy, __ATOMIC_RELAXED), now = host_now(), frames = std::max<u64>(frame_number - before_frame, 1);
+    u64 busy = render_busy(), now = host_now(), frames = std::max<u64>(frame_number - before_frame, 1);
     if (before_time) say("frame time %.1f ms, GPU busy %.1f ms, %llu batches a frame", (double)(now - before_time) / 1e6 / (double)frames, (double)(busy - before_busy) / 1e6 / (double)frames, (batch_number - before_batch) / frames);
     before_busy = busy, before_time = now, before_batch = batch_number, before_frame = frame_number;
     say("GPU memory: %llu MB of images in %zu blocks, %llu arenas, %llu game chunks mapped, %u image views, %u samplers, batch %llu, done %llu", image_bytes >> 20, image_blocks.size(), arena_count, mapped_chunks,

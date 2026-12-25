@@ -41,7 +41,7 @@ std::unordered_map<u64, Chunk> chunks;
 id<MTLBuffer> pages;
 std::mutex guard;
 std::condition_variable finished;
-std::atomic<u64> completed;
+std::atomic<u64> completed, busy;
 Pending pending;
 
 void begin(void) {
@@ -50,6 +50,7 @@ void begin(void) {
 }
 
 void completed_batch(id<MTLCommandBuffer> buffer, u64 number, const std::vector<Label> &list, const std::vector<id<MTLBuffer>> &used) {
+    busy += (u64)((buffer.GPUEndTime - buffer.GPUStartTime) * 1e9);
     if (buffer.error) say("GPU batch %llu failed: %s", number, buffer.error.localizedDescription.UTF8String);
     for (const Label &label : list) {
         if (label.kind) gpu_label_write(label.at, label.kind, label.value);
@@ -100,6 +101,8 @@ void encoder_end(void) {
     computing = nil;
     copying = nil;
 }
+
+u64 render_busy(void) { return busy.load(); }
 
 void render_submit(void) {
     @autoreleasepool {

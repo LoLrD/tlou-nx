@@ -13,5 +13,6 @@ void render_job(void) {}
 void render_pace(void) {}
 void render_present(const Screen *screen) {}
 void render_print(void) {}
+u64 render_busy(void) { return 0; }
 void render_reload(u64 at, u64 size) {}
 void render_archive_read(const char *path, u64 at) {}

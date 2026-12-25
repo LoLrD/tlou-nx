@@ -89,9 +89,13 @@ void settings_start(void) {
     free(text);
 }
 
+const char *setting_name(Setting setting) { return settings[setting].name; }
+
+void setting_try(Setting setting, const char *value) { __atomic_store_n(&chosen[setting].value, value, __ATOMIC_RELEASE); }
+
 void setting_set(Setting setting, const char *value) {
     const char *path = host_settings_file();
-    __atomic_store_n(&chosen[setting].value, value, __ATOMIC_RELEASE);
+    setting_try(setting, value);
     say("setting %s = %s from the menu", settings[setting].name, value);
     char *text = setting_put(file_text(path), setting, value);
     if (!toml_write(path, text)) say("%s was not written", path);

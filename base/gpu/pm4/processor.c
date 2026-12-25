@@ -1,5 +1,6 @@
 #include "pm4.h"
 #include "../../menu/menu.h"
+#include "../../runtime/measure.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +51,8 @@ static u32 promised = 1, kept = 1, crossing, places[PLACES];
 static u64 foreseen;
 
 u64 gpu_clock(void) { return host_now() / 10; }
+
+u64 gpu_draws(void) { return counters.draws; }
 
 void gpu_print(void) {
     say("GPU: %llu draws, %llu dispatches, %llu labels, %llu copies (%llu MB), %llu waits, %llu words, %llu unknown; %u/%u jobs, %llu waits foreseen, %u of %u compute queues open", counters.draws,
@@ -313,6 +316,7 @@ static bool step(Line *line) {
         cursor->frame = gpu_frame = job.frame;
         if (job.kind == JOB_FLIP) {
             Screen screen;
+            measure_frame();
             menu_frame();
             if (rendering && video_screen(job.index, &screen)) render_present(&screen);
             video_submit(job.index, job.argument);

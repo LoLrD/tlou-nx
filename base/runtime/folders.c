@@ -63,3 +63,29 @@ void folder_remove(const char *path) {
     each(path, any_remove, "");
     rmdir(path);
 }
+
+static uint64_t sum;
+static void sum_add(const void *data, size_t size) {
+    for (size_t k = 0; k < size; ++k) sum = (sum ^ ((const uint8_t *)data)[k]) * 0x100000001B3;
+}
+static bool any_sum(const char *path, const char *unused) {
+    uint64_t others = sum;
+    sum = 0xCBF29CE484222325;
+    sum_add(path, strlen(path));
+    if (folder_exists(path)) {
+        each(path, any_sum, "");
+    } else {
+        char *piece = malloc(PIECE);
+        int file = open(path, O_RDONLY);
+        for (ssize_t got; file >= 0 && (got = read(file, piece, PIECE)) > 0;) sum_add(piece, (size_t)got);
+        if (file >= 0) close(file);
+        free(piece);
+    }
+    sum += others;
+    return true;
+}
+uint64_t folder_sum(const char *path) {
+    sum = 0;
+    any_sum(path, "");
+    return sum;
+}

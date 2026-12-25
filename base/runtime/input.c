@@ -1,5 +1,6 @@
 #include "../gpu/pm4/pm4.h"
 #include "../menu/menu.h"
+#include "measure.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,7 +43,7 @@ static const struct {
 static const char *const sticks[] = {"lx", "ly", "rx", "ry"};
 
 void input_event(const char *name) {
-    if (!step_count) return;
+    if (!measure_event(name) || !step_count) return;
     bool known = false;
     for (u32 k = 0; k < step_count; ++k) known |= !strcmp(steps[k].event, name);
     if (!known) return;
@@ -117,7 +118,7 @@ static void pad_read(PadState *out) {
     out->time = host_now() / 1000;
     bool by_letter = buttons_by_letter();
     HostPad pad;
-    if (host_pad(&pad)) {
+    if (!measuring() && host_pad(&pad)) {
         out->buttons = laid(pad.buttons, by_letter);
         memcpy(out->left, pad.left, sizeof pad.left);
         memcpy(out->right, pad.right, sizeof pad.right);

@@ -784,7 +784,10 @@ u32 meta_waiting(u64 at, u32 slices) {
 }
 
 u32 sampler_of(const u32 *words, bool compare, bool sharp) {
-    u64 key = ((words[0] * 0x9E3779B97F4A7C15ull ^ words[1]) * 0x9E3779B97F4A7C15ull ^ words[2]) * 0x9E3779B97F4A7C15ull ^ words[3] ^ (u64)compare << 63 ^ (u64)sharp << 62;
+    static u64 asked = ~0ull;
+    static float most;
+    if (asked != frame_number) asked = frame_number, most = std::max(1.0f, (float)option(SET_ANISOTROPY));
+    u64 key = (((words[0] * 0x9E3779B97F4A7C15ull ^ words[1]) * 0x9E3779B97F4A7C15ull ^ words[2]) * 0x9E3779B97F4A7C15ull ^ words[3]) * 0x9E3779B97F4A7C15ull ^ (u64)(sharp ? most : 1) ^ (u64)compare << 63;
     auto [at, fresh] = samplers.try_emplace(key);
     if (!fresh) return at->second;
     gcn_sampler_desc about;
@@ -799,7 +802,6 @@ u32 sampler_of(const u32 *words, bool compare, bool sharp) {
     made.magFilter = about.xy_mag_filter & 1 ? DkFilter_Linear : DkFilter_Nearest;
     made.minFilter = about.xy_min_filter & 1 ? DkFilter_Linear : DkFilter_Nearest;
     made.mipFilter = about.mip_filter == 2 ? DkMipFilter_Linear : about.mip_filter == 1 ? DkMipFilter_Nearest : DkMipFilter_None;
-    static const float most = std::max(1.0f, (float)option(SET_ANISOTROPY));
     made.maxAnisotropy = sharp && about.xy_min_filter >= 2 ? std::min(most, (float)(1u << std::min<u32>(about.max_aniso, 4))) : 1.0f;
     made.lodClampMin = about.min_lod;
     made.lodClampMax = std::max(about.max_lod, about.min_lod);

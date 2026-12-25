@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "image_start.h"
+#include "measure.h"
 #include "regions.h"
 #include "tables.h"
 
@@ -142,6 +143,7 @@ int main(int count, char **arguments) {
     begun = host_now();
     host_install_crash_report(report);
     settings_print();
+    measure_start();
     const char *image = count > 1 ? arguments[1] : IMAGE_FILE;
     clock_start();
     memory_start();

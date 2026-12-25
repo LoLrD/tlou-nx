@@ -13,7 +13,7 @@
 
 #define FOLDER "sdmc:/switch/" GAME_NAME
 
-enum { SMALLEST_STACK = 256 << 10, OWN_CORES = 3, PRIORITY_HIGH = 0x2C, PRIORITY_READY = 0x3A, PRIORITY_GAME = 0x3B, LINKS = 48 };
+enum { SMALLEST_STACK = 256 << 10, OWN_CORES = 3, PRIORITY_HIGH = 0x2C, PRIORITY_READY = 0x3A, PRIORITY_GAME = 0x3B, LINKS = 48, THREADS_SEEN = 96 };
 
 typedef struct Started {
     Thread thread;
@@ -74,6 +74,13 @@ void host_start(void) {
 }
 
 uint64_t host_now(void) { return armTicksToNs(armGetSystemTick()); }
+static uint64_t ticks_of(Handle thread) {
+    u64 ticks = 0;
+    svcGetInfo(&ticks, InfoType_ThreadTickCount, thread, TickCountInfo_Total);
+    return ticks;
+}
+uint64_t host_thread_time(void) { return armTicksToNs(ticks_of(threadGetCurHandle())); }
+bool host_docked(void) { return appletGetOperationMode() == AppletOperationMode_Console; }
 void host_sleep(uint64_t ns) { svcSleepThread((s64)(ns ? ns : 1)); }
 
 bool host_wait(uint32_t *at, uint32_t expected, uint64_t ns) {
@@ -113,6 +120,26 @@ uint32_t switch_threads(SwitchThread *out, uint32_t room) {
     }
     give(&threads_lock);
     return count;
+}
+
+uint64_t host_process_time(void) {
+    static SwitchThread now[THREADS_SEEN];
+    static struct {
+        uint32_t handle;
+        uint64_t ticks;
+    } before[THREADS_SEEN];
+    static uint32_t before_count;
+    static uint64_t total;
+    uint64_t ticks[THREADS_SEEN];
+    uint32_t count = switch_threads(now, THREADS_SEEN);
+    for (uint32_t k = 0; k < count; ++k) {
+        ticks[k] = ticks_of(now[k].handle);
+        for (uint32_t n = 0; n < before_count; ++n)
+            if (before[n].handle == now[k].handle && ticks[k] >= before[n].ticks) total += ticks[k] - before[n].ticks;
+    }
+    for (uint32_t k = 0; k < count; ++k) before[k].handle = now[k].handle, before[k].ticks = ticks[k];
+    before_count = count;
+    return armTicksToNs(total);
 }
 
 bool host_thread_start(void (*run)(void *), void *argument, size_t stack, const char *name, uint32_t priority, uint64_t cores) {

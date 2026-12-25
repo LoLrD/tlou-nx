@@ -1,0 +1,23 @@
+#include "../../../base/runtime/measure.h"
+#include "cloth.h"
+#include "sizes.h"
+
+enum { ROOM = 1, MENU = 2, STREET = 4, MOVING = ROOM | MENU, EVERYWHERE = MOVING | STREET };
+
+const MeasurePlace measure_places[] = {
+    {"room", "nosave task home-hom-house-daughter-room", "", "scene", 20, ROOM},
+    {"menu", "nosave", "6-40/5:options", "boot", 60, MENU},
+    {"street", "nosave task home-hom-town-run-start", "scene+4:options", "scene", 20, STREET},
+};
+const u32 measure_place_count = sizeof measure_places / sizeof *measure_places;
+
+const MeasuredSetting measured_settings[] = {
+    {SET_CLOTH, "3", {"2", "1"}, cloth_changed, MOVING},
+    {SET_CORNER_SHADE, "3", {"2", "1"}, sizes_changed, EVERYWHERE},
+    {SET_SHADOW_SIZE, "100", {"75", "50"}, sizes_changed, EVERYWHERE},
+    {SET_ANISOTROPY, "8", {"4", "1"}, NULL, EVERYWHERE},
+    {SET_SHADOW_DISTANCE, "100", {"50", "25"}, NULL, STREET},
+    {SET_FAR_DETAILS, "100", {"75", "50"}, NULL, STREET},
+    {SET_MOTION_BLUR, "1", {"0"}, NULL, EVERYWHERE},
+};
+const u32 measured_setting_count = sizeof measured_settings / sizeof *measured_settings;

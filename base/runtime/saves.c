@@ -1,4 +1,5 @@
 #include "folders.h"
+#include "measure.h"
 #include "runtime.h"
 
 #include <dirent.h>
@@ -143,8 +144,15 @@ static bool save_commit(i32 slot) {
     folder_of(part, sizeof part, slots[slot].name, PART);
     folder_of(ready, sizeof ready, slots[slot].name, READY);
     slots[slot].staged = false;
+    if (measure_chosen()) return folder_remove(part), true;
     folder_remove(ready);
     return folder_flush(part) && !rename(part, ready) && save_finish(slots[slot].name);
+}
+
+u64 saves_sum(void) {
+    char path[1024];
+    folder_of(path, sizeof path, "", "");
+    return folder_sum(path);
 }
 
 void saves_start(void) {
@@ -294,6 +302,7 @@ i32 IMPORT(sceSaveDataSaveIcon)(const char *point, const SaveIcon *icon) {
 }
 i32 IMPORT(sceSaveDataDelete)(const SaveNamed *which) {
     if (!named_well(which->name)) return (i32)BAD_PARAMETER;
+    if (measure_chosen()) return 0;
     char from[1024], to[1024], stamp[64];
     snprintf(stamp, sizeof stamp, ".deleted-%lld", (long long)time(NULL));
     folder_of(from, sizeof from, which->name, "");
