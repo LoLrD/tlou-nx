@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <string.h>
 #include <unordered_set>
+#include <utility>
 
 #include "stopped.h"
 
@@ -65,6 +66,12 @@ bool table_ready(const Stage &stage, u64 *at) {
 void boundless_tell(u64 hash) {
     static std::unordered_set<u64> told;
     if (told.insert(hash).second) say("shader %016llx reads a buffer without bounds, only its first megabyte is written back", hash);
+}
+
+bool push_wanted(DkStage where, const PackEntry *pack) {
+    static u64 vertices;
+    if (where == DkStage_Fragment) return pack->buffer_count > 0;
+    return where != DkStage_Vertex || std::exchange(vertices, batch_number) != batch_number;
 }
 
 Span global_store;
@@ -225,7 +232,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
         u32 size = (room + 255) & ~255u;
         put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, PACK_FLAT, gpu, size); });
     }
-    if (pack->push) {
+    if (pack->push && push_wanted(where, pack)) {
         DkGpuAddr gpu = upload(&push, sizeof push).gpu;
         put([=](DkCmdBuf to) { dkCmdBufBindUniformBuffer(to, where, 0, gpu, (sizeof(PushData) + 255) & ~255u); });
     }
