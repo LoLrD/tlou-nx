@@ -3,12 +3,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { ROWS = 4096, PRINTED = 32 };
+enum { ROWS = 4096, PRINTED = 32, LAPS = 3 };
 
-static Heard *rows[ROWS], *newest, *oldest;
-static u64 room_used, pieces_found, pieces_missed, found_work, missed_work;
+static Heard *rows[ROWS];
+static u8 *rooms;
+static u64 rooms_size, hand, room_used, pieces_found, pieces_missed, found_work, missed_work;
 
-static u64 room_of(u32 size, u32 sound_size) { return sizeof(Heard) + 2 * (u64)size + sound_size; }
+static u64 room_of(u32 size, u32 sound_size) { return (sizeof(Heard) + 2 * (u64)size + sound_size + 15) & ~15ull; }
 static Heard **row_of(u64 print) { return &rows[print >> 52]; }
 
 static u64 mix(u64 print, const u8 *data) {
@@ -30,36 +31,58 @@ static bool same(const Heard *heard, const HeardKey *key) {
     return (heard->fresh || !memcmp(heard->data, key->before, key->size)) && !memcmp(heard->data + key->size, key->now, key->size);
 }
 
-static void unlink_age(Heard *heard) {
-    *(heard->newer ? &heard->newer->older : &newest) = heard->older;
-    *(heard->older ? &heard->older->newer : &oldest) = heard->newer;
-}
-
-static void link_newest(Heard *heard) {
-    heard->newer = NULL;
-    heard->older = newest;
-    *(newest ? &newest->newer : &oldest) = heard;
-    newest = heard;
-}
-
 static void take_out(Heard *heard) {
     Heard **at = row_of(heard->print);
     while (*at != heard) at = &(*at)->next;
     *at = heard->next;
-    unlink_age(heard);
-    room_used -= room_of(heard->size, heard->sound_size);
+    heard->listed = false;
+    room_used -= heard->room;
 }
 
-static Heard *room_take(u64 room, u64 most) {
-    Heard *found = NULL;
-    for (Heard *heard = oldest, *newer; heard && room_used + room > most; heard = newer) {
-        newer = heard->newer;
-        if (heard->users) continue;
-        take_out(heard);
-        if (!found && room_of(heard->size, heard->sound_size) == room) found = heard;
-        else free(heard);
+static Heard *empty_at(u64 at, u64 room) {
+    Heard *heard = (Heard *)(rooms + at);
+    *heard = (Heard){.room = (u32)room};
+    return heard;
+}
+
+static void rooms_open(void) {
+    u64 size = option(SET_SOUND_KEPT_MB) << 20;
+    rooms = malloc(size);
+    if (!rooms) return;
+    rooms_size = size;
+    empty_at(0, size);
+}
+
+static bool stays(Heard *heard) {
+    bool again = heard->again;
+    if (!heard->users) heard->again = false;
+    return heard->users || again;
+}
+
+static Heard *room_take(u64 room) {
+    if (!rooms) rooms_open();
+    u64 got = 0;
+    for (u32 laps = 0; laps < LAPS && got < room;) {
+        if (hand + got == rooms_size) {
+            hand = got = 0;
+            ++laps;
+            continue;
+        }
+        Heard *next = (Heard *)(rooms + hand + got);
+        if (stays(next)) {
+            hand += got + next->room;
+            got = 0;
+            continue;
+        }
+        if (next->listed) take_out(next);
+        got += next->room;
     }
-    return found ? found : malloc(room);
+    if (got < room) return NULL;
+    if (got - room >= sizeof(Heard)) empty_at(hand + room, got - room);
+    else room = got;
+    Heard *taken = empty_at(hand, room);
+    hand += room;
+    return taken;
 }
 
 Heard *heard_find(const HeardKey *key) {
@@ -67,8 +90,7 @@ Heard *heard_find(const HeardKey *key) {
     u64 print = print_of(key);
     for (Heard *heard = *row_of(print); heard; heard = heard->next) {
         if (heard->print != print || !same(heard, key)) continue;
-        unlink_age(heard);
-        link_newest(heard);
+        heard->again = true;
         ++heard->users;
         ++pieces_found;
         found_work += heard->sound_size;
@@ -78,12 +100,12 @@ Heard *heard_find(const HeardKey *key) {
 }
 
 Heard *heard_new(const HeardKey *key, u32 sound_size) {
-    u64 room = room_of(key->size, sound_size), most = option(SET_SOUND_KEPT_MB) << 20;
-    if (room > most) return NULL;
+    if (!option(SET_SOUND_KEPT_MB)) return NULL;
     ++pieces_missed;
     missed_work += sound_size;
-    Heard *heard = room_take(room, most);
-    *heard = (Heard){.print = print_of(key), .size = key->size, .sound_size = sound_size, .config = key->config, .fresh = !key->before};
+    Heard *heard = room_take(room_of(key->size, sound_size));
+    if (!heard) return NULL;
+    *heard = (Heard){.print = print_of(key), .room = heard->room, .size = key->size, .sound_size = sound_size, .users = 1, .config = key->config, .fresh = !key->before};
     if (key->before) memcpy(heard->data, key->before, key->size);
     memcpy(heard->data + key->size, key->now, key->size);
     return heard;
@@ -92,11 +114,13 @@ Heard *heard_new(const HeardKey *key, u32 sound_size) {
 void heard_keep(Heard *heard) {
     heard->next = *row_of(heard->print);
     *row_of(heard->print) = heard;
-    link_newest(heard);
-    room_used += room_of(heard->size, heard->sound_size);
+    heard->listed = true;
+    heard->users = 0;
+    room_used += heard->room;
 }
 
 void heard_leave(Heard *heard) { --heard->users; }
+void heard_drop(Heard *heard) { heard->users = 0; }
 
 void heard_print(void) {
     static u64 before_found, before_missed;

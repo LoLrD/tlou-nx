@@ -9,7 +9,7 @@
 
 enum { INSTANCES = 4096, CODECS = 2, PARTS = 16, BATCHES = 16, CHUNK = 8, BUFFER_CHUNK = 16 };
 enum { CODEC_MP3, CODEC_AT9 };
-enum { FRAME = 1152, CHANNELS = 8 };
+enum { FRAME = 1152, CHANNELS = 8, READ_PAST = 16 };
 enum { SAMPLE_S16, SAMPLE_S32, SAMPLE_FLOAT };
 enum { PAST_FRESH, PAST_KNOWN, PAST_LOST };
 enum {
@@ -157,7 +157,7 @@ static const At9 *at9(void) {
 
 static void heard_forget(Decoder *d) {
     if (d->heard) heard_leave(d->heard);
-    free(d->hearing);
+    if (d->hearing) heard_drop(d->hearing);
     d->heard = d->hearing = NULL;
 }
 
@@ -175,7 +175,7 @@ static bool at9_start(Decoder *d, const u8 *config) {
     d->block_size = d->block_left = (u32)about.superframeSize;
     d->bitrate = (u32)((u64)d->rate * d->block_size * 8 / (d->frames_in_block * d->frame_samples));
     d->frame = 0;
-    d->before = realloc(d->before, d->block_size);
+    d->before = realloc(d->before, d->block_size + READ_PAST);
     d->past = PAST_FRESH;
     d->behind = false;
     return d->ready = true;
@@ -405,7 +405,7 @@ static void job_run(u32 id, Job *job) {
     u8 *joined = NULL;
     const u8 *input = job->inputs[0].data;
     if (job->input_count > 1) {
-        u8 *at = joined = malloc(left);
+        u8 *at = joined = malloc(left + READ_PAST);
         for (u32 k = 0; k < job->input_count; at += job->inputs[k++].size) memcpy(at, job->inputs[k].data, job->inputs[k].size);
         input = joined;
     }

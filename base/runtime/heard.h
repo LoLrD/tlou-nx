@@ -5,11 +5,11 @@
 enum { HEARD_FRAMES = 8 };
 
 typedef struct Heard {
-    struct Heard *next, *newer, *older;
+    struct Heard *next;
     u64 print;
-    u32 size, sound_size, users, config, used[HEARD_FRAMES];
-    bool fresh;
-    u8 data[];
+    u32 room, size, sound_size, users, config, used[HEARD_FRAMES];
+    bool fresh, listed, again;
+    _Alignas(16) u8 data[];
 } Heard;
 
 typedef struct {
@@ -23,4 +23,5 @@ Heard *heard_find(const HeardKey *key);
 Heard *heard_new(const HeardKey *key, u32 sound_size);
 void heard_keep(Heard *heard);
 void heard_leave(Heard *heard);
+void heard_drop(Heard *heard);
 void heard_print(void);
