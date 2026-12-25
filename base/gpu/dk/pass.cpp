@@ -192,13 +192,14 @@ void pass_begin(const Pass &pass) {
         about.present[k] = color.image;
         if (!color.image) continue;
         about.views[k] = color.view;
+        about.views[k].pImage = color.image->image;
         about.clears[k] = color.clear;
         about.whole[k] = color.whole;
         memcpy(about.colors[k], color.color, sizeof color.color);
         about.count = k + 1;
     }
     about.depth = pass.depth.image;
-    if (about.depth) about.views[8] = pass.depth.view;
+    if (about.depth) about.views[8] = pass.depth.view, about.views[8].pImage = pass.depth.image->image;
     about.clear_depth = pass.depth.clear;
     about.stencil = pass.stencil;
     about.far = pass.clear_depth;

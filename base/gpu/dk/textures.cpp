@@ -6,6 +6,7 @@
 #include <string.h>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "../../menu/panel.h"
 #include "memory_switch.h"
@@ -22,6 +23,7 @@ std::multimap<u64, Image *> images;
 std::unordered_multimap<u64, Place> smaller;
 std::unordered_map<u64, Meta> metas;
 std::unordered_map<u64, u32> samplers;
+std::unordered_set<u64> loose;
 u32 nothing[3][2];
 DkImage empty[3];
 u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned;
@@ -29,7 +31,8 @@ u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
 constexpr u32 PLAIN = 0x7654, SHOWN = 8;
-enum Access { READ, WRITE };
+constexpr u64 LEAST_SQUEEZED = 128 << 10;
+enum Access { READ, WRITE, DRAW };
 
 constexpr u32 RECENT = 2048, ALTERED = 4096;
 struct Recent {
@@ -287,6 +290,16 @@ u32 skip_of(const Image *image) {
     return smallest && compressed(image->format) && surface.levels > 1 && !surface.volume && std::max(surface.width, surface.height) >= smallest;
 }
 
+bool squeezing(void) {
+    static const bool on = option(SET_SQUEEZE_TARGETS);
+    return on;
+}
+
+bool can_squeeze(const Image *image) {
+    const Surface &surface = image->surface;
+    return squeezing() && image->is_target && !surface.volume && surface.levels == 1 && surface.bits >= 32 && image->bytes >= LEAST_SQUEEZED && !loose.contains(image->address);
+}
+
 void create(Image *image, bool depth) {
     alter(image->address);
     const Surface &surface = image->surface;
@@ -300,6 +313,9 @@ void create(Image *image, bool depth) {
     about.dimensions[2] = surface.volume ? surface.depth : surface.layers;
     about.mipLevels = surface.levels - image->skipped;
     about.flags = uses(image->format, depth);
+    image->squeezed = can_squeeze(image);
+    if (image->squeezed) about.flags |= DkImageFlags_HwCompression;
+    if (squeezing()) barrier_wanted();
     constexpr u32 GOB_ROWS = 8;
     if (!surface.volume && about.dimensions[1] <= GOB_ROWS * (compressed(image->format) ? 4 : 1)) about.flags |= DkImageFlags_CustomTileSize, about.tileSize = DkTileSize_OneGob;
     DkImageLayout layout;
@@ -348,11 +364,16 @@ void resize(Image *image, const Surface &wanted) {
     image->print = fingerprint(image->address, image->bytes);
 }
 
+void loosen(Image *image) {
+    loose.insert(image->address);
+    resize(image, image->surface);
+}
+
 Place find(u64 address, const Surface &wanted, DkImageFormat format, bool depth, bool exact, Access access) {
     Level levels[MAX_LEVELS];
     u64 bytes = surface_layout(&wanted, levels);
     if (format == DkImageFormat_RGBA8_Unorm_sRGB) format = DkImageFormat_RGBA8_Unorm;
-    if (access == WRITE && wanted.levels == 1 && !depth) {
+    if (access != READ && wanted.levels == 1 && !depth) {
         Place best = {};
         auto parts = smaller.equal_range(address);
         for (auto at = parts.first; at != parts.second; ++at)
@@ -385,6 +406,7 @@ Place find(u64 address, const Surface &wanted, DkImageFormat format, bool depth,
     memcpy(image->levels, levels, sizeof levels);
     image->format = format;
     image->is_depth = depth;
+    image->is_target = access == DRAW;
     create(image, depth);
     images.emplace(address, image);
     if (!wanted.block && !wanted.volume)
@@ -565,7 +587,11 @@ static Place image_search(const u32 *words, bool written, bool *kept) {
 Place image_of(const u32 *words, bool written) {
     static const bool keeps = option(SET_KEEP_IMAGES);
     bool kept = true;
-    if (written) return image_search(words, true, &kept);
+    if (written) {
+        Place place = image_search(words, true, &kept);
+        if (place.image && place.image->squeezed) loosen(place.image);
+        return place;
+    }
     u64 hash = 0;
     for (u32 k = 0; k < 4; ++k) hash = (hash ^ ((const u64 *)words)[k]) * 0x9E3779B97F4A7C15ull, hash ^= hash >> 32;
     Recent &last = recent[hash % RECENT];
@@ -644,7 +670,7 @@ Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
     surface.layers = target.BaseSlice() + 1;
     surface.bits = format_bits((u32)data);
     surface.tile_mode = (u32)target.GetTileMode();
-    Place place = find(target.Address(), surface, format, false, false, WRITE);
+    Place place = find(target.Address(), surface, format, false, false, DRAW);
     if (place.image) refresh(place.image, WRITE);
     return place;
 }
@@ -804,7 +830,15 @@ void images_filled(u64 at, u64 size, u32 value) {
     });
 }
 
+static void squeezed_print(void) {
+    u32 count = 0, targets = 0;
+    u64 bytes = 0;
+    for (auto &[at, image] : images) targets += image->is_target, count += image->squeezed, bytes += image->squeezed ? image->room.size : 0;
+    say("compressed targets: %u of %u, %llu MB, %zu left alone because shaders write to them", count, targets, bytes >> 20, loose.size());
+}
+
 void images_print(void) {
+    if (squeezing()) squeezed_print();
     say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown);
     std::vector<std::pair<u32, std::string>> list;
     for (const auto &[text, count] : stops) list.push_back({count, text});

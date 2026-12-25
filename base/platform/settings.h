@@ -48,6 +48,7 @@ extern "C" {
     X(SYSTEM, KEEP_IMAGES, SWITCH, "1", "Remember the pictures and targets found until something at their address changes, instead of looking again") \
     X(SYSTEM, SKIP_EMPTY_EFFECTS, SWITCH, "1", "Copy the picture past an effect the game runs at zero strength") \
     X(SYSTEM, LAZY_PICTURES, SWITCH, "1", "Switch: leave the memory below a picture alone until the game or the GPU writes to it") \
+    X(SYSTEM, SQUEEZE_TARGETS, SWITCH, "0", "Switch: let the GPU keep the colour pictures the game draws into compressed, off when the picture has spots or squares") \
     X(SYSTEM, SKIP_LEVEL_FROM, NUMBER, "512", "Switch: compressed textures of this size and larger lose their top level, 0 keeps it") \
     X(DEBUG, RENDER, SWITCH, "1", "Draw the picture") \
     X(DEBUG, STOP_ON_INT, SWITCH, "1", "Stop after a failed check of the game") \
