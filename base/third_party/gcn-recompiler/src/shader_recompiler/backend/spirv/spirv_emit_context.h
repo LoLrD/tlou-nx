@@ -160,7 +160,12 @@ public:
             emit_store();
             return;
         }
-        const Id in_bounds = WriteAllowed(type, Sirit::ValidId(size) ? OpULessThan(U1[1], index, size) : true_value);
+        EmitGuardedStore(type, Sirit::ValidId(size) ? OpULessThan(U1[1], index, size) : true_value, emit_store);
+    }
+
+    template <typename F>
+    void EmitGuardedStore(BufferType type, Id inside, F&& emit_store) {
+        const Id in_bounds = WriteAllowed(type, inside);
         const Id store_label = OpLabel();
         const Id merge_label = OpLabel();
         OpSelectionMerge(merge_label, spv::SelectionControlMask::MaskNone);
@@ -263,6 +268,15 @@ public:
         OpBranch(merge_label);
         AddLabel(merge_label);
         return OpPhi(type, result, run_last, zero, entry_label);
+    }
+
+    bool ReadsAnywhere(BufferType type) const {
+        return profile.fast_code && type == BufferType::Guest;
+    }
+
+    Id IsVectorInside(Id first, u32 count, Id size) {
+        const Id last = OpIAdd(U32[1], first, ConstU32(count - 1));
+        return OpLogicalAnd(U1[1], OpULessThan(U1[1], first, size), OpULessThan(U1[1], last, size));
     }
 
     // Loads: clamp the index to 0 when out of range (keeps the access inside the bound

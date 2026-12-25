@@ -75,7 +75,8 @@ Id EmitReadConstBuffer(EmitContext& ctx, u32 handle, Id index) {
     // Uncharted 4's tiled lighting takes its per-tile light count this way, and a count read
     // past the end of the count array made its loop run for seconds (GPU watchdog).
     const Id size = buffer.Size(PointerSize::B32);
-    const Id ptr{ctx.OpAccessChain(pointer_type, id, ctx.u32_zero_value, ctx.ClampIndex(index, size))};
+    const Id place = ctx.ReadsAnywhere(buffer.buffer_type) ? index : ctx.ClampIndex(index, size);
+    const Id ptr{ctx.OpAccessChain(pointer_type, id, ctx.u32_zero_value, place)};
     return ctx.ZeroIfOutOfBounds(ctx.U32[1], ctx.u32_zero_value, ctx.OpLoad(ctx.U32[1], ptr), index, size);
 }
 
@@ -443,7 +444,8 @@ static Id EmitLoadBufferB32xN(EmitContext& ctx, IR::Inst* inst, u32 handle, Id a
     const Id size = spv_buffer.Size(PointerSize::B32);
     const Id zero = alias == PointerType::U32 ? ctx.u32_zero_value : ctx.ConstF32(0.0f);
     const auto load_dword = [&](Id index) {
-        const Id ptr = ctx.OpAccessChain(pointer_type, id, ctx.u32_zero_value, ctx.ClampIndex(index, size));
+        const Id place = ctx.ReadsAnywhere(spv_buffer.buffer_type) ? index : ctx.ClampIndex(index, size);
+        const Id ptr = ctx.OpAccessChain(pointer_type, id, ctx.u32_zero_value, place);
         return ctx.ZeroIfOutOfBounds(data_types[1], zero, ctx.OpLoad(data_types[1], ptr), index, size);
     };
     boost::container::static_vector<Id, N> ids;
@@ -466,6 +468,16 @@ static Id EmitLoadBufferB32xN(EmitContext& ctx, IR::Inst* inst, u32 handle, Id a
                 gi, guest_size);
             ids.push_back(alias == PointerType::U32 ? v : ctx.OpBitcast(ctx.F32[1], v));
             lo = hi;
+        }
+    } else if (N > 1 && ctx.profile.fast_code && Sirit::ValidId(size)) {
+        const Id inside = ctx.IsVectorInside(address, N, size);
+        const Id start = ctx.ReadsAnywhere(spv_buffer.buffer_type)
+                             ? address
+                             : ctx.OpSelect(ctx.U32[1], inside, address, ctx.u32_zero_value);
+        for (u32 i = 0; i < N; i++) {
+            const Id index_i = i == 0 ? start : ctx.OpIAdd(ctx.U32[1], start, ctx.ConstU32(i));
+            const Id ptr = ctx.OpAccessChain(pointer_type, id, ctx.u32_zero_value, index_i);
+            ids.push_back(ctx.OpSelect(data_types[1], inside, ctx.OpLoad(data_types[1], ptr), zero));
         }
     } else {
         for (u32 i = 0; i < N; i++) {
@@ -650,6 +662,16 @@ static void EmitStoreBufferB32xN(EmitContext& ctx, IR::Inst* inst, u32 handle, I
                                ctx.OpShiftRightLogical(ctx.U32[1], value_i, ctx.ConstU32(32 - shift)));
             });
         }
+        return;
+    }
+    if (N > 1 && ctx.profile.fast_code && Sirit::ValidId(size)) {
+        ctx.EmitGuardedStore(spv_buffer.buffer_type, ctx.IsVectorInside(address, N, size), [&] {
+            for (u32 i = 0; i < N; i++) {
+                const Id index_i = i == 0 ? address : ctx.OpIAdd(ctx.U32[1], address, ctx.ConstU32(i));
+                const Id ptr_i = ctx.OpAccessChain(pointer_type, id, ctx.u32_zero_value, index_i);
+                ctx.OpStore(ptr_i, ctx.OpCompositeExtract(data_types[1], value, i));
+            }
+        });
         return;
     }
     for (u32 i = 0; i < N; i++) {
