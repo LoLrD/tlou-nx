@@ -20,5 +20,8 @@ const MenuItem game_items[] = {
     {PAGE_PICTURE, SET_MOTION_BLUR, {"Motion blur", "Размытие движения"},
      {"Smears what moves fast. Without it the game is faster.", "Смазывает то, что быстро движется. Без него быстрее."},
      OFF_ON, false, NULL},
+    {PAGE_PICTURE, SET_FOOT_RAYS, {"Exact feet", "Точные ступни"},
+     {"On: as on the PS4. Off: faster, the feet of people follow a simpler ground.", "Вкл.: как на PS4. Выкл.: быстрее, ступни людей стоят на упрощённой земле."},
+     OFF_ON, false, NULL},
 };
 const u32 game_item_count = sizeof game_items / sizeof *game_items;

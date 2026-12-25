@@ -20,6 +20,7 @@ extern "C" {
     X(PICTURE, CLOTH, NUMBER, "3", "Physics of hair and cloth, for games that can change it: 3 as on the PS4, 2 with longer steps, 1 with the longest") \
     X(PICTURE, FAR_DETAILS, NUMBER, "100", "How far small things are drawn in percent of the distance on the PS4, for games that can change it: 100, 75, 50") \
     X(PICTURE, MOTION_BLUR, SWITCH, "1", "Smear what moves fast, for games that can leave it out") \
+    X(PICTURE, FOOT_RAYS, SWITCH, "1", "Fit the feet of people to the ground on the screen with rays as on the PS4, off is faster and takes the ground of the physics") \
     X(SYSTEM, GAME_DATA, TEXT, "", "Folder with the game's files, its usual place when empty") \
     X(SYSTEM, GAME_USER, TEXT, "", "Folder for saves and caches, its usual place when empty") \
     X(SYSTEM, SMALL_FILE_CACHE, SWITCH, "1", "Let the game keep less of the files it read, for games that keep more than they need") \
