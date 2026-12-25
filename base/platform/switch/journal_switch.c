@@ -46,21 +46,33 @@ static bool ended_badly(void) {
     return memmem(ring, size, "] CRASH: ", 9) || memmem(ring, size, "] STOP: ", 8);
 }
 
-static void crash_keep(void) {
+static void crashes_shift(const char *ending) {
     char from[128], to[128];
-    if (!ended_badly()) return;
-    snprintf(to, sizeof to, FOLDER "/crash-%d.txt", CRASHES_KEPT);
+    snprintf(to, sizeof to, FOLDER "/crash-%d.%s", CRASHES_KEPT, ending);
     remove(to);
     for (int k = CRASHES_KEPT; k > 1; --k) {
-        snprintf(from, sizeof from, FOLDER "/crash-%d.txt", k - 1);
-        snprintf(to, sizeof to, FOLDER "/crash-%d.txt", k);
+        snprintf(from, sizeof from, FOLDER "/crash-%d.%s", k - 1, ending);
+        snprintf(to, sizeof to, FOLDER "/crash-%d.%s", k, ending);
         rename(from, to);
     }
+}
+
+static void crash_keep(void) {
+    if (!ended_badly()) return;
+    crashes_shift("txt");
+    crashes_shift("bin");
     rename(FOLDER "/log.txt", FOLDER "/crash-1.txt");
+    rename(FOLDER "/profile.bin", FOLDER "/crash-1.bin");
+}
+
+static void profile_keep(void) {
+    remove(FOLDER "/profile-before.bin");
+    rename(FOLDER "/profile.bin", FOLDER "/profile-before.bin");
 }
 
 void switch_journal_start(void) {
     crash_keep();
+    profile_keep();
     FsFileSystem *card = fsdevGetDeviceFileSystem("sdmc");
     fsFsRenameFile(card, "/switch/" GAME_NAME "/log.txt", "/switch/" GAME_NAME "/log-before.txt");
     fsFsCreateFile(card, "/switch/" GAME_NAME "/log.txt", 0, 0);

@@ -15,7 +15,7 @@
 #define IMAGE_FILE "romfs:/image.bin"
 #endif
 
-enum { ARGUMENTS = 16 };
+enum { ARGUMENTS = 16, THREADS_SHOWN = 96 };
 
 extern u8 guest_image[];
 void gpu_print(void);
@@ -62,6 +62,21 @@ static void print_frames(u64 pc, u64 link, u64 frame) {
     }
 }
 
+static void threads_where(void) {
+    static HostPlace places[THREADS_SHOWN];
+    u32 count = host_threads_where(places, THREADS_SHOWN);
+    for (u32 k = 0; k < count; ++k) {
+        char text[1536];
+        int used = 0;
+        for (u32 n = 0; n < places[k].count; ++n) {
+            const char *name;
+            u64 offset = host_symbol(places[k].at[n], &name);
+            used += snprintf(text + used, sizeof text - (size_t)used, "%s%.60s+%#llx", n ? " < " : "", name, offset);
+        }
+        say("  %s: %s", places[k].name, text);
+    }
+}
+
 static void report(u64 pc, u64 address, const u64 *registers) {
     GuestThread *thread = thread_current();
     say("CRASH: signal %llu at address %#llx in thread %s", registers[32], address, thread ? thread->name : "?");
@@ -87,6 +102,7 @@ _Noreturn void stop(const char *format, ...) {
     print_frames((u64)__builtin_return_address(0), (u64)__builtin_return_address(0), (u64)__builtin_frame_address(0));
     memory_print();
     threads_print();
+    threads_where();
     game_report();
     host_abort();
 }
@@ -130,17 +146,26 @@ static void run_game(void *unused) {
     stop("the entry point returned");
 }
 
+static void flips_watch(void) {
+    static u64 before;
+    static bool told;
+    u64 flips = video_flips();
+    bool still = flips && flips == before;
+    say("flips: %llu", flips);
+    if (still) gpu_stuck();
+    if (still && !told) threads_where();
+    told = still;
+    before = flips;
+}
+
 static void *heartbeat(u64 seconds) {
-    for (u64 before = 0;;) {
+    for (;;) {
         host_sleep(seconds * 1000000000ull);
         memory_print();
         stacks_print();
         gpu_print();
         heard_print();
-        u64 flips = video_flips();
-        say("flips: %llu", flips);
-        if (flips == before) gpu_stuck();
-        before = flips;
+        flips_watch();
     }
 }
 

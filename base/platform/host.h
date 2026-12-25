@@ -14,7 +14,13 @@ typedef struct {
     uint8_t left[2], right[2], triggers[2];
 } HostPad;
 
-enum { HOST_PRIORITY_GPU = 256, HOST_PRIORITY_NORMAL = 700, HOST_PRIORITY_WORKER = 767 };
+enum { HOST_PRIORITY_GPU = 256, HOST_PRIORITY_NORMAL = 700, HOST_PRIORITY_WORKER = 767, HOST_FRAMES = 14 };
+
+typedef struct {
+    char name[32];
+    uint32_t count;
+    uint64_t at[HOST_FRAMES];
+} HostPlace;
 
 void host_start(void);
 uint64_t host_now(void);
@@ -28,6 +34,7 @@ void host_yield(void);
 
 bool host_thread_start(void (*run)(void *), void *argument, size_t stack, const char *name, uint32_t priority, uint64_t cores);
 _Noreturn void host_thread_exit(void);
+uint32_t host_threads_where(HostPlace *out, uint32_t room);
 uint8_t *host_stack(uint64_t *size);
 void host_flush_denormals(bool on);
 void *host_thread_local(void);

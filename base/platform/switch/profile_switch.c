@@ -1,4 +1,4 @@
-#include "host.h"
+#include "frames.h"
 #include "memory_switch.h"
 
 #include <stdio.h>
@@ -7,7 +7,7 @@
 
 #define FOLDER "sdmc:/switch/" GAME_NAME
 
-enum { THREADS = 96, SAMPLES = 1 << 14, PRIORITY = 0x2B, STACK = 0x8000, BUSY_PERCENT = 1 };
+enum { THREADS = 96, SAMPLES = 1 << 14, PRIORITY = 0x2B, STACK = 0x8000, BUSY_PERCENT = 1, TRIES = 3, FINISH_TRIES = 100 };
 
 typedef struct {
     uint32_t thread, pc, link, caller;
@@ -24,7 +24,7 @@ extern char _start[];
 static Thread sampler;
 static alignas(0x1000) uint8_t stack[STACK];
 static Watched watched[THREADS];
-static uint32_t watched_count, samples_count, period;
+static uint32_t watched_count, samples_count, period, finishing;
 static Sample samples[SAMPLES];
 
 static uint64_t ticks_of(Handle handle) {
@@ -101,9 +101,11 @@ static void run(void *unused) {
             second = now;
         }
         sample();
-        if (now - began < period * frequency) continue;
+        bool last = __atomic_load_n(&finishing, __ATOMIC_ACQUIRE);
+        if (now - began < period * frequency && !last) continue;
         report(now - began);
         began = armGetSystemTick();
+        if (last) __atomic_store_n(&finishing, 0, __ATOMIC_RELEASE);
     }
 }
 
@@ -111,4 +113,34 @@ void switch_profile_start(uint32_t seconds) {
     if (!seconds) return;
     period = seconds;
     if (R_SUCCEEDED(threadCreate(&sampler, run, NULL, stack, sizeof stack, PRIORITY, -2))) threadStart(&sampler);
+}
+
+void switch_profile_finish(void) {
+    if (!period) return;
+    __atomic_store_n(&finishing, 1, __ATOMIC_RELEASE);
+    for (uint32_t k = 0; k < FINISH_TRIES && __atomic_load_n(&finishing, __ATOMIC_ACQUIRE); ++k) svcSleepThread(5000000);
+}
+
+static bool thread_pause(Handle handle) {
+    for (uint32_t k = 0; k < TRIES; ++k) {
+        if (R_SUCCEEDED(svcSetThreadActivity(handle, ThreadActivity_Paused))) return true;
+        svcSleepThread(1000000);
+    }
+    return false;
+}
+
+uint32_t host_threads_where(HostPlace *out, uint32_t room) {
+    static SwitchThread list[THREADS];
+    uint32_t count = switch_threads(list, room < THREADS ? room : THREADS), found = 0;
+    for (uint32_t k = 0; k < count; ++k) {
+        if (list[k].handle == threadGetCurHandle() || !thread_pause(list[k].handle)) continue;
+        ThreadContext context;
+        if (R_SUCCEEDED(svcGetThreadContext3(&context, list[k].handle))) {
+            HostPlace *place = &out[found++];
+            memcpy(place->name, list[k].name, sizeof place->name);
+            frames_walk(place, context.pc.x, context.lr, context.fp);
+        }
+        svcSetThreadActivity(list[k].handle, ThreadActivity_Runnable);
+    }
+    return found;
 }

@@ -266,6 +266,7 @@ _Noreturn void host_abort(void) {
     switch_memory_describe(text, sizeof text - 1);
     strcat(text, "\n");
     host_log(text, strlen(text));
+    switch_profile_finish();
     switch_journal_finish();
     svcExitProcess();
     __builtin_unreachable();

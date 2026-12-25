@@ -31,6 +31,7 @@ const char *switch_library_file(void);
 const char *switch_trace_file(void);
 const char *switch_record_file(bool before);
 void switch_monitor_frame(uint32_t width, uint32_t height);
+void switch_profile_finish(void);
 
 typedef struct {
     uint32_t handle;

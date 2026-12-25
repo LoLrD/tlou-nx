@@ -1,4 +1,4 @@
-#include "host.h"
+#include "frames.h"
 #include "settings.h"
 
 #include <dlfcn.h>
@@ -193,6 +193,33 @@ void host_log(const char *text, size_t size) {
 _Noreturn void host_abort(void) { _exit(3); }
 
 bool host_readable(uint64_t at) { return !msync((void *)(at & ~(uint64_t)0x3FFF), 1, MS_ASYNC); }
+
+static bool thread_place(thread_t thread, HostPlace *out) {
+    arm_thread_state64_t state;
+    mach_msg_type_number_t size = ARM_THREAD_STATE64_COUNT;
+    if (thread_suspend(thread) != KERN_SUCCESS) return false;
+    bool known = thread_get_state(thread, ARM_THREAD_STATE64, (thread_state_t)&state, &size) == KERN_SUCCESS;
+    if (known) frames_walk(out, arm_thread_state64_get_pc(state), arm_thread_state64_get_lr(state), arm_thread_state64_get_fp(state));
+    thread_resume(thread);
+    pthread_t owner = pthread_from_mach_thread_np(thread);
+    out->name[0] = 0;
+    if (owner) pthread_getname_np(owner, out->name, sizeof out->name);
+    return known;
+}
+
+uint32_t host_threads_where(HostPlace *out, uint32_t room) {
+    thread_act_array_t list;
+    mach_msg_type_number_t count;
+    uint32_t found = 0;
+    if (task_threads(mach_task_self(), &list, &count) != KERN_SUCCESS) return 0;
+    for (uint32_t k = 0; k < count; ++k) {
+        if (found < room && list[k] != pthread_mach_thread_np(pthread_self())) found += thread_place(list[k], &out[found]);
+        mach_port_deallocate(mach_task_self(), list[k]);
+    }
+    vm_deallocate(mach_task_self(), (vm_address_t)list, count * sizeof *list);
+    return found;
+}
+
 uint64_t host_symbol(uint64_t pc, const char **name) {
     Dl_info info;
     *name = "?";

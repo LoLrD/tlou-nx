@@ -5,7 +5,7 @@
 | What | Where |
 | --- | --- |
 | Journal of a Mac run | `out/runs/<name>/stdout.txt` |
-| Journal of the console | `/switch/<APP>/log.txt`, the one before it is `log-before.txt`. A journal that ends with `CRASH` or `STOP` is put aside at the next start as `crash-1.txt`, the three newest stay |
+| Journal of the console | `/switch/<APP>/log.txt`, the one before it is `log-before.txt`. A journal that ends with `CRASH` or `STOP` is put aside at the next start as `crash-1.txt`, the three newest stay, and its profile beside it as `crash-1.bin`. When no picture comes for a while, and at a `STOP`, the journal says where every thread stands |
 | Bring the journal, profile and crash report | `tools/switch/console.sh log` |
 
 The game prints its own checks: look for `ASSERTION`. The base adds `STOP`, `CRASH` and `NOT WRITTEN`.
