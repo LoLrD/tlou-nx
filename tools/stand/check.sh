@@ -6,7 +6,6 @@ cd "$ROOT"
 BUILD="${1:-out/shaders}"
 NAME="stand-$(basename "$BUILD")"
 AT_ONCE="${AT_ONCE:-2}" PART="${2:-all}"
-RUNS="${*:2}"
 if [ -f "$BUILD/commits.txt" ]; then
   read -r COMMIT _ < "$BUILD/commits.txt"
   git diff --quiet "$COMMIT" -- base "$GAME_FOLDER/natives" || { echo "this folder holds other code than $BUILD, check out $COMMIT first"; exit 2; }
@@ -18,7 +17,29 @@ done
 for elf in "$BUILD"/*.elf; do
   [ ! -f "$elf" ] || python3 tools/stand/same_translator.py "$elf" "$BUILD/shaders.bin" "$BUILD/all.bin" || { echo "NO: do not put this build on the console"; exit 1; }
 done
-[ "$PART" = rest ] || tools/stand/build.sh "$BUILD"
+NEEDED="continue slow town movie stop whole" REST="long sizes small plain" ALONE="scale measure"
+case "$PART" in
+  all) RUNS="$NEEDED $REST $ALONE" ;;
+  needed) RUNS="$NEEDED" ;;
+  rest) RUNS="$REST $ALONE" ;;
+  quick) RUNS="whole" ;;
+  changed) RUNS="$(git diff --name-only "${3:?the commit of the build before}" "${COMMIT:-HEAD}" | python3 tools/stand/verdict.py runs-for)" ;;
+  *) RUNS="${*:2}" ;;
+esac
+echo "the runs: ${RUNS:-none, nothing the stand looks at has changed}"
+[ -n "$RUNS" ] || exit 0
+CODE="base $GAME_FOLDER/natives tools/stand :!tools/stand/check.sh :!tools/stand/verdict.py"
+made_from() {
+  git ls-files -s $CODE
+  git diff -- $CODE
+  shasum "$BUILD/all.bin" "$BUILD/shaders.bin"
+  ls -lT generated
+}
+MADE_FROM="$(made_from | shasum)"
+if [ ! -f out/stand/game ] || [ "$(cat out/stand/made_from 2> /dev/null)" != "$MADE_FROM" ]; then
+  tools/stand/build.sh "$BUILD"
+  made_from | shasum > out/stand/made_from
+fi
 asked() {
   case "$1" in
     continue | slow) echo "continue 170 $BUILD/all.bin $1" ;;
@@ -66,27 +87,24 @@ judge() {
 }
 export BUILD NAME SAVES ROOM ROOT GAME_FOLDER SCENARIO LONG_SCENARIO
 export -f asked play
-NEEDED="continue slow town movie stop whole"
-case "$PART" in
-  all | needed | rest) ;;
-  quick)
-    together 1 whole
-    judge whole
-    exit
-    ;;
-  *)
-    together "$AT_ONCE" $RUNS
-    judge $RUNS
-    exit
-    ;;
-esac
-if [ "$PART" != rest ]; then
-  together "$AT_ONCE" $NEEDED
+play_all() {
+  local pair=() run
+  for run in "$@"; do
+    case " $ALONE " in *" $run "*) together 1 "$run"; continue ;; esac
+    pair+=("$run")
+    [ "${#pair[@]}" -ge "$AT_ONCE" ] || continue
+    together "${#pair[@]}" "${pair[@]}"
+    pair=()
+  done
+  [ "${#pair[@]}" -eq 0 ] || together "${#pair[@]}" "${pair[@]}"
+}
+if [ "$PART" = all ]; then
+  play_all $NEEDED
   echo "the runs no build goes out without:"
   judge $NEEDED || true
+  play_all $REST $ALONE
+else
+  play_all $RUNS
 fi
-[ "$PART" != needed ] || exit 0
-together "$AT_ONCE" long sizes small plain
-together 1 scale
-together 1 measure
-judge $NEEDED long sizes small plain scale measure
+[ "$PART" != rest ] || RUNS="$NEEDED $RUNS"
+judge $RUNS

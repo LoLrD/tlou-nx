@@ -67,9 +67,11 @@ The stand
   code has a text of its own runs by the text of the code that is bound.
 
 The last line is `YES` or `NO`. `NO` also comes when the game did not get to the room or the GPU worked in it for less than 30 seconds:
-then nothing is known about it. It takes about twenty-five minutes. The runs go two at a time under one place in the queue, `AT_ONCE=1` puts them one after another, and the two
-that measure time are always alone. After the first six it says for the first time what it thinks:
-`needed` after the folder stops there, `rest` goes on from there without a new build, names of runs play only these.
+then nothing is known about it. It takes about twenty-five minutes. The runs go two at a time, `AT_ONCE=1` puts them one after another, and the two
+that measure time are always alone. Every pair takes a place in the queue of its own, so the runs of others pass in between.
+After the first six it says for the first time what it thinks: `needed` after the folder stops there, `rest` goes on from there, names of
+runs play only these. `changed COMMIT` asks what the files changed since that commit can break and plays only those runs: the table is
+`CHANGED` in `verdict.py`, a file it does not know asks for all that look at the code. The stand is built again only when something in it changed.
 `quick` is for the minutes before a build goes to the console: the marks of the build and its shaders, the first pictures, the menu and the first room.
 A run stops by itself when it has seen enough: `run.sh NAME --mark "a line" --more 40` stops 40 seconds after the line comes.
 `STAND_PIECE_US` is the speed of the GPU, `STAND_QUEUE_MOST=2048` refuses a longer queue of commands. To see that it still notices: `STAND_BREAK_DRAW=3000` or `STAND_BREAK_JOB=6000` breaks one call

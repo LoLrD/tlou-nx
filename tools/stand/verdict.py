@@ -33,6 +33,20 @@ RUNS = {
     "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 100),
 }
 WHOLE, PRINTED_EVERY = {"sizes", "measure", "scale"}, 12
+ORDER = ("continue", "slow", "town", "movie", "stop", "whole", "long", "sizes", "small", "plain", "scale", "measure")
+ALWAYS, ALL_CODE = {"continue", "slow", "whole"}, {"continue", "slow", "whole", "town", "movie", "stop", "plain"}
+LOOKED_AT = re.compile(r"^(base|games|tools/shaders|tools/stand)/")
+NOT_SEEN = re.compile(r"^base/gpu/(metal|none)/|^base/platform/mac/|^games/\w+/(scripts|scenarios)/|^tools/stand/(check\.sh|verdict\.py)$")
+CHANGED = (
+    (r"^base/gpu/(dk|pm4)/|^base/platform/(host\.h|switch/)|^base/runtime/(thread|fiber|queue|graphics|video)\.c", {"town", "stop"}),
+    (r"^base/gpu/shader/|^base/gpu/dk/(shaders|library|draw|bind)|gcn-recompiler/|^games/\w+/shaders/|^tools/shaders/", {"town", "long", "small"}),
+    (r"video|movies|decoder|/avc|/sound|atrac9|minimp3", {"movie"}),
+    (r"settings\.[ch]$|^games/\w+/natives/", {"plain"}),
+    (r"stretch|^base/gpu/dk/(memory|textures|pass|screen|shaders)|natives/(sizes|scene)", {"sizes"}),
+    (r"measure", {"scale", "measure"}),
+    (r"^base/gpu/pm4/|^base/menu/|natives/(sizes|cloth)", {"measure"}),
+    (r"^base/recomp/|^games/\w+/config/|^tools/stand/", ALL_CODE),
+)
 SWITCH = re.compile(r"^([A-Z_]+=\d+)$", re.M)
 SCENE = re.compile(r"scene: (\d+x\d+) on a screen")
 SIZES, CHANGES = 6, 26
@@ -165,7 +179,19 @@ def stop_after(run: str, stages: str) -> int:
     return 0
 
 
+def runs_for(files: list[str]) -> int:
+    seen = [file for file in files if LOOKED_AT.search(file) and not NOT_SEEN.search(file)]
+    runs = set(ALWAYS) if seen else set()
+    for file in seen:
+        asked = [more for pattern, more in CHANGED if re.search(pattern, file)]
+        runs.update(*asked or [ALL_CODE])
+    print(" ".join(run for run in ORDER if run in runs))
+    return 0
+
+
 def main() -> int:
+    if sys.argv[1] == "runs-for":
+        return runs_for(sys.stdin.read().split())
     if sys.argv[1] == "stop-after":
         return stop_after(*sys.argv[2:])
     good = []
