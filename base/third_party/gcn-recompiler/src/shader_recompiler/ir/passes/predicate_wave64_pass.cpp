@@ -1328,6 +1328,69 @@ private:
         return !mixed_values.contains(&inst);
     }
 
+    bool IsConstant(const IR::Inst& load) const {
+        const IR::Value binding = load.Arg(0);
+        return load.GetOpcode() == IR::Opcode::ReadConstBuffer && load.Arg(1).IsImmediate() && binding.IsImmediate() &&
+               !program.info.buffers[binding.U32()].is_written;
+    }
+
+    bool IsExposed(IR::Inst& inst) {
+        if (IsRegisterRead(inst.GetOpcode())) {
+            const auto writes = reaching_writes.find(&inst);
+            return writes != reaching_writes.end() &&
+                   std::ranges::any_of(writes->second, [&](const auto* write) { return exposed_writes.contains(write); });
+        }
+        const auto touch = TouchOf(inst);
+        if (touch && !touch->write && touch->memory == Memory::Buffer && !uniformity.OwnUniformity(inst).value_or(true) && !IsConstant(inst)) {
+            return true;
+        }
+        for (size_t arg = 0; arg < inst.NumArgs(); ++arg) {
+            if (ExposedThere(inst.Arg(arg))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool ExposedThere(const IR::Value& value) const {
+        return !value.IsImmediate() && exposed_values.contains(value.Inst());
+    }
+
+    bool LoopIsExposed(int loop) const {
+        if (ExposedThere(Unwrapped(syntax[regions[loop].close].data.repeat.cond))) {
+            return true;
+        }
+        for (size_t r = 0; r < regions.size(); ++r) {
+            for (const size_t b : regions[r].breaks) {
+                if (BreakTarget(b, int(r)) == loop && ExposedThere(Unwrapped(syntax[b].data.break_node.cond))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool AsksGroup(int region) const {
+        return regions[region].type == NodeType::If && regions[region].divergent &&
+               ExposedThere(Unwrapped(syntax[regions[region].open].data.if_node.cond));
+    }
+
+    bool CanAskGroup(int region, const std::vector<bool>& gathering, const std::vector<bool>& ordered) const {
+        return gathering[region] && !IsWithin(region, ordered) && !IsWithin(regions[region].parent, mixed_regions);
+    }
+
+    void AskGroup(const Region& region) {
+        auto& node = syntax[region.open].data.if_node;
+        IR::IREmitter ir{*BlockAt(region.open - 1)};
+        node.cond = ir.ConditionRef(ir.WorkgroupAny(IR::U1{Unwrapped(node.cond)}));
+    }
+
+    bool HasBarrier(const Region& region) const {
+        return std::ranges::any_of(SubtreeBlocks(region), [](const IR::Block* block) {
+            return std::ranges::any_of(block->Instructions(), [](const IR::Inst& inst) { return inst.GetOpcode() == IR::Opcode::Barrier; });
+        });
+    }
+
     bool LoopIsMixed(int loop) const {
         if (!SameThere(Unwrapped(syntax[regions[loop].close].data.repeat.cond), loop)) {
             return true;
@@ -1366,6 +1429,11 @@ private:
         }
         mixed_regions.assign(regions.size(), false);
         freed_regions.assign(regions.size(), false);
+        std::vector<bool> gathering, ordered;
+        for (const Region& region : regions) {
+            gathering.push_back(HasBarrier(region) || HasExchange(region));
+            ordered.push_back(NeedsWriteOrder(region));
+        }
         for (const IR::Block* block : program.blocks) {
             for (const IR::Inst& inst : block->Instructions()) {
                 if (RegisterKey(inst) && !IsRegisterRead(inst.GetOpcode())) {
@@ -1381,13 +1449,17 @@ private:
                         mixed_values.insert(&inst);
                         changed = true;
                     }
+                    if (!exposed_values.contains(&inst) && IsExposed(inst)) {
+                        exposed_values.insert(&inst);
+                        changed = true;
+                    }
                 }
             }
             for (size_t r = 0; r < regions.size(); ++r) {
                 const bool mixed = regions[r].type == NodeType::If
                                        ? !SameThere(Unwrapped(syntax[regions[r].open].data.if_node.cond), regions[r].parent)
-                                       : LoopIsMixed(int(r));
-                if (mixed && !mixed_regions[r]) {
+                                       : LoopIsMixed(int(r)) || LoopIsExposed(int(r));
+                if ((mixed || (AsksGroup(int(r)) && !CanAskGroup(int(r), gathering, ordered))) && !mixed_regions[r]) {
                     mixed_regions[r] = changed = true;
                 }
             }
@@ -1400,11 +1472,18 @@ private:
                         mixed_writes.insert(&inst);
                         changed = true;
                     }
+                    if (write && !exposed_writes.contains(&inst) && ExposedThere(WrittenValue(inst))) {
+                        exposed_writes.insert(&inst);
+                        changed = true;
+                    }
                 }
             }
         }
         for (size_t r = 0; r < regions.size(); ++r) {
-            const bool kept = mixed_regions[r] || NeedsWriteOrder(regions[r]);
+            const bool kept = mixed_regions[r] || ordered[r];
+            if (AsksGroup(int(r)) && !kept) {
+                AskGroup(regions[r]);
+            }
             freed_regions[r] = regions[r].divergent && !kept && HasExchange(regions[r]);
             regions[r].divergent = regions[r].divergent && kept;
             if (!regions[r].divergent) {
@@ -2643,9 +2722,9 @@ private:
     std::unordered_set<u32> wave_gotos;                   // FindWaveGotos
     std::optional<WaveUniformity> late_wave_uniformity;   // wave_uniformity knowing wave_gotos
     std::unordered_map<const IR::Block*, int> region_of;
-    std::unordered_set<const IR::Inst*> mixed_values;
+    std::unordered_set<const IR::Inst*> mixed_values, exposed_values;
     std::unordered_map<const IR::Inst*, std::vector<const IR::Inst*>> reaching_writes;
-    std::unordered_set<const IR::Inst*> mixed_writes;
+    std::unordered_set<const IR::Inst*> mixed_writes, exposed_writes;
     std::unordered_set<const IR::Inst*> places_open;
     std::vector<bool> mixed_regions, freed_regions;
     bool lanes_may_end = false;
