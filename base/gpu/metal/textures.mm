@@ -48,7 +48,7 @@ u64 touched_last(u64 at, u64 size) {
 }
 
 u64 fingerprint(u64 at, u64 size) {
-    u64 hash = 0xCBF29CE484222325ull, step = size / 64 & ~7ull;
+    u64 hash = 0xCBF29CE484222325ull ^ memory_writes(at), step = size / 64 & ~7ull;
     step = step < 8 ? 8 : step;
     for (u64 k = 0; k + 8 <= size; k += step) hash = (hash ^ *(const u64 *)(at + k)) * 0x100000001B3ull;
     return hash;

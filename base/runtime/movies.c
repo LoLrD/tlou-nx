@@ -3,10 +3,11 @@
 #include "avc.h"
 #include "host_video.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { FAILED = 0x80C10000, SMALL_BUFFER = 0x80C1000B };
+enum { FAILED = 0x80C10000, SMALL_BUFFER = 0x80C1000B, WRITES = 251, PICTURES = 64, USUAL_OVER = 600 };
 
 typedef struct {
     u64 size;
@@ -61,7 +62,38 @@ typedef struct {
     bool small;
 } Request;
 
+static struct {
+    u64 at;
+    u32 count;
+} writes[WRITES];
+static struct {
+    u64 number;
+    float size, usual;
+} pictures[PICTURES];
+
 _Static_assert(sizeof(MovieConfig) == 40 && sizeof(MovieNeeds) == 56 && sizeof(MoviePicture) == 112 && sizeof(MovieInput) == 48, "movie layouts");
+
+void memory_written(u64 at) {
+    static u32 count;
+    u32 slot = (u32)((at >> 12) % WRITES);
+    __atomic_store_n(&writes[slot].at, at, __ATOMIC_RELAXED);
+    __atomic_store_n(&writes[slot].count, ++count, __ATOMIC_RELEASE);
+}
+u32 memory_writes(u64 at) {
+    u32 slot = (u32)((at >> 12) % WRITES), count = __atomic_load_n(&writes[slot].count, __ATOMIC_ACQUIRE);
+    return __atomic_load_n(&writes[slot].at, __ATOMIC_RELAXED) == at ? count : 0;
+}
+
+static void picture_seen(u64 number, u64 size) {
+    static float usual;
+    usual = number ? usual + ((float)size - usual) / USUAL_OVER : (float)size;
+    pictures[number % PICTURES].size = (float)size;
+    pictures[number % PICTURES].usual = usual;
+    __atomic_store_n(&pictures[number % PICTURES].number, number, __ATOMIC_RELEASE);
+}
+
+static float picture_size(u64 number) { return __atomic_load_n(&pictures[number % PICTURES].number, __ATOMIC_ACQUIRE) == number ? pictures[number % PICTURES].size : INFINITY; }
+bool movie_still(u64 picture) { return picture_size(picture + 1) + picture_size(picture + 2) < 1.4f * pictures[picture % PICTURES].usual; }
 
 static u32 above(u32 value, u32 step) { return (value + step - 1) & ~(step - 1); }
 
@@ -100,6 +132,8 @@ static void deliver(const HostPicture *picture, void *context) {
     for (u32 y = 0; y < rows; ++y) memcpy(luma + (u64)y * pitch, picture->luma + (y < picture->height ? y : picture->height - 1) * picture->luma_pitch, picture->width);
     for (u32 y = 0; y < rows / 2; ++y)
         memcpy(chroma + (u64)y * pitch, picture->chroma + (y < picture->height / 2 ? y : picture->height / 2 - 1) * picture->chroma_pitch, picture->width);
+    memory_written((u64)luma);
+    memory_written((u64)chroma);
     MoviePicture *out = request->out;
     memset(&out->valid, 0, sizeof *out - sizeof out->size);
     out->valid = 1;
@@ -121,6 +155,7 @@ static i32 receive(MovieHandle *handle, bool rest, MovieBuffer *buffer, MoviePic
 }
 
 i32 IMPORT(sceVideodecDecode)(MovieHandle *handle, const MovieInput *input, MovieBuffer *buffer, MoviePicture *out) {
+    picture_seen(input->tag, input->length);
     u64 order = avc_order(&handle->movie->order, input->data, input->length);
     if (!host_video_push(handle->movie->video, input->data, input->length, order, input->tag)) return (i32)FAILED;
     return receive(handle, false, buffer, out);

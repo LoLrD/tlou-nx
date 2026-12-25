@@ -94,3 +94,5 @@ bool guest_path(const char *path, char *out, size_t size);
 size_t text_format(char *out, size_t size, const char *format, u64 list);
 i32 *guest_error(void);
 void memory_print(void);
+void memory_written(u64 at);
+bool movie_still(u64 picture);

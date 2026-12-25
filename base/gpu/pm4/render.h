@@ -28,6 +28,8 @@ typedef struct {
     u32 width, height, pitch, format, tiling;
 } Screen;
 
+u32 memory_writes(u64 at);
+
 enum { SKIN_MOVES = 3 };
 
 typedef struct {
