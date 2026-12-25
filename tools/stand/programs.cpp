@@ -1,11 +1,14 @@
 #include "programs.h"
 
 #include <algorithm>
+#include <map>
+#include <set>
 #include <stdio.h>
 #include <string.h>
 #include <unordered_map>
 #include <vector>
 
+#include "../../base/gpu/pm4/render.h"
 #include "../../base/gpu/shader/pack.h"
 #include "../../base/gpu/stretch/generated/switch.h"
 #include "../../base/third_party/lz4/lz4.h"
@@ -71,34 +74,57 @@ void own_add(void) {
     for (const u8 *own : {easu_code, rcas_code, mako_code}) ++number, code_keep({.hash = number, .whole = number, .split = 1, .textures = 1, .known = true}, own);
 }
 
-bool pack_read(void) {
-    own_add();
-    std::vector<u8> data = file_read(switch_library_file());
-    if (data.empty()) data = file_read(switch_shader_file());
+struct Pack {
+    std::vector<u8> data;
+    std::map<std::pair<u64, u32>, const PackProgram *> firsts;
+    std::set<u32> scenes;
     PackHead head = {};
-    memcpy(&head, data.data(), std::min(sizeof head, data.size()));
-    if (head.mark != PACK_MARK || head.entry_size != sizeof(PackEntry) || head.bytes != data.size()) {
+    const PackProgram *programs = nullptr;
+} pack;
+
+bool pack_open(void) {
+    own_add();
+    pack.data = file_read(switch_library_file());
+    if (pack.data.empty()) pack.data = file_read(switch_shader_file());
+    memcpy(&pack.head, pack.data.data(), std::min(sizeof pack.head, pack.data.size()));
+    if (pack.head.mark != PACK_MARK || pack.head.entry_size != sizeof(PackEntry) || pack.head.bytes != pack.data.size()) {
         trouble("stand", "the pack of shaders has another layout than this code");
         return false;
     }
-    const PackProgram *programs = (const PackProgram *)&data[sizeof head];
-    const char *dictionary = (const char *)(programs + head.programs);
-    std::vector<u8> plain;
-    for (u32 k = 0; k < head.programs; ++k) {
-        const PackProgram &program = programs[k];
-        if (program.scene && program.scene != head.scene) continue;
-        plain.resize(program.plain);
-        int size = LZ4_decompress_safe_usingDict((const char *)&data[program.at], (char *)plain.data(), (int)program.packed, (int)program.plain, dictionary, (int)head.dictionary);
-        if (size != (int)program.plain) {
-            trouble("stand", "shader %016llx is broken in the pack", program.hash);
-            continue;
-        }
+    pack.programs = (const PackProgram *)&pack.data[sizeof pack.head];
+    for (u32 k = 0; k < pack.head.programs; ++k)
+        if (pack.programs[k].scene == pack.head.scene) pack.firsts[{pack.programs[k].whole, pack.programs[k].stage}] = &pack.programs[k];
+    return true;
+}
+
+std::vector<u8> program_plain(const PackProgram &program) {
+    std::vector<u8> plain(program.plain), like;
+    const char *known = (const char *)(pack.programs + pack.head.programs);
+    size_t size = pack.head.dictionary;
+    if (program.scene && program.scene != pack.head.scene) like = program_plain(*pack.firsts.at({program.whole, program.stage})), known = (const char *)like.data(), size = like.size();
+    int done = LZ4_decompress_safe_usingDict((const char *)&pack.data[program.at], (char *)plain.data(), (int)program.packed, (int)program.plain, known, (int)size);
+    if (done == (int)program.plain) return plain;
+    trouble("stand", "shader %016llx is broken in the pack", program.hash);
+    return {};
+}
+
+void scene_read(u32 scene) {
+    for (u32 k = 0; k < pack.head.programs; ++k) {
+        const PackProgram &program = pack.programs[k];
+        if (program.scene != scene) continue;
+        std::vector<u8> plain = program_plain(program);
         const PackEntry *entries = (const PackEntry *)plain.data();
-        for (u32 n = 0; n < program.variants; ++n) {
+        for (u32 n = 0; n < program.variants && !plain.empty(); ++n) {
             if (entries[n].code_size) code_add(entries[n], &plain[entries[n].code_at], false);
             if (entries[n].fast_size) code_add(entries[n], &plain[entries[n].fast_at], true);
         }
     }
+}
+
+bool scene_new(u32 scene) {
+    static const bool ready = pack_open();
+    if (!ready || !pack.scenes.insert(scene).second) return false;
+    scene_read(scene);
     return true;
 }
 
@@ -117,8 +143,9 @@ Found search(u64 at) {
 }
 
 Found program_at(uint64_t at) {
-    static const bool ready = pack_read();
+    static const bool always = scene_new(0);
     auto [place, fresh] = met.try_emplace(at);
-    if (fresh && ready) place->second = search(at);
+    if (fresh && always) place->second = search(at);
+    if (!place->second.known && scene_new(__atomic_load_n(&gpu_scene, __ATOMIC_ACQUIRE))) place->second = search(at);
     return place->second;
 }
