@@ -33,6 +33,8 @@ using Bytes = std::vector<uint8_t>;
 
 struct Combined {
     uint16_t image, sampler;
+
+    bool operator==(const Combined &) const = default;
 };
 
 struct Made {
@@ -41,6 +43,8 @@ struct Made {
     std::vector<uint16_t> storage, buffers;
     std::vector<std::pair<uint16_t, uint16_t>> constants;
     uint32_t push, flat, words, idle;
+
+    auto places(void) const { return std::tie(textures, storage, buffers, constants, push, flat, words); }
 };
 
 Bytes read(const std::filesystem::path &path) {
@@ -552,8 +556,9 @@ bool served(Input &input, const std::vector<gcn_shader *> &pool) {
     return !pool.empty() && gcn_shader_find_compatible(pool.data(), (uint32_t)pool.size(), input.head.user, &input.head.runtime, replay, &input) >= 0;
 }
 
-gcn_shader *compile(Input &input, const std::vector<gcn_shader *> &pool, std::string &why) {
-    static const gcn_profile profile = profile_switch();
+gcn_shader *compile(Input &input, const std::vector<gcn_shader *> &pool, std::string &why, bool fast = false) {
+    gcn_profile profile = profile_switch();
+    profile.fast_code = fast;
     gcn_compile_desc about = {};
     about.hw_stage = input.head.stage;
     about.sw_stage = input.head.runtime.sw_stage;
@@ -802,6 +807,31 @@ void name_formats(Made &made, const gcn_shader *shader, const gcn_shader_info &i
     made.glsl = glsl;
 }
 
+Made text_of(const gcn_shader *shader, Input &input) {
+    gcn_shader_info info;
+    gcn_shader_get_info(shader, &info);
+    Made made = translate(shader, info);
+    name_formats(made, shader, info, input);
+    if (auto own = own_texts.find(input.name.name); own != own_texts.end()) made.glsl = same_places(own->second, made.glsl);
+    return made;
+}
+
+Made fast_text(Input &input, const std::vector<gcn_shader *> &pool, const Made &plain, const std::string &name, FILE *log) {
+    std::string why;
+    gcn_shader *shader = compile(input, pool, why, true);
+    Made made = plain;
+    try {
+        if (shader) made = text_of(shader, input);
+        if (made.places() != plain.places()) why = "it is bound to other places";
+    } catch (const spirv_cross::CompilerError &error) {
+        why = std::string("spirv-cross: ") + error.what();
+    }
+    gcn_shader_destroy(shader);
+    if (why.empty()) return made;
+    fprintf(log, "%s has no fast text: %.400s\n", name.c_str(), why.c_str());
+    return plain;
+}
+
 void pack_one(const std::filesystem::path &path, const std::filesystem::path &folder, std::vector<gcn_shader *> &pool, Output &out, FILE *log) {
     Input input = input_of(path);
     std::string name = path.stem().string();
@@ -814,33 +844,36 @@ void pack_one(const std::filesystem::path &path, const std::filesystem::path &fo
         fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
         return;
     }
-    pool.push_back(shader);
     gcn_shader_info info;
     gcn_shader_get_info(shader, &info);
     Made made;
     std::vector<uint8_t> dksh;
     Fast fast = {{}, 1, 0, {}};
     try {
-        made = translate(shader, info);
-        name_formats(made, shader, info, input);
-        if (auto own = own_texts.find(input.name.name); own != own_texts.end()) made.glsl = same_places(own->second, made.glsl);
+        made = text_of(shader, input);
+        bool twice = info.sw_stage == GCN_SW_COMPUTE || info.sw_stage == GCN_SW_FRAGMENT;
+        const Made quick = twice ? fast_text(input, pool, made, name, log) : made;
         std::ofstream(folder / "glsl" / (name + ".glsl")) << made.glsl;
+        if (quick.glsl != made.glsl) std::ofstream(folder / "glsl" / (name + ".fast")) << quick.glsl;
         if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS)
             why = "limits: " + std::to_string(made.textures.size()) + " textures, " + std::to_string(made.storage.size()) + " storage images, " + std::to_string(made.buffers.size()) + " buffers";
         auto begun = std::chrono::steady_clock::now();
         uam::Result result = why.empty() ? compile_cached(folder, info.sw_stage, made.glsl, Way::Plain) : uam::Result{};
+        bool fits = result.ok && scratch_of(result.dksh) <= PACK_SCRATCH;
+        if (why.empty() && !fits && quick.glsl != made.glsl) result = compile_cached(folder, info.sw_stage, quick.glsl, Way::Plain);
         double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
         if (spent > 1) fprintf(log, "slow: %s stage %u, %.1f s, %zu KB of text\n", name.c_str(), input.head.stage, spent, made.glsl.size() >> 10);
         if (result.ok && scratch_of(result.dksh) > PACK_SCRATCH) why = "scratch: " + std::to_string(scratch_of(result.dksh)) + " bytes";
         else if (result.ok) dksh = result.dksh;
         else if (why.empty()) why = result.log;
-        if (!dksh.empty()) fast = info.sw_stage == GCN_SW_COMPUTE ? fast_code(folder, info.sw_stage, made.glsl, dksh.size()) : info.sw_stage == GCN_SW_FRAGMENT ? pixels_code(folder, info.sw_stage, made, dksh) : fast;
+        if (!dksh.empty()) fast = info.sw_stage == GCN_SW_COMPUTE ? fast_code(folder, info.sw_stage, quick.glsl, dksh.size()) : info.sw_stage == GCN_SW_FRAGMENT ? pixels_code(folder, info.sw_stage, quick, dksh) : fast;
         if (!fast.table.glsl.empty()) std::ofstream(folder / "glsl" / (name + ".fast")) << fast.table.glsl;
     } catch (const spirv_cross::CompilerError &error) {
         why = std::string("spirv-cross: ") + error.what();
     }
     if (dksh.empty()) fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
     if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS) made = {};
+    pool.push_back(shader);
     gcn_shader_release_code(shader, 1);
     add(out, input, rated, (uint32_t)pool.size() - 1, shader, made, dksh, fast);
 }
