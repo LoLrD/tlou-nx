@@ -16,12 +16,23 @@ if [ -f "$ROOT/generated/edits.bin" ]; then
 else
   echo "no generated/edits.bin: the game will read its archives as they are. The scripts in $GAME_FOLDER/scripts make it, see docs/porting.md" >&2
 fi
+ORDER=""
+if [ -f "$GAME_FOLDER/config/order.txt" ]; then
+  {
+    echo ".text : {"
+    echo "KEEP(*(.crt0))"
+    sed 's/.*/*(.text.& .text.hot.& .text.unlikely.&)/' "$GAME_FOLDER/config/order.txt"
+    echo "}"
+  } > "$ROOT/out/switch/order.ld"
+  ORDER="-Wl,--section-ordering-file=order.ld"
+fi
 cd "$ROOT/out/switch"
 sips -s format jpeg -s formatOptions 90 -z 256 256 "$DISC_DATA/sce_sys/$ICON" --out icon.jpg > /dev/null
-docker run --rm --cpus 4 -v "$PWD:/w" -w /w -e APP="$APP" -e TITLE="$TITLE" -e AUTHOR="$AUTHOR" -e VERSION="$VERSION" devkitpro/devkita64:20260219 bash -c '
+docker run --rm --cpus 4 -v "$PWD:/w" -w /w -e APP="$APP" -e TITLE="$TITLE" -e AUTHOR="$AUTHOR" -e VERSION="$VERSION" -e ORDER="$ORDER" devkitpro/devkita64:20260219 bash -c '
 set -e
 export PATH=$DEVKITPRO/tools/bin:$DEVKITPRO/devkitA64/bin:$PATH
 aarch64-none-elf-g++ -specs=$DEVKITPRO/libnx/switch.specs -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE @objects.txt -o "$APP.elf" \
+  $ORDER \
   -Wl,--wrap=__libnx_exception_entry -Wl,--wrap=_sbrk_r -Wl,--wrap=svcBreak -Wl,--wrap=abort -Wl,--wrap=nvGpuChannelGetErrorNotification -Wl,--wrap=nvGpuChannelAppendEntry -Wl,--wrap=nvioctlChannel_AllocGpfifoEx2 -Wl,--wrap=nvioctlChannel_KickoffPb -Wl,--wrap=nvMapCreate -Wl,--wrap=nvAddressSpaceMap -Wl,--wrap=nvAddressSpaceMapFixed -Wl,--wrap=nvAddressSpaceUnmap -Wl,--wrap=_ZN2dk6detail10RaiseErrorE8DkResult -Wl,-Map,"$APP.map" -L$DEVKITPRO/portlibs/switch/lib -L$DEVKITPRO/libnx/lib -lavcodec -lswresample -lavutil -ldav1d -lz -ldeko3d -lnx -lm
 if aarch64-none-elf-objdump -d "$APP.elf" | grep -E "\b(tpidr_el0|cntvct_el0)\b" | head -5 | grep .; then
   echo "the Switch closes these registers to programs"
