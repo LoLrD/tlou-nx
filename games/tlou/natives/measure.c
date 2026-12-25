@@ -2,12 +2,14 @@
 #include "cloth.h"
 #include "sizes.h"
 
-enum { ROOM = 1, MENU = 2, STREET = 4, MOVING = ROOM | MENU, EVERYWHERE = MOVING | STREET };
+enum { ROOM = 1, MENU = 2, STREET = 4, SIZES = 8, MOVING = ROOM | MENU, EVERYWHERE = MOVING | STREET };
 
 const MeasurePlace measure_places[] = {
     {"room", "nosave task home-hom-house-daughter-room", "", "scene", 20, ROOM},
     {"menu", "nosave", "6-40/5:options", "boot", 60, MENU},
     {"street", "nosave task home-hom-town-run-start", "scene+4:options", "scene", 20, STREET},
+    {"sizes-room", "nosave task home-hom-house-daughter-room", "", "scene", 20, SIZES},
+    {"sizes-street", "nosave task home-hom-town-run-start", "scene+4:options", "scene", 20, SIZES},
 };
 const u32 measure_place_count = sizeof measure_places / sizeof *measure_places;
 
@@ -26,6 +28,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_CHANGED_VOICES, "1", {"0"}, NULL, STREET},
     {SET_QUIET_EFFECTS, "1", {"0"}, NULL, STREET},
     {SET_SOUND_KEPT_MB, "16", {"0"}, NULL, STREET},
-    {SET_UPSCALER, "3", {"2", "1", "0"}, NULL, EVERYWHERE},
+    {SET_UPSCALER, "3", {"2", "1", "0"}, NULL, SIZES},
+    {SET_SCENE_HEIGHT, "504", {"720", "648", "576", "540", "432"}, NULL, SIZES},
 };
 const u32 measured_setting_count = sizeof measured_settings / sizeof *measured_settings;

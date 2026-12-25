@@ -243,6 +243,12 @@ static void frame_add(u64 now) {
     if (now - since >= MEASURED) part_end();
 }
 
+static void frame_skip(u64 now) {
+    if (now - frame_since >= SECOND) since = now;
+    frame_since = now;
+    if (now - since >= SKIPPED) part_begin(now);
+}
+
 bool measure_event(const char *name) {
     if (!place) return true;
     if (there) return false;
@@ -265,7 +271,7 @@ void measure_frame(void) {
     if (!saves_before) saves_before = saves_sum();
     u64 now = host_now();
     if (now_state == WAITING && there && now - since >= place->settle_seconds * SECOND) place_ready();
-    if (now_state == SKIPPING && now - since >= SKIPPED) part_begin(now);
+    if (now_state == SKIPPING) frame_skip(now);
     if (now_state == MEASURING) frame_add(now);
 }
 
@@ -275,7 +281,7 @@ void measure_turn(void) {
     if (host_docked() != docked) broken = docked ? "the console was taken from the dock" : "the console was put into the dock";
     if (broken || part == part_count) return finish();
     part_apply(&parts[part]);
-    since = host_now();
+    since = frame_since = host_now();
     state_set(SKIPPING);
 }
 

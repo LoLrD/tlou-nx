@@ -12,6 +12,7 @@ extern "C" {
     X(GAME, BUTTONS, TEXT, "nintendo", "nintendo: A confirms, B goes back, the game shows the buttons of the console; ps4: every button by its place, the signs of the PS4") \
     X(GAME, MENU, SWITCH, "1", "Settings over the game on L + R + Minus") \
     X(PICTURE, FRAME_LIMIT, NUMBER, "60", "Most frames a second on the screen: 60, 30, 20") \
+    X(PICTURE, SCENE_HEIGHT, NUMBER, "504", "Lines of the scene under signs and menus of 720 lines, for games that can change it: 720, 648, 576, 540, 504, 432") \
     X(PICTURE, SHADOW_SIZE, NUMBER, "100", "Side of the shadow maps in percent of the size on the PS4, for games that can change it: 100, 75, 50") \
     X(PICTURE, SHADOW_DISTANCE, NUMBER, "100", "How far the sun and the moon cast shadows in percent of the distance on the PS4, for games that can change it: 100, 50, 25") \
     X(PICTURE, ANISOTROPY, NUMBER, "8", "Most samples along a texture seen at an angle: 1, 2, 4, 8") \
@@ -49,6 +50,7 @@ extern "C" {
     X(SYSTEM, STORE_COUNTERS, SWITCH, "1", "Carry the counters the GPU of the PS4 keeps in its own memory to and from the memory of the game") \
     X(SYSTEM, COUNT_PIXELS, SWITCH, "1", "Tell the game how many pixels passed the depth test when it asks") \
     X(SYSTEM, SKIP_FILLS, SWITCH, "1", "Leave out fills of the compression tables of the PS4 GPU when they change nothing") \
+    X(SYSTEM, SHARP_SIGNS, SWITCH, "1", "Draw signs and menus in 720 lines over the scene, off draws them into the scene and stretches both, for games that can change it") \
     X(SYSTEM, PLAIN_SHADOWS, SWITCH, "1", "Read textures without anisotropic filtering while drawing shadow maps") \
     X(SYSTEM, LATE_SKINNING, SWITCH, "1", "Leave the meshes nobody draws unbent until somebody draws them") \
     X(SYSTEM, LATE_SOONER, SWITCH, "1", "Leave a mesh unbent after four frames without a draw instead of sixty") \

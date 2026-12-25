@@ -2,7 +2,7 @@
 
 #include "runtime.h"
 
-enum { MEASURED_LEVELS = 3 };
+enum { MEASURED_LEVELS = 5 };
 
 typedef struct {
     const char *name, *arguments, *input, *event;

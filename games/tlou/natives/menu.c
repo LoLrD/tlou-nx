@@ -2,6 +2,12 @@
 #include "cloth.h"
 
 const MenuItem game_items[] = {
+    {PAGE_PICTURE, SET_SCENE_HEIGHT, {"Resolution", "Разрешение"},
+     {"Lines of the picture. Signs and menus stay sharp. Fewer lines are faster.", "Строки картинки. Надписи и меню всегда чёткие. Меньше строк — быстрее."},
+     CHOICES({"432", {0}}, {"504", {0}}, {"540", {0}}, {"576", {0}}, {"648", {0}}, {"720", {0}}), false, NULL},
+    {PAGE_PICTURE, SET_UPSCALER, {"Stretching", "Растяжение"},
+     {"How a smaller picture becomes as large as the screen. MAKO and FSR are sharper, soft is faster.", "Как картинка поменьше становится размером с экран. MAKO и FSR чётче, мягкое быстрее."},
+     CHOICES({"0", {"Soft", "Мягкое"}}, {"1", {"FSR Lite", "FSR Lite"}}, {"2", {"FSR", "FSR"}}, {"3", {"MAKO", "MAKO"}}), false, NULL},
     {PAGE_PICTURE, SET_SHADOW_SIZE, {"Shadow size", "Размер теней"},
      {"Smaller shadow maps are faster, their edges are softer and coarser.", "Меньше карта теней — быстрее, но края теней мягче и грубее."},
      CHOICES({"100", {"Full", "Полный"}}, {"75", {"3/4", "3/4"}}, {"50", {"Half", "Половина"}}), true, NULL},

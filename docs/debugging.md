@@ -180,7 +180,7 @@ image layout, waits and memory are different, so an error there shows only on th
 - `measure = "room"` in `[debug]` lets the port find out by itself what every setting of the picture costs. It goes to the place, tries the
   steps one after another with the usual settings between them, writes a table to the journal and to `measure-room.txt` beside the settings
   file, and puts the settings of the player back. A corner of the screen counts the parts, `done` means it is over. The saves are not touched.
-  The places and the steps are in `games/<game>/natives/measure.c`.
+  The places and the steps are in `games/<game>/natives/measure.c`: `sizes-room` and `sizes-street` try only the sizes of the scene and the ways to stretch it.
 - On the Mac: `tools/mac/profile.sh gpu_main 2 30` while the game runs.
 
 ## Runs on the Mac

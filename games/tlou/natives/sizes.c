@@ -1,4 +1,5 @@
 #include "sizes.h"
+#include "scene.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -6,7 +7,7 @@
 #include "../../../base/runtime/measure.h"
 
 enum { COLOURS = 182, COLOUR = 0x58, COLOUR_SIZE = 0x44, DEPTHS = 26, DEPTH = 0x60, DEPTH_SIZE = 0x4C, SIZE_BYTES = 12, DEPTHS_AT = COLOURS * COLOUR, FIELDS_AT = 0x7A44, FIELDS = 12, TABLE = 0x7A58 };
-enum { HEAPS = 0x1512C28, HEAP_COUNT = 0x44, HEAP_STATE = 0x50, SETS = 7, STEPS = 256 };
+enum { HEAPS = 0x1512C28, HEAP_COUNT = 0x44, HEAP_STATE = 0x50, SCREEN_DEPTH = 0x19, SETS = 7, STEPS = 256 };
 
 typedef struct {
     u64 position, end, start, flags;
@@ -26,7 +27,7 @@ GuestFn f_0ad4210_original, f_0abcfa0_original;
 static u64 table;
 static Set *sets;
 static Places *places;
-static u32 step;
+static u32 step, chosen;
 static bool first;
 
 static Heap *heap_of(u32 tag) {
@@ -52,6 +53,7 @@ void sizes_placed(void) {
 }
 
 GUEST Ret f_0abcfa0(u64 targets, u64 heap, u64 out, u64 target, u64 width, u64 height, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+    if ((u32)target == SCREEN_DEPTH) scene_screen(&width, &height);
     Ret made = f_0abcfa0_original(targets, heap, out, target, width, height, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     sizes_placed();
     return made;
@@ -76,6 +78,7 @@ void sizes_changed(void) {
     u32 which = 0;
     while (which < SETS && (sets[which].shadow != shadow || sets[which].corner != corner)) ++which;
     if (which == SETS) stop("no targets were made for shadows of %llu %% and the corner shade %llu", shadow, corner);
+    chosen = which;
     entries_take(&sets[which], 0, COLOURS, COLOUR, COLOUR_SIZE);
     entries_take(&sets[which], DEPTHS_AT, DEPTHS, DEPTH, DEPTH_SIZE);
     memcpy((void *)(table + FIELDS_AT), sets[which].table + FIELDS_AT, FIELDS);
@@ -83,7 +86,7 @@ void sizes_changed(void) {
 
 static void sizes_start(u64 targets) {
     table = targets;
-    sets = malloc(SETS * sizeof *sets);
+    if (!sets) sets = malloc(SETS * sizeof *sets);
     places = malloc(STEPS * sizeof *places);
     places_keep(places);
 }
@@ -91,7 +94,8 @@ static void sizes_start(u64 targets) {
 static void sizes_end(const Places *last) {
     memcpy((void *)table, sets->table, TABLE);
     places_return(last);
-    sizes_choose(0);
+    sizes_choose(chosen);
+    sizes_changed();
     free(places);
     places = NULL;
 }
@@ -104,7 +108,7 @@ GUEST Ret f_0ad4210(u64 targets, u64 heap, u64 rdx, u64 rcx, u64 r8, u64 r9, u64
         return f_0ad4210_original(targets, heap, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     }
     Ret made = {0};
-    memcpy(empty, (void *)targets, TABLE);
+    if (!sets) memcpy(empty, (void *)targets, TABLE);
     sizes_start(targets);
     for (u32 which = 0; which < SETS; ++which) {
         memcpy((void *)targets, empty, TABLE);
