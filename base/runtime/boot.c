@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "image_start.h"
+#include "late.h"
 #include "measure.h"
 #include "regions.h"
 #include "tables.h"
@@ -62,19 +63,21 @@ static void print_frames(u64 pc, u64 link, u64 frame) {
     }
 }
 
+void place_print(const char *title, const HostPlace *place) {
+    char text[2048];
+    int used = 0;
+    for (u32 n = 0; n < place->count; ++n) {
+        const char *name;
+        u64 offset = host_symbol(place->at[n], &name);
+        used += snprintf(text + used, sizeof text - (size_t)used, "%s%.60s+%#llx", n ? " < " : "", name, offset);
+    }
+    say("  %s%s: %s", title, place->name, text);
+}
+
 static void threads_where(void) {
     static HostPlace places[THREADS_SHOWN];
     u32 count = host_threads_where(places, THREADS_SHOWN);
-    for (u32 k = 0; k < count; ++k) {
-        char text[2048];
-        int used = 0;
-        for (u32 n = 0; n < places[k].count; ++n) {
-            const char *name;
-            u64 offset = host_symbol(places[k].at[n], &name);
-            used += snprintf(text + used, sizeof text - (size_t)used, "%s%.60s+%#llx", n ? " < " : "", name, offset);
-        }
-        say("  %s: %s", places[k].name, text);
-    }
+    for (u32 k = 0; k < count; ++k) place_print("", &places[k]);
 }
 
 static void report(u64 pc, u64 address, const u64 *registers) {
@@ -146,13 +149,6 @@ static void run_game(void *unused) {
     stop("the entry point returned");
 }
 
-static void wakes_watch(void) {
-    static u32 before;
-    u32 missed = host_wakes_missed();
-    if (missed != before) say("wakes that came late or never: %u", missed);
-    before = missed;
-}
-
 static void flips_watch(void) {
     static u64 before;
     static bool told;
@@ -181,7 +177,7 @@ static void *heartbeat(u64 seconds) {
         gpu_print();
         clocks_print();
         heard_print();
-        wakes_watch();
+        late_waits_print();
         flips_watch();
     }
 }

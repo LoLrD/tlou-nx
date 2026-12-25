@@ -41,7 +41,7 @@ static u32 threads_lock, next_id = 1;
 void lock_take(u32 *word) {
     u32 seen = 0;
     if (__atomic_compare_exchange_n(word, &seen, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
-    while (__atomic_exchange_n(word, 2, __ATOMIC_ACQUIRE)) host_wait(word, 2, HOST_FOREVER);
+    while (__atomic_exchange_n(word, 2, __ATOMIC_ACQUIRE)) host_wait(word, 2, HOST_FOREVER_LOCK);
 }
 
 void lock_give(u32 *word) {

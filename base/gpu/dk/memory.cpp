@@ -107,7 +107,7 @@ constexpr u64 RAISE_NS = 2000000000, STOPPING_NS = 10000000000, HUNG_NS = 400000
 void take(u32 *lock) {
     u32 seen = 0;
     if (__atomic_compare_exchange_n(lock, &seen, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
-    while (__atomic_exchange_n(lock, 2, __ATOMIC_ACQUIRE)) host_wait(lock, 2, HOST_FOREVER);
+    while (__atomic_exchange_n(lock, 2, __ATOMIC_ACQUIRE)) host_wait(lock, 2, HOST_FOREVER_LOCK);
 }
 void give(u32 *lock) {
     if (__atomic_exchange_n(lock, 0, __ATOMIC_RELEASE) == 2) host_wake(lock, false);

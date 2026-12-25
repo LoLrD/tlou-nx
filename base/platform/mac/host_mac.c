@@ -1,4 +1,5 @@
 #include "frames.h"
+#include "late.h"
 #include "settings.h"
 
 #include <dlfcn.h>
@@ -53,23 +54,20 @@ void host_sleep(uint64_t ns) {
     }
 }
 
-static uint32_t missed;
-
 static bool wait_for(uint32_t *at, uint32_t expected, uint64_t ns) {
     return os_sync_wait_on_address_with_timeout(at, expected, 4, OS_SYNC_WAIT_ON_ADDRESS_NONE, OS_CLOCK_MACH_ABSOLUTE_TIME, ns) >= 0 || errno != ETIMEDOUT;
 }
 
 bool host_wait(uint32_t *at, uint32_t expected, uint64_t ns) {
     if (!ns) return false;
-    if (ns != HOST_FOREVER) return wait_for(at, expected, ns);
+    if (ns < HOST_FOREVER_LOCK) return wait_for(at, expected, ns);
     while (!wait_for(at, expected, HOST_LOOK_AGAIN)) {
         if (__atomic_load_n(at, __ATOMIC_SEQ_CST) == expected) continue;
-        __atomic_fetch_add(&missed, 1, __ATOMIC_RELAXED);
+        wait_was_late(ns == HOST_FOREVER_LOCK, __builtin_frame_address(0));
         break;
     }
     return true;
 }
-uint32_t host_wakes_missed(void) { return __atomic_load_n(&missed, __ATOMIC_RELAXED); }
 
 void host_wake(uint32_t *at, bool all) {
     if (all)

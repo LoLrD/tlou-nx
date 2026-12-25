@@ -53,6 +53,7 @@ enum { FILTER_USER = -11, FILTER_VIDEO = -13, FILTER_GRAPHICS = -14 };
 void say(const char *format, ...) __attribute__((format(printf, 1, 2)));
 void say_once(bool *said, const char *format, ...) __attribute__((format(printf, 2, 3)));
 _Noreturn void stop(const char *format, ...) __attribute__((format(printf, 1, 2)));
+void place_print(const char *title, const HostPlace *place);
 
 GuestThread *thread_current(void);
 GuestThread *thread_adopt(const char *name, u64 stack);

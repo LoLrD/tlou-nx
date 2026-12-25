@@ -7,6 +7,7 @@
 typedef struct HostPool HostPool;
 
 #define HOST_FOREVER UINT64_MAX
+#define HOST_FOREVER_LOCK (UINT64_MAX - 1)
 #define HOST_LOOK_AGAIN 50000000ull
 #define HOST_ANY_CORE UINT64_MAX
 
@@ -36,7 +37,6 @@ bool host_clocks(HostClocks *out);
 void host_sleep(uint64_t ns);
 bool host_wait(uint32_t *at, uint32_t expected, uint64_t ns);
 void host_wake(uint32_t *at, bool all);
-uint32_t host_wakes_missed(void);
 void host_yield(void);
 
 bool host_thread_start(void (*run)(void *), void *argument, size_t stack, const char *name, uint32_t priority, uint64_t cores);

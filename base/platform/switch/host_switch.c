@@ -1,4 +1,5 @@
 #include "host.h"
+#include "late.h"
 #include "memory_switch.h"
 #include "settings.h"
 
@@ -99,23 +100,20 @@ bool host_clocks(HostClocks *out) {
 }
 void host_sleep(uint64_t ns) { svcSleepThread((s64)(ns ? ns : 1)); }
 
-static uint32_t missed;
-
 static bool wait_for(uint32_t *at, uint32_t expected, uint64_t ns) {
     return svcWaitForAddress(at, ArbitrationType_WaitIfEqual, (s32)expected, (s64)ns) != KERNELRESULT(TimedOut);
 }
 
 bool host_wait(uint32_t *at, uint32_t expected, uint64_t ns) {
     if (!ns) return false;
-    if (ns != HOST_FOREVER) return wait_for(at, expected, ns);
+    if (ns < HOST_FOREVER_LOCK) return wait_for(at, expected, ns);
     while (!wait_for(at, expected, HOST_LOOK_AGAIN)) {
         if (__atomic_load_n(at, __ATOMIC_SEQ_CST) == expected) continue;
-        __atomic_fetch_add(&missed, 1, __ATOMIC_RELAXED);
+        wait_was_late(ns == HOST_FOREVER_LOCK, __builtin_frame_address(0));
         break;
     }
     return true;
 }
-uint32_t host_wakes_missed(void) { return __atomic_load_n(&missed, __ATOMIC_RELAXED); }
 void host_wake(uint32_t *at, bool all) { svcSignalToAddress(at, SignalType_Signal, 0, all ? -1 : 1); }
 void host_yield(void) { svcSleepThread(YieldType_WithCoreMigration); }
 
