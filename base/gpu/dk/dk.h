@@ -92,7 +92,7 @@ struct Stage {
 
 extern DkDevice device;
 extern u64 images_altered;
-extern u64 batch_number, frame_number, work_order, waited_time, waited_count, waits_full, cleaned_bytes;
+extern u64 batch_number, frame_number, work_order, waited_time, waited_count, waits_full, cleaned_bytes, copies_put;
 extern Hazards hazards;
 extern Filled filled;
 
@@ -105,6 +105,7 @@ void barrier_place(void);
 void hazards_place(bool commands_read);
 Span upload_room(u64 size, u8 **data);
 Span upload(const void *data, u64 size);
+bool copy_put(u64 to, u64 from, u64 size);
 DkGpuAddr guest_gpu(u64 at, u64 size, bool write);
 DkGpuAddr guest_gpu(u64 at, u64 size, bool write, u64 end);
 DkGpuAddr guest_window(u32 index);

@@ -30,7 +30,7 @@ u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned;
 u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
-constexpr u32 PLAIN = 0x7654, SHOWN = 8;
+constexpr u32 PLAIN = 0x7654, SHOWN = 8, LEAST_STENCIL = 4096;
 constexpr u64 LEAST_SQUEEZED = 128 << 10;
 enum Access { READ, WRITE, DRAW };
 
@@ -742,7 +742,7 @@ void images_flush(u64 at, u64 size) {
 }
 
 bool images_copy(u64 to, u64 from, u64 size) {
-    if (stencil_copy(to, from)) return true;
+    if (size >= LEAST_STENCIL && stencil_copy(to, from)) return true;
     Image *source = nullptr;
     overlapping(from, size, [&](Image *image) {
         if (image->on_gpu && image->address == from && image->bytes <= size && (!source || image->order > source->order)) source = image;

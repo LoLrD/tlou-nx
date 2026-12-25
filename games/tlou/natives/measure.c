@@ -34,6 +34,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_BATCH_MS, "1", {"4", "8"}, NULL, STREET | ROAD | NO_PICTURE},
     {SET_CLEAN_ONCE, "1", {"0"}, NULL, STREET | ROAD | NO_PICTURE},
     {SET_REST_PICTURES, "1", {"0"}, NULL, STREET | ROAD | NO_PICTURE},
+    {SET_SHORT_COPIES, "1", {"0"}, NULL, STREET | NO_PICTURE},
     {SET_FOOT_RAYS, "1", {"0", "1", "0"}, NULL, ROAD | NO_PICTURE},
     {SET_UPSCALER, "3", {"2", "1", "0"}, NULL, SIZES},
     {SET_SCENE_HEIGHT, "504", {"720", "648", "576", "540", "432"}, NULL, SIZES},

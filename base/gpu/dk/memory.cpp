@@ -15,14 +15,14 @@
 #include "system.h"
 
 DkDevice device;
-u64 batch_number = 1, frame_number = 1, work_order = 1, waited_time, waited_count, waits_full, cleaned_bytes;
+u64 batch_number = 1, frame_number = 1, work_order = 1, waited_time, waited_count, waits_full, cleaned_bytes, copies_put;
 Hazards hazards;
 Filled filled;
 
 namespace {
 
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
-constexpr u32 PAUSE = 7, QUEUE_ROOM = 2 << 20, QUEUE_JOBS = 2048;
+constexpr u32 PUT_WORDS = 36, PAUSE = 7, QUEUE_ROOM = 2 << 20, QUEUE_JOBS = 2048;
 constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, STILL = 1u << 31, LEAST_ROOM = 16, AGAIN_AREA = 64 << 20, AGAIN_SHOWN = 6, BOUNDLESS = 1 << 20;
 
 struct Label {
@@ -635,6 +635,29 @@ void render_write(u64 at, const u32 *values, u32 count, bool same) {
     put([=](DkCmdBuf list) { dkCmdBufCopyBuffer(list, from.gpu, to, count * 4); }, call_add({.kind = CALL_COPY, .count = count * 4, .hash = to, .other = from.gpu}));
     barrier_wanted();
     guest_written(at, count * 4);
+}
+
+bool copy_put(u64 to, u64 from, u64 size) {
+    static u32 last_call;
+    struct Words {
+        u32 list[PUT_WORDS];
+    } words;
+    if (!option(SET_SHORT_COPIES) || !size || size > sizeof words || (to | size) & 3) return false;
+    const void *data = guest_present(from, size) ? guest_latest(from, size) : nullptr;
+    if (!data) return false;
+    late_read(from, size);
+    late_wrote(to, size);
+    DkGpuAddr target = guest_gpu(to, size, true);
+    if (target == DK_GPU_ADDR_INVALID) return false;
+    if (last_call != calls_end()) barrier_wanted(), barrier_place();
+    memcpy(words.list, data, size);
+    guest_copying(to, from, size);
+    last_call = call_add({.kind = CALL_COPY, .count = (u32)size, .hash = target, .other = from});
+    put([=](DkCmdBuf list) { dkCmdBufPushData(list, target, words.list, (u32)size); }, last_call);
+    barrier_wanted();
+    guest_written(to, size);
+    ++copies_put;
+    return true;
 }
 
 void render_copy(u64 to, u64 from, u64 size) {

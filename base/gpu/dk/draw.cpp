@@ -243,6 +243,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     u32 copies = gpu_shader_copies(stage.shader->info.pgm_hash, stage.user);
     Copy copy = {};
     if (copies && buffer_copy(stage, copies, copy)) return;
+    if (copy_put(copy.to, copy.from, copy.size)) return;
     bound.written.clear();
     bound.sampled.clear();
     textures_prepare(stage, bound);
@@ -286,7 +287,7 @@ void render_present(const Screen *screen) {
     if (frame_number % every) return;
     say("frame %llu: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, stages %llu, kind %llu, empty %llu, mode %llu, empty effects %llu", frame_number, drawn, dispatched, skipped[SKIP_SHADER], skipped[SKIP_TARGET], skipped[SKIP_STAGES],
         skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE], skipped[SKIP_EFFECT]);
-    say("waits: %llu of %llu calls had to wait, %llu in full; %llu states and %llu programs kept, %llu waits for the recorder, %llu constants copied by the GPU", hazards.placed, hazards.asked, waits_full, states_kept, programs_kept, stream_waits(), constants_copied);
+    say("waits: %llu of %llu calls had to wait, %llu in full; %llu states and %llu programs kept, %llu waits for the recorder, %llu constants copied by the GPU, %llu small copies put into the commands", hazards.placed, hazards.asked, waits_full, states_kept, programs_kept, stream_waits(), constants_copied, copies_put);
     say("fast compute: %llu of %llu dispatches, %llu kept from it, %llu of them by buffers that share memory", dispatched_fast, dispatched, unaligned, sharing);
     say("far depth: %llu quads left out; fills: %llu left out", far_away, filled.left_out);
     waits_print();
