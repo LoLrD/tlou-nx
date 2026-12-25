@@ -19,7 +19,7 @@ _Noreturn void stop(const char *format, ...);
 
 namespace {
 
-constexpr u64 MB = 1 << 20, CONSOLE = 3093, LARGE = 256 << 10, NEAR = 512 * MB, HEAP_ROOM = 16 * MB, HEAP_SPARE = 64 * MB;
+constexpr u64 MB = 1 << 20, CONSOLE = 3093, LARGE = 256 << 10, GREAT = 32 * MB, NEAR = 512 * MB, HEAP_ROOM = 16 * MB, HEAP_SPARE = 64 * MB;
 std::atomic<s64> taken, most;
 std::atomic<u64> game;
 std::atomic<bool> over;
@@ -40,6 +40,7 @@ void most_raise(s64 now) {
 void ask(u64 size) {
     if (size < LARGE || over) return;
     most_raise(taken + (s64)size);
+    if (size >= GREAT) say("STAND: the heap of %llu MB is asked for %llu MB more", (u64)taken / MB, size / MB);
     if (used() + size + NEAR <= limit()) return;
     game = chunks_touched() * SWITCH_CHUNK;
     if (used() + size <= limit() || over.exchange(true)) return;
