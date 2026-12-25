@@ -81,6 +81,7 @@ void draw(DkResHandle from, StretchTarget to, const DkShader *shader, const Stre
 }
 
 void stretch_start(void) {
+    if (screen) return;
     screen = code_own(screen_code, sizeof screen_code);
     easu = code_own(easu_code, sizeof easu_code);
     rcas = code_own(rcas_code, sizeof rcas_code);
@@ -115,6 +116,7 @@ static DkImageView image_target(u64 image) {
 
 bool stretch_images(Image *from, Image *to) {
     if (to->surface.width != SCREEN_WIDTH || to->surface.height != SCREEN_HEIGHT) return false;
+    stretch_start();
     u32 whole = image_whole(from);
     barrier_wanted();
     barrier_place();
