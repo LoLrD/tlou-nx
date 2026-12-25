@@ -131,8 +131,8 @@ void check_range(const char *what, u64 at, u64 size) {
     if (size && !cpu_of(at, size)) trouble("size", "%s at %#llx, %llu bytes: longer than its memory (%s)", what, at, size, place_name(at));
 }
 
-void check_copy(u32 how, u64 from, u64 to) {
-    if (!(how >> 7 & 1)) picture_read("copy", from, 0, 0);
+void check_copy(u32 how, u64 from, u64 to, u32 columns, u32 rows) {
+    if (!(how >> 7 & 1)) picture_read(how >> 8 & 1 ? "copy into memory" : "copy into a picture", from, columns, rows);
     if (!(how >> 8 & 1)) picture_written(to);
 }
 

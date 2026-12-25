@@ -69,7 +69,7 @@ void check_macro(u32 macro, const std::vector<u32> &values);
 void check_range(const char *what, u64 at, u64 size);
 u64 drawn_program(void);
 void check_job(const u8 *job);
-void check_copy(u32 how, u64 from, u64 to);
+void check_copy(u32 how, u64 from, u64 to, u32 columns, u32 rows);
 u64 samples_count(u64 draws);
 u64 samples_checked(void);
 

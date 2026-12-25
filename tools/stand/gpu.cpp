@@ -11,7 +11,7 @@ u32 registers[8][0x2000];
 
 namespace {
 
-constexpr u32 ROOM = 1 << 15, HANGS = 3, REPORT = 0x6C0, COUNTER = 2, SAMPLES_PASSED = 0x15, LAUNCH = 0x6C, DATA = 0x6D, SEND_JOB = 0xAD, COPY = 0xC0, MACROS = 0xE00;
+constexpr u32 ROOM = 1 << 15, HANGS = 3, REPORT = 0x6C0, COUNTER = 2, SAMPLES_PASSED = 0x15, LAUNCH = 0x6C, DATA = 0x6D, SEND_JOB = 0xAD, COPY = 0xC0, COLUMNS = 0x106, ROWS = 0x107, MACROS = 0xE00;
 constexpr u32 DRAW = 0xE06, DRAW_INDEXED = 0xE08, CLEAR_COLOR = 0xE00, CLEAR_DEPTH = 0xE02;
 constexpr u32 WAIT = 0x44, REFERENCE = 0x14, REACH = 0xB2, PAYLOAD = 0x1C, AWAIT = 0x1D, REGION = 0x582;
 
@@ -59,7 +59,7 @@ void report(u64 at, u64 value, bool one) {
 }
 
 void copy_run(void) {
-    u64 from = address_of(TO_COPY, 0x100), to = address_of(TO_COPY, 0x102), size = registers[TO_COPY][0x106];
+    u64 from = address_of(TO_COPY, 0x100), to = address_of(TO_COPY, 0x102), size = registers[TO_COPY][COLUMNS];
     u8 *source = cpu_of(from, size), *target = cpu_of(to, size);
     ++copies;
     waits_range(from, size, false, 0, false), waits_range(to, size, true, 1, false);
@@ -110,7 +110,7 @@ void method_run(u32 value) {
     if ((subchannel == TO_COMPUTE || subchannel == TO_INLINE) && method == LAUNCH) inline_begin();
     if ((subchannel == TO_COMPUTE || subchannel == TO_INLINE) && method == DATA) inline_word(value);
     if (subchannel == TO_COMPUTE && method == SEND_JOB) job_begin(value);
-    if (subchannel == TO_COPY && method == COPY) waits_call(CALL_COPYING, 0, copies), check_copy(value, address_of(TO_COPY, 0x100), address_of(TO_COPY, 0x102));
+    if (subchannel == TO_COPY && method == COPY) waits_call(CALL_COPYING, 0, copies), check_copy(value, address_of(TO_COPY, 0x100), address_of(TO_COPY, 0x102), registers[TO_COPY][COLUMNS], registers[TO_COPY][ROWS]);
     if (subchannel == TO_COPY && method == COPY && (value >> 7 & 3) == 3) copy_run();
 }
 
