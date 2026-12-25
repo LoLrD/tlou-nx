@@ -23,11 +23,16 @@ typedef struct {
     uint64_t at[HOST_FRAMES];
 } HostPlace;
 
+typedef struct {
+    uint32_t processor, video, memory;
+} HostClocks;
+
 void host_start(void);
 uint64_t host_now(void);
 uint64_t host_thread_time(void);
 uint64_t host_process_time(void);
 bool host_docked(void);
+bool host_clocks(HostClocks *out);
 void host_sleep(uint64_t ns);
 bool host_wait(uint32_t *at, uint32_t expected, uint64_t ns);
 void host_wake(uint32_t *at, bool all);

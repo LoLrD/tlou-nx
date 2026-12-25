@@ -165,12 +165,21 @@ static void flips_watch(void) {
     before = flips;
 }
 
+static void clocks_print(void) {
+    static HostClocks before;
+    HostClocks now;
+    if (!host_clocks(&now) || !memcmp(&now, &before, sizeof now)) return;
+    before = now;
+    say("clocks: processor %u MHz, video %u MHz, memory %u MHz", now.processor, now.video, now.memory);
+}
+
 static void *heartbeat(u64 seconds) {
     for (;;) {
         host_sleep(seconds * 1000000000ull);
         memory_print();
         stacks_print();
         gpu_print();
+        clocks_print();
         heard_print();
         wakes_watch();
         flips_watch();

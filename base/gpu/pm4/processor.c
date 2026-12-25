@@ -378,6 +378,12 @@ static void change_scene(u32 scene) {
     if (rendering) render_scene();
 }
 
+static void extra_work(void) {
+    u64 end = host_now() + option(SET_EXTRA_WORK) * 1000;
+    while (host_now() < end) {
+    }
+}
+
 static bool step(Line *line) {
     Cursor *cursor = &cursors[line->id];
     if (!cursor->busy) {
@@ -386,6 +392,7 @@ static bool step(Line *line) {
         cursor->frame = gpu_frame = job.frame;
         if (job.kind == JOB_FLIP) {
             Screen screen;
+            extra_work();
             measure_frame();
             menu_frame();
             if (rendering && video_screen(job.index, &screen)) render_present(&screen);

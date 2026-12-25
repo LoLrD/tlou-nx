@@ -81,6 +81,22 @@ static uint64_t ticks_of(Handle thread) {
 }
 uint64_t host_thread_time(void) { return armTicksToNs(ticks_of(threadGetCurHandle())); }
 bool host_docked(void) { return appletGetOperationMode() == AppletOperationMode_Console; }
+
+static uint32_t clock_of(PcvModuleId module) {
+    ClkrstSession session;
+    u32 hz = 0;
+    if (R_FAILED(clkrstOpenSession(&session, module, 3))) return 0;
+    clkrstGetClockRate(&session, &hz);
+    clkrstCloseSession(&session);
+    return (hz + 500000) / 1000000;
+}
+
+bool host_clocks(HostClocks *out) {
+    if (R_FAILED(clkrstInitialize())) return false;
+    *out = (HostClocks){clock_of(PcvModuleId_CpuBus), clock_of(PcvModuleId_GPU), clock_of(PcvModuleId_EMC)};
+    clkrstExit();
+    return out->processor;
+}
 void host_sleep(uint64_t ns) { svcSleepThread((s64)(ns ? ns : 1)); }
 
 static uint32_t missed;

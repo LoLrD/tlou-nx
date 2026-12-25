@@ -3,6 +3,7 @@
 #include "runtime.h"
 
 enum { MEASURED_LEVELS = 5 };
+enum { NO_PICTURE = 1 << 30 };
 
 typedef struct {
     const char *name, *arguments, *input, *event;

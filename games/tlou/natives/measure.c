@@ -2,33 +2,37 @@
 #include "cloth.h"
 #include "sizes.h"
 
-enum { ROOM = 1, MENU = 2, STREET = 4, SIZES = 8, MOVING = ROOM | MENU, EVERYWHERE = MOVING | STREET };
+enum { ROOM = 1, MENU = 2, STREET = 4, SIZES = 8, ROAD = 16, MOVING = ROOM | MENU, EVERYWHERE = MOVING | STREET };
 
 const MeasurePlace measure_places[] = {
     {"room", "nosave task home-hom-house-daughter-room", "", "scene", 20, ROOM},
     {"menu", "nosave", "6-40/5:options", "boot", 60, MENU},
     {"street", "nosave task home-hom-town-run-start", "scene+4:options", "scene", 20, STREET},
+    {"road", "nosave task home-hom-road-suburbs-start", "scene+74:options", "scene", 94, ROAD},
     {"sizes-room", "nosave task home-hom-house-daughter-room", "", "scene", 20, SIZES},
     {"sizes-street", "nosave task home-hom-town-run-start", "scene+4:options", "scene", 20, SIZES},
+    {"sizes-road", "nosave task home-hom-road-suburbs-start", "scene+74:options", "scene", 94, SIZES},
 };
 const u32 measure_place_count = sizeof measure_places / sizeof *measure_places;
 
 const MeasuredSetting measured_settings[] = {
+    {SET_EXTRA_WORK, "0", {"3000"}, NULL, EVERYWHERE | ROAD | NO_PICTURE},
     {SET_CLOTH, "3", {"2", "1"}, cloth_changed, MOVING},
-    {SET_CORNER_SHADE, "3", {"2", "1"}, sizes_changed, EVERYWHERE},
-    {SET_SHADOW_SIZE, "100", {"75", "50"}, sizes_changed, EVERYWHERE},
+    {SET_CORNER_SHADE, "3", {"2", "1"}, sizes_changed, EVERYWHERE | ROAD},
+    {SET_SHADOW_SIZE, "100", {"75", "50"}, sizes_changed, EVERYWHERE | ROAD},
     {SET_ANISOTROPY, "8", {"4", "1"}, NULL, EVERYWHERE},
-    {SET_SHADOW_DISTANCE, "100", {"50", "25"}, NULL, STREET},
-    {SET_FAR_DETAILS, "100", {"75", "50"}, NULL, STREET},
+    {SET_SHADOW_DISTANCE, "100", {"50", "25"}, NULL, STREET | ROAD},
+    {SET_FAR_DETAILS, "100", {"75", "50"}, NULL, STREET | ROAD},
     {SET_MOTION_BLUR, "1", {"0"}, NULL, EVERYWHERE},
-    {SET_IDLE_SLEEP, "0", {"1", "0", "1"}, NULL, EVERYWHERE},
-    {SET_SKIP_UNREAD, "0", {"1", "0", "1"}, NULL, EVERYWHERE},
-    {SET_SKIP_UNSEEN, "0", {"1", "0", "1"}, NULL, EVERYWHERE},
-    {SET_FAST_LIGHT, "0", {"1", "0", "1"}, NULL, STREET},
-    {SET_FAST_PITCH, "1", {"0"}, NULL, STREET},
-    {SET_CHANGED_VOICES, "1", {"0"}, NULL, STREET},
-    {SET_QUIET_EFFECTS, "1", {"0"}, NULL, STREET},
-    {SET_SOUND_KEPT_MB, "16", {"0"}, NULL, STREET},
+    {SET_IDLE_SLEEP, "0", {"1", "0", "1"}, NULL, EVERYWHERE | NO_PICTURE},
+    {SET_SKIP_UNREAD, "0", {"1", "0", "1"}, NULL, EVERYWHERE | NO_PICTURE},
+    {SET_SKIP_UNSEEN, "0", {"1", "0", "1"}, NULL, EVERYWHERE | ROAD | NO_PICTURE},
+    {SET_FAST_LIGHT, "0", {"1", "0", "1"}, NULL, STREET | ROAD | NO_PICTURE},
+    {SET_FAST_PITCH, "1", {"0"}, NULL, STREET | NO_PICTURE},
+    {SET_CHANGED_VOICES, "1", {"0"}, NULL, STREET | NO_PICTURE},
+    {SET_QUIET_EFFECTS, "1", {"0"}, NULL, STREET | NO_PICTURE},
+    {SET_SOUND_KEPT_MB, "16", {"0"}, NULL, STREET | NO_PICTURE},
+    {SET_FOOT_RAYS, "1", {"0", "1", "0"}, NULL, ROAD | NO_PICTURE},
     {SET_UPSCALER, "3", {"2", "1", "0"}, NULL, SIZES},
     {SET_SCENE_HEIGHT, "504", {"720", "648", "576", "540", "432"}, NULL, SIZES},
 };

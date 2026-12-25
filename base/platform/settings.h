@@ -78,6 +78,8 @@ extern "C" {
     X(DEBUG, JOURNAL_DIRECT, SWITCH, "0", "Switch: write every line of the journal to the card before going on") \
     X(DEBUG, PROFILE_SECONDS, NUMBER, "0", "Switch: length of one part of the function profile, 0 is off") \
     X(DEBUG, MEASURE, TEXT, "", "Place where the port measures by itself what every setting of the picture costs, for games that have such places; the table is in the journal") \
+    X(DEBUG, MEASURE_CODE, TEXT, "", "Switch to compare at the place of measure over four starts, off and on by turns, for those that work only from the start; the port sets it by itself") \
+    X(DEBUG, EXTRA_WORK, NUMBER, "0", "Microseconds the thread of the GPU commands wastes in every frame, to see whether the measuring notices and whether this thread holds the frame") \
     X(DEBUG, INPUT, TEXT, "", "Script of buttons, see games/*/scenarios") \
     X(DEBUG, ARGUMENTS, TEXT, "", "Command line of the game, words with spaces between them") \
     X(DEBUG, TRACE_FILES, SWITCH, "0", "Print every file the game opens") \

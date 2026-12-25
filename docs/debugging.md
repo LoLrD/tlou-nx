@@ -181,6 +181,13 @@ image layout, waits and memory are different, so an error there shows only on th
   steps one after another with the usual settings between them, writes a table to the journal and to `measure-room.txt` beside the settings
   file, and puts the settings of the player back. A corner of the screen counts the parts, `done` means it is over. The saves are not touched.
   The places and the steps are in `games/<game>/natives/measure.c`: `sizes-room` and `sizes-street` try only the sizes of the scene and the ways to stretch it.
+  Judge a step by `GPU` and `all threads`: the frame does not get shorter
+  while it stands at the limit of the screen, `at the limit` tells how many frames did. The step `EXTRA_WORK 3000` wastes 3 ms of the thread
+  of the GPU commands on purpose: when `command thread` does not grow by 3, do not trust the table, and when the frame does not grow,
+  this thread is not what holds it. `clocks CHANGED` means the console changed its speed in between.
+- `measure_code = "fast_compute"` beside `measure` compares a switch that is read only at the start. Start the game four times, the port
+  turns the switch off and on by turns, keeps the starts in `measure-<place>-FAST_COMPUTE.txt` and writes the answer after the fourth.
+  Delete this file to measure again.
 - On the Mac: `tools/mac/profile.sh gpu_main 2 30` while the game runs.
 
 ## Runs on the Mac
