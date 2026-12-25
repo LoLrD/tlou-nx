@@ -24,6 +24,8 @@ typedef struct {
 } HostThread;
 
 #define GAME_SPACE 0x7000000000ull
+#define GAME_SPACE_END (1ull << 40)
+#define GAME_ROOM (6ull << 30)
 
 struct HostPool {
     mach_port_t entry;
@@ -31,6 +33,7 @@ struct HostPool {
 };
 
 static _Thread_local void *local;
+static mach_vm_address_t space = GAME_SPACE;
 static void (*crash_report)(uint64_t, uint64_t, const uint64_t *);
 
 void host_start(void) { settings_start(); }
@@ -119,11 +122,14 @@ HostPool *host_pool_create(uint64_t size) {
         return NULL;
     }
     pool->size = bytes;
-    return pool;
+    for (; space < GAME_SPACE_END; space += GAME_ROOM)
+        if (!mach_vm_map(mach_task_self(), &space, GAME_ROOM, 0, VM_FLAGS_FIXED, MACH_PORT_NULL, 0, FALSE, VM_PROT_NONE, VM_PROT_NONE, VM_INHERIT_NONE)) return pool;
+    return NULL;
 }
 
 bool host_pool_map(HostPool *pool, void *at, uint64_t offset, uint64_t size) {
     mach_vm_address_t address = (mach_vm_address_t)at;
+    if (address - space >= GAME_ROOM || address + size > space + GAME_ROOM) return false;
     return mach_vm_map(mach_task_self(), &address, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, pool->entry, offset, FALSE,
                        VM_PROT_READ | VM_PROT_WRITE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE) == KERN_SUCCESS;
 }
@@ -136,7 +142,7 @@ void *host_reserve(uint64_t size, uint64_t align) {
     return (void *)address;
 }
 
-uint64_t host_game_space(void) { return GAME_SPACE; }
+uint64_t host_game_space(void) { return space; }
 void host_memory_ready(const void *at, uint64_t size) {
     (void)at;
     (void)size;
