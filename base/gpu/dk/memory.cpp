@@ -52,6 +52,7 @@ struct Batch {
     u32 first_call, last_call;
     DkCmdList list;
     u64 first_sent, end_sent, before_sent, looked;
+    u32 samples;
     DkCmdBuf look;
     Block look_room, seen;
 };
@@ -94,7 +95,7 @@ u8 *mapped;
 SystemMap *maps;
 u64 mapped_chunks, image_bytes, arena_count;
 bool lists_known, light_cache;
-constexpr u32 PASSED = 2 * sizeof(Stamp), LOOKED = 3 * sizeof(Stamp);
+constexpr u32 PASSED = 2 * sizeof(Stamp), LOOKED = 3 * sizeof(Stamp), SAMPLES = 4 * sizeof(Stamp), MOST_SAMPLES = 4096 / sizeof(Stamp) - 4;
 constexpr u32 UNCACHED = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached;
 constexpr u64 RAISE_NS = 2000000000, STOPPING_NS = 10000000000;
 
@@ -186,6 +187,7 @@ void batch_begin(void) {
     for (const Block &block : read) dkMemBlockDestroy(block.memory);
     if (!current) current = batch_make();
     current->number = batch_number;
+    current->samples = 0;
     pending.finished(batch_done());
     current->first_call = calls_begin(current->stamps.gpu + PASSED);
     batch_began = host_now();
@@ -430,6 +432,14 @@ void render_drain(void) {
 void render_label(u64 at, u32 kind, u64 value, u64 event, bool signal) {
     batch_open();
     current->labels.push_back({at, value, event, kind, signal});
+}
+
+void render_samples(u64 to) {
+    batch_open();
+    if (current->samples == MOST_SAMPLES) render_submit(), batch_open();
+    u32 at = SAMPLES + current->samples++ * sizeof(Stamp);
+    put([from = current->stamps.gpu + at](DkCmdBuf list) { dkCmdBufReportCounter(list, DkCounter_SamplesPassed, from); });
+    render_label(to, LABEL_SAMPLES, (u64)(current->stamps.cpu + at), 0, false);
 }
 
 Span upload_room(u64 size, u8 **data) {

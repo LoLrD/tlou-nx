@@ -15,6 +15,7 @@ Filled filled;
 namespace {
 
 constexpr u64 CHUNK = 64ull << 20, ARENA = 16ull << 20;
+constexpr u32 SAMPLES = 64;
 
 struct Label {
     u64 at, value, event;
@@ -37,6 +38,9 @@ std::vector<Label> labels;
 std::vector<id<MTLBuffer>> arenas, spare;
 id<MTLBuffer> arena;
 u64 arena_used = ARENA, mappings_seen;
+id<MTLBuffer> samples;
+u32 sample_place;
+bool sampling;
 std::unordered_map<u64, Chunk> chunks;
 id<MTLBuffer> pages;
 std::mutex guard;
@@ -68,7 +72,9 @@ void completed_batch(id<MTLCommandBuffer> buffer, u64 number, const std::vector<
 id<MTLRenderCommandEncoder> render_encoder(MTLRenderPassDescriptor *pass) {
     encoder_end();
     begin();
+    if (sampling) pass.visibilityResultBuffer = samples;
     drawing = [commands renderCommandEncoderWithDescriptor:pass];
+    if (sampling) [drawing setVisibilityResultMode:MTLVisibilityResultModeCounting offset:sample_place * sizeof(u64)];
     [drawing waitForFence:fence beforeStages:MTLRenderStageVertex];
     return drawing;
 }
@@ -144,6 +150,17 @@ void render_drain(void) {
 }
 
 void render_label(u64 at, u32 kind, u64 value, u64 event, bool signal) { labels.push_back({at, value, event, kind, signal}); }
+
+void render_samples(u64 to) {
+    @autoreleasepool {
+        if (!samples) samples = [device newBufferWithLength:(SAMPLES + 1) * sizeof(u64) options:MTLResourceStorageModeShared];
+        encoder_end();
+        sampling = !(to & sizeof(u64));
+        u64 *values = (u64 *)samples.contents;
+        if (sampling) sample_place = (sample_place + 1) % SAMPLES, values[sample_place] = 0;
+        render_label(to, LABEL_SAMPLES, (u64)&values[sampling ? SAMPLES : sample_place], 0, false);
+    }
+}
 
 Span upload_room(u64 size, u8 **data) {
     size = (size + 255) & ~255ull;

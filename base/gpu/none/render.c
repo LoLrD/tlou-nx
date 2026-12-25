@@ -9,6 +9,7 @@ void render_copy(u64 to, u64 from, u64 size) {}
 void render_fill(u64 to, u32 value, u64 size) {}
 void render_store_set(u32 place, u32 value) {}
 void render_store_get(u64 to, u32 place) {}
+void render_samples(u64 to) {}
 void render_submit(void) {}
 void render_drain(void) {}
 void render_job(void) {}

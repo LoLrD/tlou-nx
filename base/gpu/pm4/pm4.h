@@ -17,7 +17,7 @@ enum {
 enum { FLIP_MARK = 0x68750777, COMPUTE_QUEUES = 64 };
 
 typedef struct {
-    u64 draws, dispatches, waits, labels, copies, copied, counters, words, unknown;
+    u64 draws, dispatches, waits, labels, copies, copied, counters, samples, samples_found, words, unknown;
 } GpuCounters;
 
 static inline u32 pm4_header(u32 operation, u32 body, bool compute) { return 3u << 30 | (body - 1) << 16 | operation << 8 | (u32)compute << 1; }

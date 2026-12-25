@@ -6,6 +6,7 @@
 #include <string.h>
 
 enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4, PROMISES = 1 << 14, PLACES = 1 << 12, SMALL_WRITE = 2, SMALL_SET = 8, OMITTED = 32, THROUGH_CACHE = 3 };
+enum { EVENT_SAMPLES_CONTROL = 56, EVENT_SAMPLES_DUMP = 57, SAMPLE_COUNTERS = 8 };
 enum { JOB_COMMANDS, JOB_FLIP };
 enum { SCENE_DISPATCHES = 300, SCENE_FRAMES = 30 };
 
@@ -75,7 +76,7 @@ static void omit(u32 operation, u32 detail) {
 void gpu_print(void) {
     say("GPU: %llu draws, %llu dispatches, %llu labels, %llu copies (%llu MB), %llu waits, %llu words, %llu unknown; %u/%u jobs, %llu waits foreseen, %u of %u compute queues open", counters.draws,
         counters.dispatches, counters.labels, counters.copies, counters.copied >> 20, counters.waits, counters.words, counters.unknown, done, work, foreseen, rings_open, ring_count);
-    say("GPU: %llu counters carried", counters.counters);
+    say("GPU: %llu counters carried, %llu counts of pixels, %llu found some", counters.counters, counters.samples, counters.samples_found);
     for (u32 k = 0; k < OMITTED && omitted[k].times; ++k) say("GPU: command %#x of kind %#x left out %llu times", omitted[k].operation, omitted[k].detail, omitted[k].times);
 }
 
@@ -86,8 +87,17 @@ void gpu_event(u64 id) {
         if (waiters[k].id == id) queue_trigger(waiters[k].queue, id, FILTER_GRAPHICS, (i64)id, NULL);
 }
 
+static void samples_write(u64 at, u64 passed) {
+    static const u64 ready = 1ull << 63;
+    static u64 before;
+    if (at & 8 && passed != before) __atomic_add_fetch(&counters.samples_found, 1, __ATOMIC_RELAXED);
+    before = passed;
+    for (u32 k = 0; k < SAMPLE_COUNTERS; ++k) __atomic_store_n((u64 *)at + 2 * k, (k ? 0 : passed) | ready, __ATOMIC_RELEASE);
+}
+
 void gpu_label_write(u64 at, u32 select, u64 value) {
-    if (select == 1) __atomic_store_n((u32 *)at, (u32)value, __ATOMIC_RELEASE);
+    if (select == LABEL_SAMPLES) samples_write(at, *(const u64 *)value);
+    else if (select == 1) __atomic_store_n((u32 *)at, (u32)value, __ATOMIC_RELEASE);
     else if (select == 2) __atomic_store_n((u64 *)at, value, __ATOMIC_RELEASE);
     else if (select == 3 || select == 4) __atomic_store_n((u64 *)at, gpu_clock(), __ATOMIC_RELEASE);
     host_wake((u32 *)at, true);
@@ -158,6 +168,15 @@ static bool store_copy(u32 source, u32 target, const u32 *body) {
     else if (source == 1 && target == 0) render_store_get(pair(body + 3), place);
     else return false;
     return ++counters.counters;
+}
+
+static bool samples_count(u32 event, const u32 *body) {
+    if (event == EVENT_SAMPLES_CONTROL) return true;
+    if (event != EVENT_SAMPLES_DUMP || !rendering || !option(SET_COUNT_PIXELS)) return false;
+    u64 at = pair(body + 1) & 0xFFFFFFFFFFF8;
+    promise(at, LABEL_SAMPLES, 0);
+    render_samples(at);
+    return ++counters.samples;
 }
 
 static void copy_data(u32 control, const u32 *body) {
@@ -291,7 +310,7 @@ static bool advance(Line *line, Cursor *cursor) {
             break;
         case OP_DISPATCH_DIRECT: case OP_DISPATCH_INDIRECT: dispatch(state, operation, body, line->id); break;
         case OP_EVENT_WRITE:
-            if (count > 1) omit(operation, body[0] & 0xF3F);
+            if (count > 1 && !samples_count(body[0] & 0x3F, body)) omit(operation, body[0] & 0xF3F);
             break;
         case OP_EVENT_WRITE_EOP:
             label(body[1] | (u64)(body[2] & 0xFFFF) << 32, body[2] >> 29, pair(body + 3), EVENT_GRAPHICS, body[2] >> 24 & 3);
