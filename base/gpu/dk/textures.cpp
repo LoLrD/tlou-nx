@@ -34,7 +34,7 @@ constexpr u32 PLAIN = 0x7654, SHOWN = 8;
 constexpr u64 LEAST_SQUEEZED = 128 << 10;
 enum Access { READ, WRITE, DRAW };
 
-constexpr u32 RECENT = 2048, ALTERED = 4096;
+constexpr u32 RECENT = 2048, ALTERED = 4096, REST = 4;
 struct Recent {
     u32 words[8];
     Place place;
@@ -282,7 +282,12 @@ void refresh(Image *image, Access access) {
     if (image->stale) return load(image);
     if (image->checked == frame_number) return;
     image->checked = frame_number;
-    if (fingerprint(image->address, image->bytes) != image->print) load(image);
+    if (fingerprint(image->address, image->bytes) != image->print) image->changes = true, load(image);
+}
+
+bool rests(const Image *image) {
+    bool steady = !image->on_gpu && !image->is_target && !image->changes && image->used + 1 >= frame_number;
+    return steady && option(SET_REST_PICTURES) && (frame_number + slot_of(image->address)) % REST;
 }
 
 u32 skip_of(const Image *image) {
@@ -601,7 +606,8 @@ Place image_of(const u32 *words, bool written) {
     if (same && touched[last.page] <= last.order && touched_last(image->address, image->bytes) <= last.order) {
         if (last.frame == frame_number) return last.place;
         if (keeps && !image->is_depth) {
-            refresh(last.place.image, READ);
+            if (rests(image)) last.place.image->used = frame_number;
+            else refresh(last.place.image, READ);
             last.frame = frame_number, last.order = work_order, last.altered = altered[last.slot];
             return last.place;
         }
