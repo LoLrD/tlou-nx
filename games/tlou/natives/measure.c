@@ -24,7 +24,6 @@ const MeasuredSetting measured_settings[] = {
     {SET_SHADOW_DISTANCE, "100", {"50", "25"}, NULL, STREET | ROAD},
     {SET_FAR_DETAILS, "100", {"75", "50"}, NULL, STREET | ROAD},
     {SET_MOTION_BLUR, "1", {"0"}, NULL, EVERYWHERE},
-    {SET_IDLE_SLEEP, "0", {"1", "0", "1"}, NULL, EVERYWHERE | NO_PICTURE},
     {SET_SKIP_UNREAD, "1", {"0"}, NULL, EVERYWHERE | NO_PICTURE},
     {SET_SKIP_UNSEEN, "1", {"0"}, NULL, EVERYWHERE | ROAD | NO_PICTURE},
     {SET_FAST_LIGHT, "1", {"0"}, NULL, STREET | ROAD | NO_PICTURE},
