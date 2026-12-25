@@ -263,13 +263,22 @@ void batch_wait(Batch *batch) {
     if (result != DkResult_Success) say("GPU batch %llu did not finish", batch->number);
 }
 
+void written_drop(std::vector<Range> &written) {
+    std::sort(written.begin(), written.end(), [](const Range &a, const Range &b) { return a.at < b.at; });
+    for (size_t k = 0; k < written.size();) {
+        u64 at = written[k].at, end = at;
+        for (; k < written.size() && written[k].at <= end; ++k) end = std::max(end, written[k].at + written[k].size);
+        system_cache_flush((const void *)at, end - at);
+    }
+}
+
 void batch_finish(Batch *batch) {
     batch_wait(batch);
     if (dkQueueIsInErrorState(queue)) batch_check(batch);
     const volatile Stamp *stamps = (const volatile Stamp *)batch->stamps.cpu;
     u64 from = std::max((u64)stamps[0].time, gpu_last), to = stamps[1].time;
     if (to > from) __atomic_add_fetch(&gpu_busy, dkTimestampToNs(to - from), __ATOMIC_RELAXED), gpu_last = to;
-    for (const Range &range : batch->written) system_cache_flush((const void *)range.at, range.size);
+    written_drop(batch->written);
     for (const Label &label : batch->labels) {
         if (label.kind) gpu_label_write(label.at, label.kind, label.value);
         if (label.signal) gpu_event(label.event);
