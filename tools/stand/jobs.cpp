@@ -164,6 +164,30 @@ void job_read(const Found &found, const u8 *raw, Job &job) {
 
 }
 
+namespace {
+
+std::mutex time_guard;
+u64 time_before, time_began;
+
+void time_start(void) {
+    std::lock_guard hold(time_guard);
+    time_began = host_now();
+}
+
+u64 time_stop(void) {
+    std::lock_guard hold(time_guard);
+    u64 spent = host_now() - time_began;
+    time_before += spent, time_began = 0;
+    return spent;
+}
+
+}
+
+u64 time_computed(void) {
+    std::lock_guard hold(time_guard);
+    return time_before + (time_began ? host_now() - time_began : 0);
+}
+
 void job_run(const u8 *raw) {
     const u32 *words = (const u32 *)raw;
     const Found found = program_at(address_of(TO_COMPUTE, REGION) + words[8]);
@@ -176,7 +200,7 @@ void job_run(const u8 *raw) {
         if (job.slots[k].size != ~0u) waits_range(job.slots[k].gpu, job.slots[k].size, false, k, true);
     if (!code) return trouble("stand", "there is no text of compute shader %016llx variant %u, its writes are not checked", found.hash, found.variant);
     if (!code->run) return;
-    u64 began = host_now();
+    time_start();
     for (u32 z = 0; z < job.groups[2]; ++z)
         for (u32 y = 0; y < job.groups[1]; ++y)
             for (u32 x = 0; x < job.groups[0]; ++x) {
@@ -184,7 +208,7 @@ void job_run(const u8 *raw) {
                 code->run(job, group);
             }
     Tally &tally = tallies[found.hash];
-    ++tally.runs, tally.groups += (u64)job.groups[0] * job.groups[1] * job.groups[2], tally.time += host_now() - began;
+    ++tally.runs, tally.groups += (u64)job.groups[0] * job.groups[1] * job.groups[2], tally.time += time_stop();
     troubles_tell(found.hash, job);
 }
 

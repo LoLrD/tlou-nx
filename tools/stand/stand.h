@@ -74,6 +74,7 @@ u64 samples_count(u64 draws);
 u64 samples_checked(void);
 
 void job_run(const u8 *job);
+u64 time_computed(void);
 void jobs_print(void);
 
 bool waits_watched(void);

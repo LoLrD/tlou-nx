@@ -69,7 +69,7 @@ The stand
 The last line is `YES` or `NO`. `NO` also comes when the game did not get to the room or the GPU worked in it for less than 30 seconds:
 then nothing is known about it. It takes about twenty-five minutes. The runs go two at a time under one place in the queue, `AT_ONCE=1` puts them one after another, and the two
 that measure time are always alone. After the first six it says for the first time what it thinks:
-`needed` after the folder stops there, `rest` goes on from there without a new build.
+`needed` after the folder stops there, `rest` goes on from there without a new build, names of runs play only these.
 `STAND_PIECE_US` is the speed of the GPU, `STAND_QUEUE_MOST=2048` refuses a longer queue of commands. To see that it still notices: `STAND_BREAK_DRAW=3000` or `STAND_BREAK_JOB=6000` breaks one call
 on purpose, `STAND_HANG_DRAW=3000` stops at it without a word, `STAND_HANG_FENCE=3000` after the last mark
 of the batch, `STAND_HANG_MS=6000` lets it go on after so long, `STAND_KEEP_PICTURES=300` lets the screen keep its

@@ -108,9 +108,9 @@ extern "C" {
 
 Result nvFenceWait(NvFence *fence, s32 timeout) {
     static const bool patient = knob("STAND_NO_WATCH", 0);
-    u64 began = host_now();
+    u64 began = host_now() - time_computed();
     while (!passed(*fence)) {
-        if (timeout >= 0 && !patient && host_now() - began >= (u64)timeout * 1000) return MAKERESULT(Module_LibnxNvidia, LibnxNvidiaError_Timeout);
+        if (timeout >= 0 && !patient && (s64)(host_now() - time_computed() - began) >= (s64)timeout * 1000) return MAKERESULT(Module_LibnxNvidia, LibnxNvidiaError_Timeout);
         host_sleep(LOOK_NS);
     }
     return 0;

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../../base/gpu/shader/pack.h"
+#include "../../base/gpu/stretch/generated/switch.h"
 #include "../../base/third_party/lz4/lz4.h"
 
 extern "C" {
@@ -50,17 +51,28 @@ std::vector<u8> file_read(const char *path) {
     return data;
 }
 
-void code_add(const PackEntry &entry, const u8 *dksh, bool fast) {
+void code_keep(Found found, const u8 *dksh) {
     Head head;
     u32 about[3];
     memcpy(&head, dksh, sizeof head);
     memcpy(about, dksh + head.programs_at, sizeof about);
     const u8 *code = dksh + head.control_size;
-    Found found = {entry.hash, entry.whole, entry.variant, fast ? entry.split : 1, fast ? entry.wide : 0, entry.buffer_count, entry.texture_count, entry.storage_count, about[2], true, fast};
+    found.registers = about[2];
     codes[sum_of(code + about[1], OPENING)].push_back({found, sum_of(code, head.code_size), about[1], head.code_size});
 }
 
+void code_add(const PackEntry &entry, const u8 *dksh, bool fast) {
+    code_keep({entry.hash, entry.whole, entry.variant, fast ? entry.split : 1, fast ? entry.wide : 0, entry.buffer_count, entry.texture_count, entry.storage_count, 0, true, fast}, dksh);
+}
+
+void own_add(void) {
+    code_keep({.hash = 1, .whole = 1, .split = 1, .known = true}, screen_code);
+    u64 number = 1;
+    for (const u8 *own : {easu_code, rcas_code, mako_code}) ++number, code_keep({.hash = number, .whole = number, .split = 1, .textures = 1, .known = true}, own);
+}
+
 bool pack_read(void) {
+    own_add();
     std::vector<u8> data = file_read(switch_library_file());
     if (data.empty()) data = file_read(switch_shader_file());
     PackHead head = {};

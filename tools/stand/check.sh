@@ -6,7 +6,7 @@ cd "$ROOT"
 BUILD="${1:-out/shaders}"
 NAME="stand-$(basename "$BUILD")"
 AT_ONCE="${AT_ONCE:-2}" PART="${2:-all}"
-case "$PART" in all | needed | rest) ;; *) echo "the second word is all, needed or rest"; exit 2 ;; esac
+RUNS="${*:2}"
 if [ -f "$BUILD/commits.txt" ]; then
   read -r COMMIT _ < "$BUILD/commits.txt"
   git diff --quiet "$COMMIT" -- base "$GAME_FOLDER/natives" || { echo "this folder holds other code than $BUILD, check out $COMMIT first"; exit 2; }
@@ -64,6 +64,14 @@ judge() {
 export BUILD NAME SAVES USER_DATA ROOT GAME_FOLDER SCENARIO LONG_SCENARIO
 export -f asked play
 NEEDED="continue slow town movie stop whole"
+case "$PART" in
+  all | needed | rest) ;;
+  *)
+    together "$AT_ONCE" $RUNS
+    judge $RUNS
+    exit
+    ;;
+esac
 if [ "$PART" != rest ]; then
   together "$AT_ONCE" $NEEDED
   echo "the runs no build goes out without:"
