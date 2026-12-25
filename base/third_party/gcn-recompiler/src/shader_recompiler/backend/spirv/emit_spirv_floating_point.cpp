@@ -59,10 +59,16 @@ Id EmitFPMin64(EmitContext& ctx, Id a, Id b) {
 }
 
 Id EmitFPMinTri32(EmitContext& ctx, Id a, Id b, Id c) {
+    if (ctx.profile.fast_code) {
+        return ctx.OpFMin(ctx.F32[1], a, ctx.OpFMin(ctx.F32[1], b, c));
+    }
     return ctx.OpNMin(ctx.F32[1], a, ctx.OpNMin(ctx.F32[1], b, c));
 }
 
 Id EmitFPMaxTri32(EmitContext& ctx, Id a, Id b, Id c) {
+    if (ctx.profile.fast_code) {
+        return ctx.OpFMax(ctx.F32[1], a, ctx.OpFMax(ctx.F32[1], b, c));
+    }
     return ctx.OpNMax(ctx.F32[1], a, ctx.OpNMax(ctx.F32[1], b, c));
 }
 
@@ -145,6 +151,9 @@ Id EmitFPSqrt(EmitContext& ctx, Id value) {
 }
 
 Id EmitFPSaturate32(EmitContext& ctx, Id value) {
+    if (ctx.profile.fast_code) {
+        return ctx.OpFClamp(ctx.F32[1], value, ctx.f32_zero_value, ctx.f32_one_value);
+    }
     // GCN's clamp modifier turns NaN into +0.0f. Test NaN on the IEEE-754 integer bit pattern
     // so Metal's fast-math cannot fold isnan() to false.
     const Id bits{ctx.OpBitcast(ctx.U32[1], value)};
