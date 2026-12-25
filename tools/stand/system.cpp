@@ -31,6 +31,11 @@ namespace {
 
 constexpr u64 FIRST_GPU = 0x400000000, BIG_PAGE = 0x10000, SPACE = 6ull << 30, WINDOW_LEAST = 1ull << 32;
 
+struct Kept {
+    u64 size;
+    u32 kind;
+};
+
 struct Backing {
     u8 *cpu;
     u64 size;
@@ -39,9 +44,10 @@ struct Backing {
 std::mutex guard, told_guard;
 std::map<u64, Mapping> mappings;
 std::map<u64, u64> taken;
+std::map<u64, Kept> kept;
 std::vector<Backing> backings(1);
 std::map<std::string, u64> told;
-u64 window_from, window_to, trouble_count;
+u64 window_from, window_to, trouble_count, kind_page = BIG_PAGE;
 
 u64 room_take(u64 size) {
     size = (size + BIG_PAGE - 1) & ~(BIG_PAGE - 1);
@@ -105,6 +111,15 @@ u64 address_of(u32 subchannel, u32 first) { return (u64)(registers[subchannel][f
 
 bool reserved(u64 at) { return at >= window_from && at < window_to; }
 
+u32 kind_of(u64 at) {
+    Mapping one;
+    if (!mapping_of(at, &one)) return 0;
+    std::lock_guard hold(guard);
+    auto next = kept.upper_bound(at);
+    if (next == kept.begin() || at - std::prev(next)->first >= std::prev(next)->second.size) return one.kind;
+    return std::prev(next)->second.kind;
+}
+
 const char *place_name(u64 at) {
     Mapping one;
     if (reserved(at)) return "game memory";
@@ -144,7 +159,7 @@ Result __real_nvMapCreate(NvMap *map, void *cpu, u32 size, u32 align, NvKind kin
 Result nvMapCreate(NvMap *map, void *cpu, u32 size, u32 align, NvKind kind, bool cached) { return (__wrap_nvMapCreate ? __wrap_nvMapCreate : __real_nvMapCreate)(map, cpu, size, align, kind, cached); }
 void nvMapClose(NvMap *map) { map->has_init = false; }
 
-Result nvAddressSpaceCreate(NvAddressSpace *space, u32 page) { return space->has_init = true, 0; }
+Result nvAddressSpaceCreate(NvAddressSpace *space, u32 page) { return kind_page = page, space->has_init = true, 0; }
 void nvAddressSpaceClose(NvAddressSpace *space) {}
 Result nvAddressSpaceAlloc(NvAddressSpace *space, bool sparse, u64 size, iova_t *gpu) {
     std::lock_guard hold(guard);
@@ -157,11 +172,20 @@ Result nvAddressSpaceFree(NvAddressSpace *space, iova_t gpu, u64 size) {
     taken.erase(gpu);
     return 0;
 }
-Result nvAddressSpaceModify(NvAddressSpace *space, iova_t gpu, u64 offset, u64 size, NvKind kind) { return 0; }
+Result nvAddressSpaceModify(NvAddressSpace *space, iova_t gpu, u64 offset, u64 size, NvKind kind) {
+    u64 at = gpu + offset;
+    if (!size || (offset | size) % kind_page || !cpu_of(at, size)) trouble("kind", "%llu bytes at %#llx get kind %#x: they must be whole pages of %llu bytes inside one block", size, at, (u32)kind, kind_page);
+    std::lock_guard hold(guard);
+    for (auto one = kept.lower_bound(at); one != kept.end() && one->first < at + size;) one = kept.erase(one);
+    auto next = kept.lower_bound(at);
+    if (next != kept.begin() && std::prev(next)->first + std::prev(next)->second.size > at) std::prev(next)->second.size = at - std::prev(next)->first;
+    kept[at] = {size, (u32)kind};
+    return 0;
+}
 
 Result __real_nvAddressSpaceMapFixed(NvAddressSpace *space, u32 handle, bool cached, NvKind kind, iova_t gpu) {
     std::lock_guard hold(guard);
-    mappings[gpu] = {gpu, backings[handle].cpu, backings[handle].size, cached, true};
+    mappings[gpu] = {gpu, backings[handle].cpu, backings[handle].size, cached, true, (u32)kind};
     return 0;
 }
 Result nvAddressSpaceMapFixed(NvAddressSpace *space, u32 handle, bool cached, NvKind kind, iova_t gpu) {
@@ -170,7 +194,7 @@ Result nvAddressSpaceMapFixed(NvAddressSpace *space, u32 handle, bool cached, Nv
 Result __real_nvAddressSpaceMap(NvAddressSpace *space, u32 handle, bool cached, NvKind kind, iova_t *gpu) {
     std::lock_guard hold(guard);
     *gpu = room_take(backings[handle].size);
-    mappings[*gpu] = {*gpu, backings[handle].cpu, backings[handle].size, cached, false};
+    mappings[*gpu] = {*gpu, backings[handle].cpu, backings[handle].size, cached, false, (u32)kind};
     return 0;
 }
 Result nvAddressSpaceMap(NvAddressSpace *space, u32 handle, bool cached, NvKind kind, iova_t *gpu) { return (__wrap_nvAddressSpaceMap ? __wrap_nvAddressSpaceMap : __real_nvAddressSpaceMap)(space, handle, cached, kind, gpu); }

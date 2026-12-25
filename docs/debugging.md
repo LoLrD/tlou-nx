@@ -47,6 +47,7 @@ shaders and only for 60 frames, so that they leave memory and come back. The sta
 - runs every command word, compares it with what it was when it was sent, and watches whether an old one could still be in the cache;
 - checks that buffers, constants, pictures, targets, copies and indices lie in memory the GPU was given and end inside it, that wide
   reads are aligned and that the right program lies where the call points;
+- follows the kind of memory every picture was written with and says when it is read as another one;
 - really runs the compute shaders that write buffers, on the data of the game, and checks every address they touch.
 
 The last line is `YES` or `NO`. `NO` also comes when the game did not get to the room or the GPU worked in it for less than 30 seconds:
@@ -57,7 +58,7 @@ that are missing in the pack are saved in `export` of the user folder, as on the
 
 `YES` means that the port sends the GPU nothing impossible, not that the picture is right. The stand runs the texts of the shaders, not
 the code uam made of them, and the code of the port built for the Mac, not the NRO. It does not draw. It does not see what pixel and
-vertex shaders compute, pictures that compute shaders write, compression of pictures, caches of the shader cores, missing waits and time.
+vertex shaders compute, pictures that compute shaders write, caches of the shader cores, missing waits and time.
 The source of deko3d 0.5.0 with its generated headers belongs in `../ref/deko3d`, or `DEKO3D` names it.
 
 ## Crashes

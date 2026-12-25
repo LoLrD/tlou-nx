@@ -34,11 +34,21 @@ bool own_selected;
 Program programs[STAGES + 1];
 Bound uniforms[STAGES][18];
 std::unordered_map<u64, Line> cache;
+std::unordered_map<const u8 *, u32> written_kinds;
 u64 cleaned, cleaned_at_sync;
 
 const char *stage_name(u32 stage) {
     static const char *const names[] = {"vertex shader", "hull shader", "domain shader", "geometry shader", "pixel shader", "compute shader"};
     return names[stage];
+}
+
+void picture_written(u64 at) {
+    if (const u8 *there = cpu_of(at, 1)) written_kinds[there] = kind_of(at);
+}
+
+void picture_read(const char *whose, u64 at) {
+    auto written = written_kinds.find(cpu_of(at, 1));
+    if (written != written_kinds.end() && written->second != kind_of(at)) trouble("kind", "the %s reads the picture at %#llx as memory of kind %#x, it was written as kind %#x", whose, at, kind_of(at), written->second);
 }
 
 void check_uniform(const char *whose, const Bound &one) {
@@ -47,12 +57,15 @@ void check_uniform(const char *whose, const Bound &one) {
     check_range("constants", one.at, one.size);
 }
 
-void check_picture(const char *whose, u32 handle) {
+void check_picture(const char *whose, u32 handle, bool stored) {
     const u32 *about = (const u32 *)cpu_of(address_of(TO_3D, PICTURES) + (handle & 0xFFFFF) * 32ull, 32);
     if (!about) return trouble("address", "the %s wants picture %u, which is outside the list", whose, handle & 0xFFFFF);
     u64 at = (u64)(about[2] & 0xFFFF) << 32 | about[1];
     Mapping where;
     if (!mapping_of(at, &where)) trouble("address", "the %s reads picture %u at %#llx, which the GPU was never given", whose, handle & 0xFFFFF, at);
+    picture_read(whose, at);
+    if (stored && kind_of(at) != NvKind_Generic_16BX2) trouble("kind", "the %s writes to the picture at %#llx, which lies in compressed memory of kind %#x", whose, at, kind_of(at));
+    if (stored) picture_written(at);
 }
 
 Found check_program(u32 stage, u64 at, u32 given) {
@@ -68,13 +81,14 @@ void check_buffers(u32 stage, const Found &found, const u32 *handles, const Boun
         if (one.size != ~0u) check_range("a buffer", one.at, one.size);
         if (found.wide >> k & 1 && one.at & 15) trouble("alignment", "%s %016llx reads buffer %u at %#llx sixteen bytes at a time", stage_name(stage), found.hash, k, one.at);
     }
-    for (u32 k = 0; k < found.textures && k < TEXTURES; ++k) check_picture(stage_name(stage), handles[k]);
-    for (u32 k = 0; k < found.pictures && k < HANDLES - TEXTURES; ++k) check_picture(stage_name(stage), handles[TEXTURES + k]);
+    for (u32 k = 0; k < found.textures && k < TEXTURES; ++k) check_picture(stage_name(stage), handles[k], false);
+    for (u32 k = 0; k < found.pictures && k < HANDLES - TEXTURES; ++k) check_picture(stage_name(stage), handles[TEXTURES + k], true);
 }
 
 void check_target(const char *what, u64 at) {
     Mapping where;
     if (!mapping_of(at, &where)) trouble("address", "%s lies at %#llx, which the GPU was never given", what, at);
+    picture_written(at);
 }
 
 void check_targets(void) {
@@ -105,6 +119,11 @@ void check_range(const char *what, u64 at, u64 size) {
     Mapping where;
     if (!mapping_of(at, &where)) return trouble("address", "%s at %#llx, %llu bytes: the GPU was never given this address", what, at, size);
     if (size && !cpu_of(at, size)) trouble("size", "%s at %#llx, %llu bytes: longer than its memory (%s)", what, at, size, place_name(at));
+}
+
+void check_copy(u32 how, u64 from, u64 to) {
+    if (!(how >> 7 & 1)) picture_read("copy", from);
+    if (!(how >> 8 & 1)) picture_written(to);
 }
 
 void check_words(const Piece &piece) {

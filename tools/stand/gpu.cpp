@@ -84,6 +84,7 @@ void method_run(u32 value) {
     if ((subchannel == TO_COMPUTE || subchannel == TO_INLINE) && method == LAUNCH) inline_begin();
     if ((subchannel == TO_COMPUTE || subchannel == TO_INLINE) && method == DATA) inline_word(value);
     if (subchannel == TO_COMPUTE && method == SEND_JOB) job_begin(value);
+    if (subchannel == TO_COPY && method == COPY) check_copy(value, address_of(TO_COPY, 0x100), address_of(TO_COPY, 0x102));
     if (subchannel == TO_COPY && method == COPY && (value >> 7 & 3) == 3) copy_run();
 }
 
