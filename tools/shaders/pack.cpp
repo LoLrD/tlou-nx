@@ -11,6 +11,7 @@
 #include <optional>
 #include <queue>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -783,13 +784,14 @@ struct Levels {
     }
 };
 
-void gather(const std::filesystem::path &from, const Levels &levels, bool recorded, Groups &groups) {
+void gather(const std::filesystem::path &from, const Levels &levels, bool recorded, Groups &groups, std::set<uint64_t> &names) {
     std::vector<std::filesystem::path> files;
     for (const auto &entry : std::filesystem::directory_iterator(from))
         if (entry.path().extension() == ".rec") files.push_back(entry.path());
     std::sort(files.begin(), files.end());
     for (const auto &path : files) {
         Input input = input_of(path);
+        names.insert(input.name.name);
         Group &group = groups[{input.name.whole, input.head.stage}];
         group.files.push_back(path);
         group.levels |= levels.mask_of(input);
@@ -806,6 +808,13 @@ void read_own_texts(const std::filesystem::path &folder) {
         std::ifstream file(entry.path());
         own_texts[std::stoull(entry.path().stem().string(), nullptr, 16)] = std::string(std::istreambuf_iterator<char>(file), {});
     }
+}
+
+void find_lost_texts(const std::set<uint64_t> &names) {
+    bool lost = false;
+    for (const auto &[name, text] : own_texts)
+        if (!names.contains(name)) lost = true, fprintf(stderr, "no shader has the name %016llx, its own text would be lost\n", (unsigned long long)name);
+    if (lost) _exit(1);
 }
 
 const std::string &same_places(const std::string &own, const std::string &translated) {
@@ -1300,7 +1309,8 @@ void forget_texts(const std::filesystem::path &folder, std::filesystem::file_tim
 
 }
 
-int main(int, char **arguments) {
+int main(int count, char **arguments) {
+    constexpr int WHOLE_GAME = 7;
     std::filesystem::path folder = arguments[1];
     uint32_t parts = (uint32_t)atoi(arguments[2]);
     std::filesystem::create_directories(folder / "glsl");
@@ -1310,10 +1320,12 @@ int main(int, char **arguments) {
     std::filesystem::path recorded = arguments[3], foreseen = arguments[4];
     Levels levels;
     Groups groups;
+    std::set<uint64_t> names;
     levels.read(foreseen / "levels.txt");
     read_own_texts(arguments[6]);
-    gather(recorded, levels, true, groups);
-    gather(foreseen, levels, false, groups);
+    gather(recorded, levels, true, groups, names);
+    gather(foreseen, levels, false, groups, names);
+    if (count > WHOLE_GAME) find_lost_texts(names);
     for (uint32_t part = 0; part < parts; ++part)
         if (!fork()) _exit(work(groups, folder, part, parts));
     bool failed = false;

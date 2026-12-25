@@ -41,4 +41,4 @@ if [ -n "${UAM_FLAGS:-}" ]; then
   mkdir -p "$PACKS"
   ln -sfn ../shaders/cache "$PACKS/cache"
 fi
-nice -n 10 out/tools/pack "$PACKS" "${PACKERS:-4}" "$RECORDED" "$FORESEEN" "${SHADER_LEVELS:-}" "$GAME_FOLDER/shaders"
+nice -n 10 out/tools/pack "$PACKS" "${PACKERS:-4}" "$RECORDED" "$FORESEEN" "${SHADER_LEVELS:-}" "$GAME_FOLDER/shaders" whole
