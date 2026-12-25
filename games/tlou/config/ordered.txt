@@ -1,1 +1,4 @@
 c68000 c8a600 jobs, locks, fibers
+ca0000 cce000 the file library, its end of a read is a flag beside a count
+a48000 a4c000 what the game wraps around it
+83a000 842000 the movie player and its thread
