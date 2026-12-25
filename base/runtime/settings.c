@@ -32,13 +32,22 @@ static const char *const sections[SECTIONS] = {"game", "picture", "system", "deb
 
 static struct {
     const char *value;
+    u64 number;
     bool from_environment;
 } chosen[SETTING_COUNT];
+static bool started;
 
 static const char *setting_usual(Setting setting) {
     for (u32 k = 0; k < game_setting_count; ++k)
         if (game_settings[k].setting == setting) return game_settings[k].value;
     return settings[setting].value;
+}
+
+static u64 number_of(Setting setting, const char *value) { return strtoull(value && *value ? value : setting_usual(setting), NULL, 0); }
+
+static void setting_choose(Setting setting, const char *value) {
+    __atomic_store_n(&chosen[setting].value, value, __ATOMIC_RELEASE);
+    __atomic_store_n(&chosen[setting].number, number_of(setting, value), __ATOMIC_RELEASE);
 }
 
 static const char *key_of(Setting setting, char *out) {
@@ -71,15 +80,16 @@ static char *setting_put(char *text, Setting setting, const char *value) {
 static char *setting_read(char *text, Setting setting) {
     char key[KEY], value[VALUE];
     if (!toml_find(text, key_of(setting, key), value, sizeof value)) return setting_put(text, setting, setting_usual(setting));
-    if (!chosen[setting].from_environment) chosen[setting].value = strdup(value);
+    if (!chosen[setting].from_environment) setting_choose(setting, strdup(value));
     return text;
 }
 
 void settings_start(void) {
     for (Setting k = 0; k < SETTING_COUNT; ++k) {
-        chosen[k].value = getenv(settings[k].name);
+        setting_choose(k, getenv(settings[k].name));
         chosen[k].from_environment = chosen[k].value;
     }
+    __atomic_store_n(&started, true, __ATOMIC_RELEASE);
     const char *path = host_settings_file();
     char *text = file_text(path), *before = toml_read(path);
     for (Setting k = 0; k < SETTING_COUNT; ++k)
@@ -91,7 +101,7 @@ void settings_start(void) {
 
 const char *setting_name(Setting setting) { return settings[setting].name; }
 
-void setting_try(Setting setting, const char *value) { __atomic_store_n(&chosen[setting].value, value, __ATOMIC_RELEASE); }
+void setting_try(Setting setting, const char *value) { setting_choose(setting, value); }
 
 void setting_set(Setting setting, const char *value) {
     const char *path = host_settings_file();
@@ -109,8 +119,8 @@ const char *option_text(Setting setting) {
 }
 
 uint64_t option(Setting setting) {
-    const char *text = option_text(setting);
-    return text ? strtoull(text, NULL, 0) : 0;
+    if (__builtin_expect(!__atomic_load_n(&started, __ATOMIC_ACQUIRE), 0)) return number_of(setting, NULL);
+    return __atomic_load_n(&chosen[setting].number, __ATOMIC_ACQUIRE);
 }
 
 void settings_print(void) {
