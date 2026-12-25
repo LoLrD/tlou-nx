@@ -27,7 +27,7 @@ GuestFn f_0ad4210_original, f_0abcfa0_original;
 static u64 table;
 static Set *sets;
 static Places *places;
-static u32 step, chosen;
+static u32 step;
 static bool first;
 
 static Heap *heap_of(u32 tag) {
@@ -74,11 +74,11 @@ static void entries_take(const Set *from, u32 at, u32 count, u32 bytes, u32 size
 }
 
 void sizes_changed(void) {
+    if (!sets) return scene_again();
     u64 shadow = option(SET_SHADOW_SIZE), corner = option(SET_CORNER_SHADE);
     u32 which = 0;
     while (which < SETS && (sets[which].shadow != shadow || sets[which].corner != corner)) ++which;
     if (which == SETS) stop("no targets were made for shadows of %llu %% and the corner shade %llu", shadow, corner);
-    chosen = which;
     entries_take(&sets[which], 0, COLOURS, COLOUR, COLOUR_SIZE);
     entries_take(&sets[which], DEPTHS_AT, DEPTHS, DEPTH, DEPTH_SIZE);
     memcpy((void *)(table + FIELDS_AT), sets[which].table + FIELDS_AT, FIELDS);
@@ -86,7 +86,7 @@ void sizes_changed(void) {
 
 static void sizes_start(u64 targets) {
     table = targets;
-    if (!sets) sets = malloc(SETS * sizeof *sets);
+    sets = malloc(SETS * sizeof *sets);
     places = malloc(STEPS * sizeof *places);
     places_keep(places);
 }
@@ -94,8 +94,7 @@ static void sizes_start(u64 targets) {
 static void sizes_end(const Places *last) {
     memcpy((void *)table, sets->table, TABLE);
     places_return(last);
-    sizes_choose(chosen);
-    sizes_changed();
+    sizes_choose(0);
     free(places);
     places = NULL;
 }
@@ -103,12 +102,14 @@ static void sizes_end(const Places *last) {
 GUEST Ret f_0ad4210(u64 targets, u64 heap, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     static u8 empty[TABLE];
     static Places last;
-    if (!measure_chosen()) {
+    if (!measure_chosen() || table) {
+        free(sets);
+        sets = NULL;
         shadows_shrink(targets);
         return f_0ad4210_original(targets, heap, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     }
     Ret made = {0};
-    if (!sets) memcpy(empty, (void *)targets, TABLE);
+    memcpy(empty, (void *)targets, TABLE);
     sizes_start(targets);
     for (u32 which = 0; which < SETS; ++which) {
         memcpy((void *)targets, empty, TABLE);

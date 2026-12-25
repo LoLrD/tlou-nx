@@ -25,7 +25,7 @@ static struct {
     bool sharp;
 } shown;
 static u64 post_commands;
-static bool movie;
+static bool movie, again;
 
 static u32 scene_height(void) {
     static const u32 heights[] = {720, 648, 576, 540, 504, 432};
@@ -37,6 +37,8 @@ static u32 scene_height(void) {
 
 static u32 screen_height(void) { return shown.sharp ? SHARP_HEIGHT : shown.height; }
 static u32 width_of(u32 height) { return height * 16 / 9; }
+
+void scene_again(void) { again = true; }
 
 void scene_screen(u64 *width, u64 *height) {
     *height = screen_height();
@@ -78,7 +80,8 @@ static void last_frame_wait(Caller at) {
 }
 
 GUEST Ret f_0a87010(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    if (scene_height() != shown.height || option(SET_SHARP_SIGNS) != shown.sharp) {
+    if (again || scene_height() != shown.height || option(SET_SHARP_SIGNS) != shown.sharp) {
+        again = false;
         last_frame_wait((Caller){rsp, c});
         *(u32p *)((u64)game_image() + MODE_SEEN) = ~0u;
     }
