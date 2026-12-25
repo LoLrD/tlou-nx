@@ -22,7 +22,7 @@ namespace {
 
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
 constexpr u32 PAUSE = 7, QUEUE_ROOM = 2 << 20, QUEUE_JOBS = 2048;
-constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, BOUNDLESS = 1 << 20;
+constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, AGAIN_AREA = 64 << 20, AGAIN_SHOWN = 6, BOUNDLESS = 1 << 20;
 
 struct Label {
     u64 at, value, event;
@@ -88,7 +88,11 @@ std::vector<ImageBlock> image_blocks;
 Block image_descriptors, sampler_descriptors;
 std::vector<u32> descriptors_free, descriptors_new;
 u32 descriptor_next = 1, sampler_next;
-u32 *flushed, flush_round;
+u32 *flushed, flush_round, frame_round;
+u64 cleaned_small;
+struct Again {
+    u32 pages, again;
+} again[WINDOW / AGAIN_AREA];
 u64 batch_began;
 constexpr u64 PACE_NS = 1000000, FLYING = 64;
 u8 *mapped;
@@ -327,10 +331,16 @@ void chunk_ready(u64 at, bool write) {
 }
 
 void cache_ready(u64 at, u64 size) {
-    if (size <= CACHE_PAGE) return cache_clean_now(at, size);
+    static u64 frame;
+    if (size <= CACHE_PAGE) return cleaned_small += size, cache_clean_now(at, size);
+    if (frame != frame_number) frame = frame_number, frame_round = flush_round - 1;
     for (u64 page = at / CACHE_PAGE, last = (at + size - 1) / CACHE_PAGE; page <= last;) {
         u64 slot = page - space_base / CACHE_PAGE, run = 0;
-        while (page + run <= last && flushed[slot + run] != flush_round) flushed[slot + run++] = flush_round;
+        while (page + run <= last && flushed[slot + run] != flush_round) {
+            Again &area = again[(slot + run) * CACHE_PAGE / AGAIN_AREA];
+            ++area.pages, area.again += flushed[slot + run] > frame_round;
+            flushed[slot + run++] = flush_round;
+        }
         if (run) cache_clean_now(page * CACHE_PAGE, run * CACHE_PAGE);
         page += run ? run : 1;
     }
@@ -812,6 +822,24 @@ void render_stuck(void) {
 }
 
 u64 render_busy(void) { return __atomic_load_n(&gpu_busy, __ATOMIC_RELAXED); }
+
+void cache_print(double frames) {
+    static u64 small;
+    std::vector<std::pair<u32, u32>> areas;
+    u64 pages = 0, twice = 0;
+    for (u32 k = 0; k < WINDOW / AGAIN_AREA; ++k) {
+        pages += again[k].pages, twice += again[k].again;
+        if (again[k].again) areas.push_back({again[k].again, k});
+    }
+    std::sort(areas.rbegin(), areas.rend());
+    double share = CACHE_PAGE / 1048576.0 / frames;
+    std::string where;
+    char text[64];
+    for (size_t k = 0; k < areas.size() && k < AGAIN_SHOWN; ++k) snprintf(text, sizeof text, "; %llx %.1f of %.1f", space_base + areas[k].second * AGAIN_AREA, areas[k].first * share, again[areas[k].second].pages * share), where += text;
+    say("cache a frame, MB: %.1f by pages, %.1f of it again in the same frame, %.1f in small pieces%s", (double)pages * share, (double)twice * share, (double)(cleaned_small - small) / 1048576 / frames, where.c_str());
+    memset(again, 0, sizeof again);
+    small = cleaned_small;
+}
 
 void render_print(void) {
     static u64 before_busy, before_time, before_batch, before_frame;

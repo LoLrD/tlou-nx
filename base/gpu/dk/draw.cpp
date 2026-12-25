@@ -31,6 +31,7 @@ void waits_print(void) {
     static u64 time, count, bytes, frame;
     double frames = (double)(frame_number - frame);
     say("data waits: %.2f a frame, %.2f ms a frame; %.1f MB of cache written back a frame", (double)(waited_count - count) / frames, (double)(waited_time - time) / 1e6 / frames, (double)(cleaned_bytes - bytes) / 1048576 / frames);
+    cache_print(frames);
     time = waited_time, count = waited_count, bytes = cleaned_bytes, frame = frame_number;
 }
 

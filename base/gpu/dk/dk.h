@@ -99,6 +99,7 @@ extern Filled filled;
 void batch_open(void);
 void image_drop(DkImage *image);
 void cache_clean_now(u64 at, u64 size);
+void cache_print(double frames);
 void barrier_wanted(void);
 void barrier_place(void);
 void hazards_place(bool commands_read);
