@@ -59,6 +59,9 @@ def judge(journal: Path, stages: list[list[str]], title: str, needed: str, least
     missing = sorted(set(re.findall(r"missing shader (\w+)", text)))
     if missing:
         print(f"  shaders the pack does not have: {len(missing)}, things drawn with them will not be seen: {', '.join(missing[:8])}")
+    broken = sorted(set(re.findall(r"BROKEN shader (\w+)", text)))
+    if broken:
+        print(f"  shaders the pack has without code: {len(broken)}, things drawn with them will not be seen: {', '.join(broken[:8])}")
     for reason, all_of in reasons.items():
         print(f"\n  {reason}: {len(all_of)} lines")
         for one in list(dict.fromkeys(all_of))[:5]:

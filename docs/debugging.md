@@ -23,6 +23,7 @@ The game prints its own checks: look for `ASSERTION`. The base adds `STOP`, `CRA
 | It froze, the journal stopped too | start again with `gpu_steps = true` | the last call before the end |
 | Rubbish or holes in the picture | on the Mac `WATCH_SCENE=1`; right there and wrong on the console: `tools/stand/check.sh`, then the switches in `[system]` one by one | who draws the object, which buffers and pictures it reads |
 | Things are missing, blue silhouettes | `console.sh log` | `missing shader`, then `console.sh shaders` and `tools/shaders/pack.sh` |
+| Things are missing, stripes instead of light | `console.sh log` | `BROKEN shader`: the pack has it, uam did not translate it, its reason is in the log of `pack.sh` |
 | Jerks | `profile_seconds = 10`, `console.sh log`, `hot.py` | the thread that is busy, `data waits`, `frame time` against `GPU busy` |
 | Slow everywhere | `gpu_watch = 240` | `GPU frame`, the shaders at the top |
 | Out of memory | `console.sh log` | `memory:`, `pools:`, `GPU memory:` over time: what only grows |

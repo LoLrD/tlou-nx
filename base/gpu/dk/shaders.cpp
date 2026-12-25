@@ -1,6 +1,7 @@
 #include "stopped.h"
 
 #include <algorithm>
+#include <set>
 #include <stdio.h>
 #include <string.h>
 #include <unordered_map>
@@ -44,9 +45,10 @@ CatalogPlaces looks;
 Kept kept[KEPT];
 std::unordered_map<u64, DkShader> placed;
 std::vector<Placed> places;
+std::set<std::pair<u64, u32>> broken;
 DkMemBlock code_block;
 u32 code_used = CODE_BLOCK, code_blocks, code_total;
-u64 built_count, dropped_count, missing, broken, chosen_fast, chosen_slow, similar_programs, similar_draws, made_programs, made_time, made_frame, frame_time, longest_time;
+u64 built_count, dropped_count, missing, chosen_fast, chosen_slow, similar_programs, similar_draws, made_programs, made_time, made_frame, frame_time, longest_time;
 
 void code_room(u32 size) {
     if (code_used + size + CODE_END <= CODE_BLOCK) return;
@@ -98,7 +100,7 @@ Built *build(const PackEntry *entry, const PackProgram *from, const u8 *data, u6
     shader->pack = new PackEntry(*entry);
     shader->code = code_place(data + entry->code_at, PACK_PLACE(from->at, entry->code_at), entry->code_size);
     shader->fast = option(entry->stage == GCN_HW_CS ? SET_FAST_COMPUTE : SET_FAST_PIXELS) ? code_place(data + entry->fast_at, PACK_PLACE(from->at, entry->fast_at), entry->fast_size) : nullptr;
-    if (!shader->code && broken++ < 20) say("shader %016llx variant %u has no code", entry->hash, entry->variant);
+    if (!shader->code && broken.insert({entry->hash, entry->variant}).second) say("BROKEN shader %016llx variant %u has no code, its calls are left out", entry->hash, entry->variant);
     gcn_shader_release_code(shader->shader, 1);
     ++built_count;
     return shader;
@@ -263,7 +265,8 @@ void shaders_frame(void) {
 }
 
 void shaders_print(void) {
-    say("shaders: %llu loaded, %llu made and %llu dropped, %zu programs at %zu places, %u KB of code in %u blocks, %llu programs missing, %llu without code; choice %llu fast, %llu slow", loaded(), built_count, dropped_count, programs.size(), by_place.size(), code_total >> 10, code_blocks, missing, broken, chosen_fast, chosen_slow);
+    say("shaders: %llu loaded, %llu made and %llu dropped, %zu programs at %zu places, %u KB of code in %u blocks, %llu programs missing; choice %llu fast, %llu slow", loaded(), built_count, dropped_count, programs.size(), by_place.size(), code_total >> 10, code_blocks, missing, chosen_fast, chosen_slow);
+    if (!broken.empty()) say("BROKEN shaders: %zu without code, their calls are left out, the first is %016llx", broken.size(), broken.begin()->first);
     say("shaders: %llu programs drawn with a similar one, %llu draws", similar_programs, similar_draws);
     say("shaders: %llu programs made inside frames in %llu ms, %.1f ms in the longest frame since the last line", made_programs, made_time / 1000000, (double)longest_time / 1e6);
     longest_time = 0;
