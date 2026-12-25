@@ -8,7 +8,7 @@
 #include "../gpu/pm4/pm4.h"
 #include "../gpu/pm4/render.h"
 
-enum { PARTS = 32, BLOCKS = 32, FRAMES = 1024, SETTINGS_KEPT = 8, ALL = -1, NAMES = 48, LINE = 320, PATH = 1024 };
+enum { PARTS = 128, BLOCKS = 32, FRAMES = 1024, SETTINGS_KEPT = 32, ALL = -1, NAMES = 48, LINE = 320, PATH = 1024 };
 
 static const u64 SECOND = 1000000000, MILLION = 1000000, SKIPPED = 2 * SECOND, MEASURED = 8 * SECOND;
 static const double SAME_SCENE = 1.15;
