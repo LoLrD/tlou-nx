@@ -16,6 +16,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -76,6 +77,67 @@ static_assert(std::is_trivially_copyable_v<Profile>);
 static_assert(StageSpecialization::MaxStageResources % 64 == 0);
 static_assert(StageSpecialization::MaxStageResources <= GCN_STAGE_RESOURCE_MASK_WORDS * 64);
 
+template <typename T>
+auto Members(const SharpFetch<T>& v) {
+    const auto& [summary, immediates, offsets, mask] = v;
+    return std::tie(summary, immediates, offsets, mask);
+}
+auto Members(const BufferResource& v) {
+    const auto& [sharp, types, type, written, read, formatted, op, mask, shift] = v;
+    return std::tie(sharp, types, type, written, read, formatted, op, mask, shift);
+}
+auto Members(const ImageResource& v) {
+    const auto& [sharp, depth, atomic, array, written, r128, mip, fallback, op, table, entry, variant, src, subkeys] = v;
+    return std::tie(sharp, depth, atomic, array, written, r128, mip, fallback, op, table, entry, variant, src, subkeys);
+}
+auto Members(const SamplerResource& v) {
+    const auto& [sharp, op, dw3, depth] = v;
+    return std::tie(sharp, op, dw3, depth);
+}
+auto Members(const ImageTableBound& v) {
+    const auto& [kind, vs, size, first, stride, count, compare] = v;
+    return std::tie(kind, vs, size, first, stride, count, compare);
+}
+auto Members(const ImageTableResource& v) {
+    const auto& [kind, buffer, first, stride, dwords, index, entries, reached, sites, num_bounds, bounds] = v;
+    return std::tie(kind, buffer, first, stride, dwords, index, entries, reached, sites, num_bounds, bounds);
+}
+auto Members(const Gcn::VertexAttribute& v) {
+    const auto& [vgpr, elements, sgpr, dword, instance, offset, data, num] = v;
+    return std::tie(vgpr, elements, sgpr, dword, instance, offset, data, num);
+}
+auto Members(const VsAttribSpecialization& v) {
+    const auto& [divisor, num, select, fetchable] = v;
+    return std::tie(divisor, num, select, fetchable);
+}
+auto Members(const ImageSpecialization& v) {
+    const auto& [type, integer, storage, srgb, flat, fmask, miss, select, conversion, bindings] = v;
+    return std::tie(type, integer, storage, srgb, flat, fmask, miss, select, conversion, bindings);
+}
+
+template <typename T>
+constexpr bool made_of_zeros = std::is_same_v<T, RuntimeInfo> || std::is_same_v<T, Profile>;
+
+template <typename T>
+void Keep(u8* to, const T& v) {
+    const auto place = [&](const auto& part) {
+        return to + (reinterpret_cast<const u8*>(&part) - reinterpret_cast<const u8*>(&v));
+    };
+    if constexpr (std::has_unique_object_representations_v<T> || made_of_zeros<T>) {
+        std::memcpy(to, &v, sizeof(T));
+    } else if constexpr (std::is_same_v<T, SamplerSpecialization>) {
+        *to = static_cast<u8>(v.force_unnormalized | v.force_degamma << 1);
+        Keep(place(v.lod_bias), v.lod_bias);
+        Keep(place(v.border), v.border);
+    } else if constexpr (requires { v.begin(); }) {
+        for (const auto& part : v) {
+            Keep(place(part), part);
+        }
+    } else {
+        std::apply([&](const auto&... part) { (Keep(place(part), part), ...); }, Members(v));
+    }
+}
+
 struct Writer {
     std::vector<u8> buf;
 
@@ -86,7 +148,8 @@ struct Writer {
     template <typename T>
     void Pod(const T& v) {
         static_assert(std::is_trivially_copyable_v<T>);
-        Raw(&v, sizeof(T));
+        buf.resize(buf.size() + sizeof(T));
+        Keep(buf.data() + buf.size() - sizeof(T), v);
     }
     // Contiguous container of trivially copyable elements.
     template <typename C>
@@ -94,8 +157,14 @@ struct Writer {
         using T = std::remove_cvref_t<decltype(*c.data())>;
         static_assert(std::is_trivially_copyable_v<T>);
         Pod(static_cast<u32>(c.size()));
-        if (c.size()) {
-            Raw(c.data(), c.size() * sizeof(T));
+        if constexpr (std::has_unique_object_representations_v<T>) {
+            if (c.size()) {
+                Raw(c.data(), c.size() * sizeof(T));
+            }
+        } else {
+            for (const T& v : c) {
+                Pod(v);
+            }
         }
     }
     void Str(const std::string& s) {
