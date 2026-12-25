@@ -181,6 +181,7 @@ image layout, waits and memory are different, so an error there shows only on th
   steps one after another with the usual settings between them, writes a table to the journal and to `measure-room.txt` beside the settings
   file, and puts the settings of the player back. A corner of the screen counts the parts, `done` means it is over. The saves are not touched.
   The places and the steps are in `games/<game>/natives/measure.c`: `sizes-room` and `sizes-street` try only the sizes of the scene and the ways to stretch it.
+  `measure_seconds = 1` makes the steps short, that only proves that measuring works.
   Judge a step by `GPU` and `all threads`: the frame does not get shorter
   while it stands at the limit of the screen, `at the limit` tells how many frames did. The step `EXTRA_WORK 3000` wastes 3 ms of the thread
   of the GPU commands on purpose: when `command thread` does not grow by 3, do not trust the table, and when the frame does not grow,

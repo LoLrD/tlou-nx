@@ -11,7 +11,7 @@
 
 enum { PARTS = 128, BLOCKS = 32, FRAMES = 1024, SETTINGS_KEPT = 32, ALL = -1, NAMES = 48, LINE = 420, PATH = 1024, CODE_TURNS = 4, CODE_PARTS = 3 };
 
-static const u64 SECOND = 1000000000, MILLION = 1000000, SKIPPED = 2 * SECOND, MEASURED = 8 * SECOND;
+static const u64 SECOND = 1000000000, MILLION = 1000000, SKIPPED = 2 * SECOND;
 static const double SAME_SCENE = 1.05, AT_LIMIT = 17.5, SAME_START = 1.02;
 
 typedef enum { FRAME, GPU, COMMANDS, PROCESSOR, DRAWS, CLOCKS } Clock;
@@ -304,6 +304,8 @@ static void part_end(void) {
     state_set(CHANGING);
 }
 
+static u64 measured_time(void) { return option(SET_MEASURE_SECONDS) * SECOND; }
+
 static void part_begin(u64 now) {
     blocks = frames = long_frames = 0;
     clocks_read(before);
@@ -316,7 +318,7 @@ static void frame_add(u64 now) {
     frame_since = now;
     ++frames;
     if (now - block_since >= SECOND) block_end();
-    if (now - since >= MEASURED) part_end();
+    if (now - since >= measured_time()) part_end();
 }
 
 static void frame_skip(u64 now) {
@@ -337,7 +339,7 @@ bool measure_event(const char *name) {
 
 static void place_ready(void) {
     docked = host_docked();
-    say("MEASURE %s: %u parts, %llu seconds, %s", place->name, part_count, part_count * (SKIPPED + MEASURED) / SECOND, docked ? "docked" : "in hands");
+    say("MEASURE %s: %u parts, %llu seconds, %s", place->name, part_count, part_count * (SKIPPED + measured_time()) / SECOND, docked ? "docked" : "in hands");
     state_set(CHANGING);
 }
 
