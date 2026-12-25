@@ -13,7 +13,7 @@ const MenuItem game_items[] = {
      CHOICES({"100", {"Full", "Полный"}}, {"75", {"3/4", "3/4"}}, {"50", {"Half", "Половина"}}), true, NULL},
     {PAGE_PICTURE, SET_SHADOW_DISTANCE, {"Shadow distance", "Дальность теней"},
      {"How far the sun and the moon cast shadows. Nearer is faster.", "Как далеко видны тени от солнца и луны. Ближе — быстрее."},
-     CHOICES({"100", {"Full", "Полная"}}, {"50", {"Half", "Половина"}}, {"25", {"1/4", "1/4"}}), false, NULL},
+     CHOICES({"100", {"Full", "Полная"}}, {"50", {"Half", "Половина"}}, {"25", {"1/4", "1/4"}}), true, NULL},
     {PAGE_PICTURE, SET_CORNER_SHADE, {"Corner shade", "Тень в углах"},
      {"The soft shade in corners and under things: smaller is faster and a little coarser.", "Мягкая тень в углах и под предметами: меньше — быстрее и чуть грубее."},
      CHOICES({"3", {"Full", "Полная"}}, {"2", {"Normal", "Обычная"}}, {"1", {"Light", "Лёгкая"}}), true, NULL},
