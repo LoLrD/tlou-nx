@@ -770,7 +770,7 @@ void read_own_texts(const std::filesystem::path &folder) {
 const std::string &same_places(const std::string &own, const std::string &translated) {
     static const std::regex place("layout\\((binding|local_size_x)[^\n]*");
     for (std::sregex_iterator found(own.begin(), own.end(), place), last; found != last; ++found)
-        if (translated.find(found->str()) == std::string::npos) throw spirv_cross::CompilerError("the own text has another place: " + found->str());
+        if (translated.find(found->str()) == std::string::npos) fprintf(stderr, "an own text has a place the translation lacks: %s\n", found->str().c_str()), _exit(1);
     return own;
 }
 
