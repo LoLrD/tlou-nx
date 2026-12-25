@@ -39,6 +39,8 @@ def judge(journal: Path, stages: list[list[str]], switches: list[str], title: st
     for line in lines:
         if re.search(r"\] (?:STOP|CRASH):|ASSERTION", line):
             reasons.setdefault("the port stopped", []).append(line)
+        if re.search(r"\] BROKEN (?!shader)", line):
+            reasons.setdefault("the port found itself broken", []).append(line)
     if not re.search(needed, text):
         reasons.setdefault("the journal does not show what this run is for", []).append(f"no line like {needed}")
     for switch in switches:
