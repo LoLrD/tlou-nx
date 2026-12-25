@@ -51,6 +51,8 @@ void picture_written(u64 at) {
 void picture_read(const char *whose, u64 at, u32 width, u32 height) {
     waits_picture(at, false);
     auto written = written_kinds.find(cpu_of(at, 1));
+    static u32 told;
+    if (written == written_kinds.end() && !strncmp(whose, "copy", 4) && told < 40) ++told, say("STAND: the %s reads the picture %ux%u at %#llx, nobody wrote there", whose, width, height, at);
     if (written != written_kinds.end() && written->second != kind_of(at)) trouble("kind", "the %s reads the picture %ux%u at %#llx as memory of kind %#x, it was written as kind %#x", whose, width, height, at, kind_of(at), written->second);
 }
 

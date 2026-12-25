@@ -48,6 +48,8 @@ void point_wait(u32 id, u32 value);
 void screen_print(void);
 
 u64 knob(const char *name, u64 usual);
+u64 chunks_touched(void);
+void memory_watch(void);
 void trouble(const char *kind, const char *format, ...) __attribute__((format(printf, 2, 3)));
 u64 troubles(void);
 

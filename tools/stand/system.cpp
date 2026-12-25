@@ -1,6 +1,7 @@
 #include "areas.h"
 #include "stand.h"
 
+#include <algorithm>
 #include <atomic>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -39,6 +40,7 @@ SEEN(nvioctlChannel_KickoffPb, u32 fd, nvioctl_gpfifo_entry *entries, u32 count,
 namespace {
 
 constexpr u64 FIRST_GPU = 0x400000000, BIG_PAGE = 0x10000, SPACE = 6ull << 30, WINDOW_LEAST = 1ull << 32;
+bool given[SPACE / SWITCH_CHUNK], touched[SPACE / SWITCH_CHUNK];
 
 struct Kept {
     u64 size;
@@ -410,7 +412,8 @@ const char *switch_library_file(void) { return getenv("SHADER_LIBRARY") ?: "none
 const char *switch_record_file(bool before) { return in_folder(before ? "gpu-stop-before.bin" : "gpu-stop.bin"); }
 bool host_pool_map(HostPool *pool, void *at, uint64_t offset, uint64_t size) {
     static Areas areas;
-    static bool given[SPACE / SWITCH_CHUNK];
+    static std::once_flag watched;
+    std::call_once(watched, memory_watch);
     u64 base = host_game_space(), start = (u64)at;
     if (start - base >= SPACE || start + size > base + SPACE || !areas_add(&areas, start, start + size)) return false;
     for (u64 slot = (start - base) / SWITCH_CHUNK; slot <= (start + size - 1 - base) / SWITCH_CHUNK; ++slot) {
@@ -427,7 +430,19 @@ bool switch_memory_committed(uint64_t at) {
 }
 bool switch_memory_commit(uint64_t at) { return switch_memory_committed(at); }
 uint32_t switch_memory_changes(void) { return (u32)guest_mappings_version(); }
-bool switch_memory_spare(uint64_t size) { return true; }
+}
+
+u64 chunks_touched(void) {
+    static std::mutex guard;
+    static u64 count;
+    std::lock_guard hold(guard);
+    char pages[SWITCH_CHUNK / 0x4000];
+    for (u64 slot = 0; slot < SPACE / SWITCH_CHUNK; ++slot) {
+        if (!given[slot] || touched[slot] || mincore((void *)(host_game_space() + slot * SWITCH_CHUNK), SWITCH_CHUNK, pages)) continue;
+        touched[slot] = std::any_of(std::begin(pages), std::end(pages), [](char page) { return page & (MINCORE_INCORE | MINCORE_PAGED_OUT); });
+        count += touched[slot];
+    }
+    return count;
 }
 
 struct dirent *stand_readdir(DIR *folder) {

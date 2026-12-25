@@ -23,13 +23,17 @@ tools/mac/build.sh mac
 python3 "$HERE/shaders.py" "$BUILD/glsl" "$BUILD/all.bin" "$OUT/code"
 L=base/third_party/gcn-recompiler
 RENDER="-DHOST_MAC=1 -DFMT_USE_NONTYPE_TEMPLATE_ARGS=0 -fno-strict-aliasing -Ibase/recomp -Ibase/platform -Ibase/platform/switch -Ibase/runtime -Ibase/third_party -Igenerated -I$L/include -I$L/src -I$L/externals/fmt/include -I$L/externals/magic_enum/include -I$L/externals/boost -I$L -I$L/externals/sirit/include -I$L/externals/sirit/src -I$L/externals/sirit/externals/SPIRV-Headers/include -I$L/externals/sirit/externals/SPIRV-Headers/include/spirv/unified1 -Iout/shader"
-rm -f "$OUT"/render/* "$OUT/game"
+rm -f "$OUT"/render/*
 for f in base/gpu/dk/*.cpp; do $COMPILE -std=c++23 $RENDER -Dgpu_label_write=stand_label_write -Drender_samples=dk_render_samples -c "$f" -o "$OUT/render/$(basename "$f").o"; done
 for f in "$HERE"/*.cpp; do $COMPILE -std=c++23 $RENDER -c "$f" -o "$OUT/render/stand_$(basename "$f").o"; done
+mv "$OUT/render/stand_heap.cpp.o" "$OUT/render/heap.o"
+nm -m $(ls "$OUT"/render/stand_*.o | grep -v stand_own) | awk '/ external / && !/weak|undefined|private/ {print $NF}' > "$OUT/shown.txt"
+ld -r -arch arm64 "$OUT"/render/stand_*.o -o "$OUT/render/stand.o" -exported_symbols_list "$OUT/shown.txt"
+rm "$OUT"/render/stand_*.o
 nice -n 10 clang -target arm64-apple-macos15 -O1 -g -w -I"$OUT/inc" -I"$OUT/dk/include" $RENDER -c base/gpu/dk/system.c -o "$OUT/render/system.c.o"
 PLAIN="nice -n 10 clang -target arm64-apple-macos15 -O1 -g -w -std=gnu11 -fno-strict-aliasing -fwrapv -DHOST_MAC=1 -Ibase/recomp -Ibase/platform -Ibase/runtime -Ibase/third_party -Igenerated"
 $PLAIN -Dreaddir=stand_readdir -c base/runtime/files.c -o "$OUT/render/files.c.o"
-$PLAIN -Ibase/platform/mac -Dhost_pool_map=mac_pool_map -Dhost_wake=mac_wake -Dhost_wait=mac_wait "-DGAME_NAME=\"$GAME-nx\"" -c base/platform/mac/host_mac.c -o "$OUT/render/host_mac.c.o"
+$PLAIN -Ibase/platform/mac -Dhost_pool_map=mac_pool_map -Dhost_wake=mac_wake -Dhost_wait=mac_wait -Dhost_reserve=mac_reserve -Dhost_release=mac_release -Dhost_memory_describe=mac_memory_describe "-DGAME_NAME=\"$GAME-nx\"" -c base/platform/mac/host_mac.c -o "$OUT/render/host_mac.c.o"
 $PLAIN -Dqueue_trigger=stand_trigger -c base/gpu/pm4/processor.c -o "$OUT/render/processor.c.o"
 OWN="runtime/files.c.o|platform/mac/host_mac.c.o|gpu/pm4/processor.c.o" MOVIES=""
 if [ -d "$FFMPEG/include" ]; then
@@ -40,6 +44,7 @@ else
 fi
 { grep -vE "gpu/metal|$OWN" out/mac/objects.txt | sed 's#^#out/mac/#'; ls "$OUT"/render/*.o "$OUT"/deko/*.o; } > "$OUT/objects.txt"
 SEEN="$(printf -- '-Wl,-U,___wrap_%s ' nvMapCreate nvAddressSpaceMap nvAddressSpaceMapFixed nvAddressSpaceUnmap nvGpuChannelAppendEntry nvioctlChannel_AllocGpfifoEx2 nvioctlChannel_KickoffPb) -Wl,-U,_dk_render_samples"
-clang++ -target arm64-apple-macos15 $SEEN -o "$OUT/game" @"$OUT/objects.txt" out/shader/libgcn_recompiler.a "$SDK"/lib/libspirv-cross-{msl,glsl,core}.a $MOVIES \
+clang++ -target arm64-apple-macos15 $SEEN -o "$OUT/game.new" @"$OUT/objects.txt" out/shader/libgcn_recompiler.a "$SDK"/lib/libspirv-cross-{msl,glsl,core}.a $MOVIES \
   -framework AudioToolbox -framework CoreFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework ImageIO -framework Foundation 2> >(grep -v "ld: warning" >&2)
+mv "$OUT/game.new" "$OUT/game"
 echo "the stand is built"
