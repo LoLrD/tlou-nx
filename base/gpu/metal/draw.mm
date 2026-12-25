@@ -76,7 +76,7 @@ void buffers_bind(const GpuState *state, Stage &stage, id<MTLCommandEncoder> whe
             break;
         }
         case GCN_BUFFER_FLATBUF: span = upload(stage.flat.data(), stage.flat.size() * 4); break;
-        case GCN_BUFFER_GDS: span = {global_store, 0, 65536}, hazards.image(global_marks, Use::Store); break;
+        case GCN_BUFFER_GDS: span = {global_store, 0, GLOBAL_STORE}, hazards.image(global_marks, Use::Store); break;
         case GCN_BUFFER_BDA_PAGETABLE:
             span = guest_pages();
             use_guest_memory(where, compute);
@@ -317,7 +317,7 @@ void noise(const Stage &stage) {
 void start(void) {
     if (zeros) return;
     zeros = [device newBufferWithLength:65536 options:MTLResourceStorageModeShared];
-    global_store = [device newBufferWithLength:65536 options:MTLResourceStorageModeShared];
+    global_store = [device newBufferWithLength:GLOBAL_STORE options:MTLResourceStorageModeShared];
     fault_store = [device newBufferWithLength:GCN_GUEST_FAULT_DWORDS * 4 options:MTLResourceStorageModeShared];
 }
 
@@ -331,6 +331,25 @@ void late_read(u64 at, u64 size) {
 void late_wrote(u64 at, u64 size) {
     late.wrote(at, size, true);
     if (late.wanted()) late_launch();
+}
+
+void render_store_set(u32 place, u32 value) {
+    @autoreleasepool {
+        start();
+        Span from = upload(&value, 4);
+        [blit_encoder() copyFromBuffer:from.buffer sourceOffset:from.offset toBuffer:global_store destinationOffset:place size:4];
+    }
+}
+
+void render_store_get(u64 to, u32 place) {
+    @autoreleasepool {
+        start();
+        late_wrote(to, 4);
+        Span at = guest_span(to);
+        if (!at.buffer) return;
+        [blit_encoder() copyFromBuffer:global_store sourceOffset:place toBuffer:at.buffer destinationOffset:at.offset size:4];
+        guest_written(to, 4);
+    }
 }
 
 void render_draw(const GpuState *state, const Draw *draw) {

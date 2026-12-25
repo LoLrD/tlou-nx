@@ -87,11 +87,18 @@ void put_list(const Item *items, u32 count, Work work) {
 void store_start(void) {
     if (global_store.gpu) return;
     DkMemBlockMaker about;
-    dkMemBlockMakerDefaults(&about, device, 65536);
+    dkMemBlockMakerDefaults(&about, device, GLOBAL_STORE);
     about.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_ZeroFillInit;
     DkMemBlock memory = dkMemBlockCreate(&about);
-    memory_add(memory, 65536, MEMORY_OTHER);
-    global_store = {dkMemBlockGetGpuAddr(memory), (u8 *)dkMemBlockGetCpuAddr(memory), 65536};
+    memory_add(memory, GLOBAL_STORE, MEMORY_OTHER);
+    global_store = {dkMemBlockGetGpuAddr(memory), (u8 *)dkMemBlockGetCpuAddr(memory), GLOBAL_STORE};
+}
+
+void store_send(DkGpuAddr to, DkGpuAddr from) {
+    barrier_wanted();
+    barrier_place();
+    put([=](DkCmdBuf list) { dkCmdBufCopyBuffer(list, from, to, 4); }, call_add({.kind = CALL_COPY, .count = 4, .hash = to, .other = from}));
+    barrier_wanted();
 }
 
 }
@@ -185,7 +192,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
             if (binding.is_read || !binding.is_written) hazards.range(about.base_address, size, false);
             break;
         }
-        case GCN_BUFFER_GDS: extents[slot] = {global_store.gpu, 65536}, hazards.image(global_marks, Use::Store); break;
+        case GCN_BUFFER_GDS: extents[slot] = {global_store.gpu, GLOBAL_STORE}, hazards.image(global_marks, Use::Store); break;
         case GCN_BUFFER_BDA_PAGETABLE:
             if (!pointed) guest_window_ready(), hazards.everything(where == DkStage_Compute), extents[slot] = {guest_window(0), ~0u};
             break;
@@ -239,4 +246,18 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
     bool shares = where == DkStage_Compute && shader->fast && parts.meet();
     sharing += shares;
     return aligned && !shares && tabled == (pack->table_words > 0);
+}
+
+void render_store_set(u32 place, u32 value) {
+    store_start();
+    store_send(global_store.gpu + place, upload(&value, 4).gpu);
+}
+
+void render_store_get(u64 to, u32 place) {
+    store_start();
+    late_wrote(to, 4);
+    DkGpuAddr target = guest_gpu(to, 4, true);
+    if (target == DK_GPU_ADDR_INVALID) return;
+    store_send(target, global_store.gpu + place);
+    guest_written(to, 4);
 }

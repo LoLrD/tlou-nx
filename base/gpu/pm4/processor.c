@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4, PROMISES = 1 << 14, PLACES = 1 << 12, SMALL_WRITE = 2, SMALL_SET = 8 };
+enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4, PROMISES = 1 << 14, PLACES = 1 << 12, SMALL_WRITE = 2, SMALL_SET = 8, OMITTED = 32, THROUGH_CACHE = 3 };
 enum { JOB_COMMANDS, JOB_FLIP };
 enum { SCENE_DISPATCHES = 300, SCENE_FRAMES = 30 };
 
@@ -41,6 +41,10 @@ static struct {
 } waiters[WAITERS];
 static u32 waiter_count;
 static GpuCounters counters;
+static struct {
+    u32 operation, detail;
+    u64 times;
+} omitted[OMITTED];
 static u8 *constant_memory;
 static bool rendering, progressed;
 static struct {
@@ -54,9 +58,25 @@ u64 gpu_clock(void) { return host_now() / 10; }
 
 u64 gpu_draws(void) { return counters.draws; }
 
+static void omit(u32 operation, u32 detail) {
+    for (u32 k = 0; k < OMITTED; ++k) {
+        if (!omitted[k].times) {
+            omitted[k].operation = operation;
+            omitted[k].detail = detail;
+            say("GPU command %#x of kind %#x is not carried out", operation, detail);
+        } else if (omitted[k].operation != operation || omitted[k].detail != detail) {
+            continue;
+        }
+        ++omitted[k].times;
+        return;
+    }
+}
+
 void gpu_print(void) {
     say("GPU: %llu draws, %llu dispatches, %llu labels, %llu copies (%llu MB), %llu waits, %llu words, %llu unknown; %u/%u jobs, %llu waits foreseen, %u of %u compute queues open", counters.draws,
         counters.dispatches, counters.labels, counters.copies, counters.copied >> 20, counters.waits, counters.words, counters.unknown, done, work, foreseen, rings_open, ring_count);
+    say("GPU: %llu counters carried", counters.counters);
+    for (u32 k = 0; k < OMITTED && omitted[k].times; ++k) say("GPU: command %#x of kind %#x left out %llu times", omitted[k].operation, omitted[k].detail, omitted[k].times);
 }
 
 static u64 pair(const u32 *at) { return at[0] | (u64)at[1] << 32; }
@@ -131,11 +151,24 @@ static bool satisfied(u32 function, u32 value, u32 reference) {
     }
 }
 
+static bool store_copy(u32 source, u32 target, const u32 *body) {
+    u32 place = body[target == 1 ? 3 : 1], size = body[5] & 0x1FFFFF;
+    if (!rendering || size != 4 || place > GLOBAL_STORE - 4 || !option(SET_STORE_COUNTERS)) return false;
+    if (target == 1 && source == 2) render_store_set(place, body[1]);
+    else if (source == 1 && target == 0) render_store_get(pair(body + 3), place);
+    else return false;
+    return ++counters.counters;
+}
+
 static void copy_data(u32 control, const u32 *body) {
     u64 size = body[5] & 0x1FFFFF, from = pair(body + 1), to = pair(body + 3);
     u32 source = control >> 29 & 3, target = control >> 20 & 3;
     bool registers = body[5] >> 26 & 3;
-    if (target == 1 || source == 1 || registers) return;
+    if (registers && source == THROUGH_CACHE) return;
+    if (registers || target == 1 || source == 1) {
+        if (registers || !store_copy(source, target, body)) omit(OP_DMA_DATA, source | target << 4 | registers << 8);
+        return;
+    }
     ++counters.copies;
     counters.copied += size;
     if (rendering) {
@@ -240,7 +273,7 @@ static bool advance(Line *line, Cursor *cursor) {
         span->at += count + 1;
         counters.words += count + 1;
         switch (operation) {
-        case OP_NOP: case OP_CONTEXT_CONTROL: case OP_PFP_SYNC_ME: case OP_SURFACE_SYNC: case OP_ACQUIRE_MEM: case OP_EVENT_WRITE: case OP_REWIND:
+        case OP_NOP: case OP_CONTEXT_CONTROL: case OP_PFP_SYNC_ME: case OP_SURFACE_SYNC: case OP_ACQUIRE_MEM: case OP_REWIND:
         case OP_INCREMENT_CE: case OP_INCREMENT_DE: case OP_WAIT_CE: case OP_WAIT_DE_DIFF: case OP_CLEAR_STATE:
             break;
         case OP_SET_CONTEXT: set(state, CONTEXT_BASE, body, count); break;
@@ -257,18 +290,26 @@ static bool advance(Line *line, Cursor *cursor) {
             draw(state, operation, body);
             break;
         case OP_DISPATCH_DIRECT: case OP_DISPATCH_INDIRECT: dispatch(state, operation, body, line->id); break;
+        case OP_EVENT_WRITE:
+            if (count > 1) omit(operation, body[0] & 0xF3F);
+            break;
         case OP_EVENT_WRITE_EOP:
             label(body[1] | (u64)(body[2] & 0xFFFF) << 32, body[2] >> 29, pair(body + 3), EVENT_GRAPHICS, body[2] >> 24 & 3);
             break;
         case OP_EVENT_WRITE_EOS:
             if (body[2] >> 29 == 2) label(body[1] | (u64)(body[2] & 0xFFFF) << 32, LABEL_32, body[3], 0, false);
+            else omit(operation, body[2] >> 29);
             break;
         case OP_RELEASE_MEM:
             label(pair(body + 2), body[1] >> 29, pair(body + 4), line->id ? line->pipe : EVENT_GRAPHICS, body[1] >> 24 & 7);
             break;
         case OP_WRITE_DATA: {
-            u32 *to = (u32 *)pair(body + 1);
+            u32 *to = (u32 *)pair(body + 1), target = body[0] >> 8 & 0xF;
             bool same = body[0] >> 16 & 1;
+            if (target == 0 || target == 3) {
+                omit(operation, target);
+                break;
+            }
             if (rendering) {
                 render_write(pair(body + 1), body + 3, count - 3, same);
                 for (u32 k = 3; count - 3 <= SMALL_WRITE && k < count; ++k) {
@@ -294,7 +335,8 @@ static bool advance(Line *line, Cursor *cursor) {
             cursor->stack[cursor->depth++] = (Span){(const u32 *)pair(body), (const u32 *)pair(body) + (body[2] & 0xFFFFF)};
             break;
         default:
-            if (counters.unknown++ < 20) say("GPU line %u: unknown operation %#x, %u words", line->id, operation, count);
+            ++counters.unknown;
+            omit(operation, count);
         }
     }
     return true;
