@@ -1,3 +1,4 @@
+#include "heard.h"
 #include "stacks.h"
 
 #include <stdio.h>
@@ -134,6 +135,7 @@ static void *heartbeat(u64 seconds) {
         memory_print();
         stacks_print();
         gpu_print();
+        heard_print();
         say("flips: %llu", video_flips());
     }
 }

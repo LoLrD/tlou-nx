@@ -3,6 +3,7 @@
 #include "decoder.h"
 #include "libatrac9.h"
 #include "structures.h"
+#include "utility.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -29,4 +30,14 @@ int Atrac9Decode(void* handle, const unsigned char *pAtrac9Buffer, short *pPcmBu
 int Atrac9GetCodecInfo(void* handle, Atrac9CodecInfo * pCodecInfo)
 {
 	return GetCodecInfo(handle, (CodecInfo*)pCodecInfo);
+}
+
+int Atrac9AddsNoise(void* handle)
+{
+	const Frame* frame = &((Atrac9Handle*)handle)->Frame;
+	for (int i = 0; i < frame->Config->ChannelConfig.BlockCount; i++)
+	{
+		if (frame->Blocks[i].BandExtensionEnabled && frame->Blocks[i].HasExtensionData) return TRUE;
+	}
+	return FALSE;
 }

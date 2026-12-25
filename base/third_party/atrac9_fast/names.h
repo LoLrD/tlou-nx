@@ -2,6 +2,7 @@
 
 #define AlignPosition FastAlignPosition
 #define ApplyBandExtension FastApplyBandExtension
+#define Atrac9AddsNoise Atrac9FastAddsNoise
 #define Atrac9Decode Atrac9FastDecode
 #define Atrac9GetCodecInfo Atrac9FastGetCodecInfo
 #define Atrac9GetHandle Atrac9FastGetHandle
