@@ -32,6 +32,7 @@ RUNS = {
     "stop": ("a screen that keeps its pictures, on purpose", r"STAND: after \d+ pictures the screen keeps every picture", 0),
     "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 100),
 }
+WHOLE, PRINTED_EVERY = {"sizes", "measure", "scale"}, 12
 SWITCH = re.compile(r"^([A-Z_]+=\d+)$", re.M)
 SCENE = re.compile(r"scene: (\d+x\d+) on a screen")
 SIZES, CHANGES = 6, 26
@@ -157,7 +158,16 @@ def stages_of(path: str) -> list[list[str]]:
     return [line.split("|") for line in Path(path).read_text().splitlines()]
 
 
+def stop_after(run: str, stages: str) -> int:
+    mark = stages_of(stages)[-1][1]
+    if RUNS[run][2] and run not in WHOLE:
+        print(f"--mark={mark}\n--more={RUNS[run][2] + PRINTED_EVERY}")
+    return 0
+
+
 def main() -> int:
+    if sys.argv[1] == "stop-after":
+        return stop_after(*sys.argv[2:])
     good = []
     for run in sys.argv[3:]:
         name, scenario, settings = run.split("=")

@@ -106,9 +106,25 @@ def stop(process: subprocess.Popen) -> None:
         process.wait()
 
 
+class Mark:
+    def __init__(self, journal: Path, text: str, more: float):
+        self.journal, self.text, self.more = journal.open("rb"), text.encode(), more
+        self.rest, self.seen = b"", 0.0
+
+    def passed(self) -> bool:
+        if not self.text:
+            return False
+        if not self.seen:
+            self.rest += self.journal.read()
+            self.seen = time.monotonic() if self.text in self.rest else 0.0
+            self.rest = self.rest[-len(self.text):]
+        return bool(self.seen) and time.monotonic() - self.seen >= self.more
+
+
 def watch(process: subprocess.Popen, args: argparse.Namespace, folder: Path) -> tuple[str, float]:
     start = time.monotonic()
     peak = 0.0
+    mark = Mark(folder / "stdout.txt", args.mark, args.more)
     with (folder / "memory.csv").open("w", newline="") as file:
         rows = csv.writer(file)
         rows.writerow(("second", "mb"))
@@ -121,6 +137,9 @@ def watch(process: subprocess.Popen, args: argparse.Namespace, folder: Path) -> 
             if used > args.limit_mb:
                 stop(process)
                 return f"stopped: {used:.0f} MB is over the limit of {args.limit_mb} MB", peak
+            if mark.passed():
+                stop(process)
+                return f"stopped after {second:.0f} s, {args.more:.0f} s after \"{args.mark}\"", peak
             if second >= args.seconds:
                 stop(process)
                 return f"stopped after {args.seconds} s", peak
@@ -157,6 +176,8 @@ def main() -> int:
     parser.add_argument("name")
     parser.add_argument("--seconds", type=float, default=90)
     parser.add_argument("--every", type=float, default=5)
+    parser.add_argument("--mark", default="")
+    parser.add_argument("--more", type=float, default=0)
     parser.add_argument("--limit-mb", type=int, default=7168)
     parser.add_argument("--left-mb", type=int, default=200)
     if "--" not in sys.argv:
