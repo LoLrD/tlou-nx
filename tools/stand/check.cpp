@@ -1,5 +1,7 @@
 #include "stand.h"
 
+#include <algorithm>
+#include <iterator>
 #include <map>
 #include <stdio.h>
 #include <string.h>
@@ -35,7 +37,7 @@ bool own_selected;
 Program programs[STAGES + 1];
 Bound uniforms[STAGES][18];
 std::unordered_map<u64, Line> cache;
-std::unordered_map<const u8 *, u32> written_kinds;
+std::map<const u8 *, u32> written_kinds;
 u64 cleaned, cleaned_at_sync;
 
 const char *stage_name(u32 stage) {
@@ -46,6 +48,16 @@ const char *stage_name(u32 stage) {
 void picture_written(u64 at) {
     waits_picture(at, true);
     if (const u8 *there = cpu_of(at, 1)) written_kinds[there] = kind_of(at);
+}
+
+void layers_written(u64 at, const u32 *about) {
+    constexpr u64 TEXEL = 16, ROWS = 8;
+    u64 width = (about[4] & 0xFFFF) + 1, height = (about[5] & 0xFFFF) + 1, layers = (about[5] >> 16 & 0x3FFF) + 1;
+    const u8 *from = cpu_of(at, 1);
+    if (!from) return;
+    u32 kind = kind_of(at);
+    auto one = written_kinds.upper_bound(from), end = written_kinds.lower_bound(from + width * TEXEL * std::max(height, ROWS) * layers);
+    while (one != end) one = one->second == kind ? std::next(one) : written_kinds.erase(one);
 }
 
 void picture_read(const char *whose, u64 at, u32 width, u32 height) {
@@ -71,7 +83,7 @@ void check_picture(const char *whose, u32 handle, bool stored, bool read) {
     if (!mapping_of(at, &where)) trouble("address", "the %s reads picture %u at %#llx, which the GPU was never given", whose, handle & 0xFFFFF, at);
     if (read) picture_read(whose, at, (about[4] & 0xFFFF) + 1, (about[5] & 0xFFFF) + 1);
     if (stored && kind_of(at) != NvKind_Generic_16BX2) trouble("kind", "the %s writes to the picture at %#llx, which lies in compressed memory of kind %#x", whose, at, kind_of(at));
-    if (stored) picture_written(at);
+    if (stored) picture_written(at), layers_written(at, about);
 }
 
 Found check_program(u32 stage, u64 at, u32 given) {
