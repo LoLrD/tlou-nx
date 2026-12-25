@@ -5,6 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
 cd "$ROOT"
 BUILD="${1:-out/shaders}"
 NAME="stand-$(basename "$BUILD")"
+AT_ONCE="${AT_ONCE:-2}"
 if [ -f "$BUILD/commits.txt" ]; then
   read -r COMMIT _ < "$BUILD/commits.txt"
   git diff --quiet "$COMMIT" -- base "$GAME_FOLDER/natives" || { echo "this folder holds other code than $BUILD, check out $COMMIT first"; exit 2; }
@@ -15,36 +16,54 @@ for elf in "$BUILD"/*.elf; do
   [ ! -f "$elf" ] || python3 tools/stand/same_translator.py "$elf" "$BUILD/shaders.bin" "$BUILD/all.bin" || { echo "NO: do not put this build on the console"; exit 1; }
 done
 tools/stand/build.sh "$BUILD"
-rm -f out/stand/gpu-stop.txt out/stand/gpu-stop.bin
-PLAYER="$ROOT/out/stand/player" JUDGED=()
+JUDGED=()
+asked() {
+  case "$1" in
+    continue | slow) echo "continue 170 $BUILD/all.bin $1" ;;
+    town | movie | sizes) echo "$1 200 $BUILD/all.bin $1" ;;
+    stop) echo "stop 60 $BUILD/all.bin stop" ;;
+    whole) echo "$SCENARIO 100 $BUILD/all.bin $SCENARIO" ;;
+    small) echo "$SCENARIO 100 none small" ;;
+    plain) echo "$SCENARIO 100 $BUILD/all.bin switches" ;;
+    long) echo "$LONG_SCENARIO 300 $BUILD/all.bin $LONG_SCENARIO" ;;
+    scale) echo "measure 230 $BUILD/all.bin measure-sizes" ;;
+    measure) echo "measure 330 $BUILD/all.bin measure" ;;
+  esac
+}
 play() {
-  local run="$1" scenario="$2" seconds="$3" library="$4" settings="$GAME_FOLDER/scenarios/$5.env"
-  local timed=""
+  local run="$1" folder="out/stand/runs/$1" timed="" scenario seconds library settings
+  read -r scenario seconds library settings <<< "$(asked "$run")"
+  settings="$GAME_FOLDER/scenarios/$settings.env"
   case "$run" in measure | scale) timed=1 ;; esac
-  rm -rf "$PLAYER" "out/runs/$NAME-$run"
-  mkdir -p "$PLAYER"
-  case "$run" in continue | slow) cp -R "$SAVES" "$PLAYER/save" ;; esac
+  rm -rf "$folder" "out/runs/$NAME-$run"
+  mkdir -p "$folder/player"
+  case "$run" in
+    continue | slow) cp -R "$SAVES" "$folder/player/save" ;;
+    whole | small | plain | stop) cp -R "$USER_DATA/save" "$folder/player/save" ;;
+  esac
   (
     set -a
     [ ! -f "$settings" ] || source "$settings"
-    STAND_SHADERS="$BUILD/shaders.bin" SHADER_LIBRARY="$library" INPUT="$(cat "$GAME_FOLDER/scenarios/$scenario.txt")" GPU_WATCH=0 TIMED="$timed"
+    STAND_FOLDER="$folder" GAME_USER="$ROOT/$folder/player" STAND_SHADERS="$BUILD/shaders.bin" SHADER_LIBRARY="$library" INPUT="$(cat "$GAME_FOLDER/scenarios/$scenario.txt")" GPU_WATCH=0 TIMED="$timed"
     tools/mac/run.sh "$NAME-$run" --seconds "$seconds" -- out/stand/game generated/image.bin
   ) || echo "the run $run ended with $?"
-  JUDGED+=("$run=$scenario=$5")
 }
+together() {
+  local at_once="$1" run scenario seconds library settings
+  shift
+  HEAVY_FREE_MIN=$((20 + 10 * at_once)) tools/mac/heavy.sh "run $GAME $NAME $*" xargs -n 1 -P "$at_once" bash -c 'play "$1"' play <<< "$*"
+  for run in "$@"; do
+    read -r scenario seconds library settings <<< "$(asked "$run")"
+    JUDGED+=("$run=$scenario=$settings")
+  done
+}
+export BUILD NAME SAVES USER_DATA ROOT GAME_FOLDER SCENARIO LONG_SCENARIO
+export -f asked play
 judge() { python3 tools/stand/verdict.py "out/runs/$NAME" "$GAME_FOLDER/scenarios" "${JUDGED[@]}"; }
-play continue continue 170 "$BUILD/all.bin" continue
-play slow continue 170 "$BUILD/all.bin" slow
-play town town 200 "$BUILD/all.bin" town
-play movie movie 200 "$BUILD/all.bin" movie
-play stop stop 60 "$BUILD/all.bin" stop
-play whole "$SCENARIO" 100 "$BUILD/all.bin" "$SCENARIO"
+together "$AT_ONCE" continue slow town movie stop whole
 echo "the runs no build goes out without:"
 judge || true
-play scale measure 230 "$BUILD/all.bin" measure-sizes
-play sizes sizes 200 "$BUILD/all.bin" sizes
-play small "$SCENARIO" 100 none small
-play long "$LONG_SCENARIO" 300 "$BUILD/all.bin" "$LONG_SCENARIO"
-play plain "$SCENARIO" 100 "$BUILD/all.bin" switches
-play measure measure 330 "$BUILD/all.bin" measure
+together "$AT_ONCE" long sizes small plain
+together 1 scale
+together 1 measure
 judge

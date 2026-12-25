@@ -41,7 +41,7 @@ packing, the stand refuses texts of another pack.
 The command first makes sure that the code here is the code of that build and that its translator is the one that made the shaders:
 otherwise the port stops at the first shader. Then it builds this folder for the Mac with the renderer of the Switch and deko3d, and puts
 a program in the place of the GPU. Folders are read as on the Switch, where files have no numbers, and movies go through the code of the
-Switch with the video unit of the Mac behind it, when there is an ffmpeg. Eleven runs follow, their settings and buttons lie in
+Switch with the video unit of the Mac behind it, when there is an ffmpeg. Twelve runs follow, their settings and buttons lie in
 `games/<game>/scenarios`:
 
 | Run | What it is for |
@@ -50,7 +50,8 @@ Switch with the video unit of the Mac behind it, when there is an ffmpeg. Eleven
 | `long` | from the road on, with only 300 shaders kept and only for 60 frames, so that they leave memory and come back |
 | `plain` | to the first room with every switch of `switches.env` at its older way, for the day one of them has to be used |
 | `movie` | a new game with an empty user folder and its first movie |
-| `town` | a crowded street |
+| `slow` | the same as `continue` on a slow GPU that stands still for four seconds in the first big batches |
+| `town` | a crowded street on a slow GPU that stands still too |
 | `stop` | the screen keeps its pictures on purpose: the journal has to say so and to show where every thread stands |
 | `measure`, `scale` | the port measuring by itself the settings and every size of the scene |
 | `sizes` | the size of the scene changed from the menu of the port, all of them and then twenty times in a hurry |
@@ -66,7 +67,8 @@ The stand
   code has a text of its own runs by the text of the code that is bound.
 
 The last line is `YES` or `NO`. `NO` also comes when the game did not get to the room or the GPU worked in it for less than 30 seconds:
-then nothing is known about it. It takes about forty minutes and twelve places in the queue. After the first six it says for the first time what it thinks.
+then nothing is known about it. It takes about twenty-five minutes. The runs go two at a time under one place in the queue, `AT_ONCE=1` puts them one after another, and the two
+that measure time are always alone. After the first six it says for the first time what it thinks.
 `STAND_PIECE_US` is the speed of the GPU, `STAND_QUEUE_MOST=2048` refuses a longer queue of commands. To see that it still notices: `STAND_BREAK_DRAW=3000` or `STAND_BREAK_JOB=6000` breaks one call
 on purpose, `STAND_HANG_DRAW=3000` stops at it without a word, `STAND_HANG_FENCE=3000` after the last mark
 of the batch, `STAND_HANG_MS=6000` lets it go on after so long, `STAND_KEEP_PICTURES=300` lets the screen keep its
