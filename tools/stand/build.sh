@@ -39,7 +39,7 @@ else
   echo "no ffmpeg in $FFMPEG: the movies go through the decoder of the Mac, not through the code of the Switch"
 fi
 { grep -vE "gpu/metal|$OWN" out/mac/objects.txt | sed 's#^#out/mac/#'; ls "$OUT"/render/*.o "$OUT"/deko/*.o; } > "$OUT/objects.txt"
-SEEN="$(printf -- '-Wl,-U,___wrap_%s ' nvMapCreate nvAddressSpaceMap nvAddressSpaceMapFixed nvAddressSpaceUnmap nvGpuChannelAppendEntry) -Wl,-U,_dk_render_samples"
+SEEN="$(printf -- '-Wl,-U,___wrap_%s ' nvMapCreate nvAddressSpaceMap nvAddressSpaceMapFixed nvAddressSpaceUnmap nvGpuChannelAppendEntry nvioctlChannel_AllocGpfifoEx2 nvioctlChannel_KickoffPb) -Wl,-U,_dk_render_samples"
 clang++ -target arm64-apple-macos15 $SEEN -o "$OUT/game" @"$OUT/objects.txt" out/shader/libgcn_recompiler.a "$SDK"/lib/libspirv-cross-{msl,glsl,core}.a $MOVIES \
   -framework AudioToolbox -framework CoreFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework ImageIO -framework Foundation 2> >(grep -v "ld: warning" >&2)
 echo "the stand is built"

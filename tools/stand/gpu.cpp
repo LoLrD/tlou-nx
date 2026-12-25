@@ -11,7 +11,7 @@ u32 registers[8][0x2000];
 
 namespace {
 
-constexpr u32 ROOM = 2048, REPORT = 0x6C0, COUNTER = 2, SAMPLES_PASSED = 0x15, LAUNCH = 0x6C, DATA = 0x6D, SEND_JOB = 0xAD, COPY = 0xC0, MACROS = 0xE00;
+constexpr u32 ROOM = 1 << 15, REPORT = 0x6C0, COUNTER = 2, SAMPLES_PASSED = 0x15, LAUNCH = 0x6C, DATA = 0x6D, SEND_JOB = 0xAD, COPY = 0xC0, MACROS = 0xE00;
 constexpr u32 DRAW = 0xE06, DRAW_INDEXED = 0xE08, CLEAR_COLOR = 0xE00, CLEAR_DEPTH = 0xE02;
 constexpr u32 WAIT = 0x44, REFERENCE = 0x14, REACH = 0xB2, PAYLOAD = 0x1C, AWAIT = 0x1D, REGION = 0x582;
 
@@ -220,6 +220,7 @@ void piece_send(u64 at, u32 count, u32 flags) {
 extern "C" void stand_print(void) {
     say("STAND: %llu draws, %llu jobs, %llu copies, %llu words of commands, %llu pieces wait, %llu troubles, %llu counts of pixels checked", draws, jobs, copies, words_run, (u64)(sent - done), troubles(), samples_checked());
     say("STAND: the ring of commands was full %llu times, the ring of its fences %llu, the channel %llu, the places of jobs went round %llu times", ring_fills(RING_COMMANDS), ring_fills(RING_FENCES), ring_fills(RING_CHANNEL), ring_fills(RING_JOBS));
+    queue_print();
     screen_print();
     if (wakes_gone()) say("STAND: %llu wakes are lost on purpose", wakes_gone());
     jobs_print();

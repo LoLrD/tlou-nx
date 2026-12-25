@@ -23,7 +23,7 @@ play() {
   case "$run" in measure | scale) timed=1 ;; esac
   rm -rf "$PLAYER" "out/runs/$NAME-$run"
   mkdir -p "$PLAYER"
-  [ "$run" != continue ] || cp -R "$SAVES" "$PLAYER/save"
+  case "$run" in continue | slow) cp -R "$SAVES" "$PLAYER/save" ;; esac
   (
     set -a
     [ ! -f "$settings" ] || source "$settings"
@@ -34,6 +34,7 @@ play() {
 }
 judge() { python3 tools/stand/verdict.py "out/runs/$NAME" "$GAME_FOLDER/scenarios" "${JUDGED[@]}"; }
 play continue continue 170 "$BUILD/all.bin" continue
+play slow continue 170 "$BUILD/all.bin" slow
 play movie movie 200 "$BUILD/all.bin" movie
 play stop stop 60 "$BUILD/all.bin" stop
 play whole "$SCENARIO" 100 "$BUILD/all.bin" "$SCENARIO"

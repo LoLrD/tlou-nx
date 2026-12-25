@@ -39,6 +39,7 @@ void ring_filled(Ring ring);
 u64 ring_fills(Ring ring);
 u64 wakes_gone(void);
 u64 pieces_left(void);
+void queue_print(void);
 u64 jobs_ran(void);
 
 constexpr u32 CHANNEL_POINT = 1;

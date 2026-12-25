@@ -12,6 +12,7 @@ KINDS = {
     "program": "a program is not where it should be",
     "writes": "a shader writes past its buffer",
     "samples": "a count of pixels did not reach the game",
+    "queue": "more lists of commands wait than the queue of the GPU holds",
     "stand": "the stand itself failed",
 }
 TROUBLE = re.compile(r"STAND TROUBLE (\w+): (.*)")
@@ -24,6 +25,7 @@ RUNS = {
     "plain": ("every switch at its older way", r"setting \w+ = 0 from the environment", 30),
     "movie": ("a movie", r"movie decoder for", 40),
     "continue": ("a saved game continued", r"(?s)\A(?!.*save dialog: mode).*Switching world: from core to world-", 60),
+    "slow": ("a saved game continued on a slow GPU that stands still for 4 s", r"the job hangs on purpose", 40),
     "measure": ("the port measuring by itself", r"MEASURE the saves are as they were", 100),
     "sizes": ("the size of the scene changed in the menu", r"scene: \d+x\d+ on a screen", 120),
     "town": ("a crowded street", r"shaders: the whole set from", 100),
@@ -40,6 +42,7 @@ STUCK = re.compile(r"stuck: GPU batches made (\d+), sent (\d+), done (\d+)(.*)")
 STACK = re.compile(r"\]   ([^:]+): (.* < .*)")
 STANDS = {"gpu recorder": "nwindowDequeueBuffer", "gpu finisher": "finisher", "gpu commands": "host_"}
 WAKES = re.compile(r"wakes that came late or never: (\d+)")
+QUEUE = re.compile(r"at most (\d+) lists of commands waited for the GPU, there is room for (\d+)")
 
 
 def stop_problems(lines: list[str]) -> dict[str, list[str]]:
@@ -121,6 +124,8 @@ def judge(name: str, journal: Path, stages: list[list[str]], switches: list[str]
     print(f"  compute shaders run with every address checked: {len({name for name, _ in jobs})}")
     if wakes := WAKES.findall(text):
         print(f"  wakes that came late or never: {wakes[-1]}")
+    if queue := QUEUE.findall(text):
+        print(f"  lists of commands waiting for the GPU: {queue[-1][0]} at most, room for {queue[-1][1]}")
     if name == "sizes":
         reasons.update(sizes_problems(lines))
     if name == "stop":

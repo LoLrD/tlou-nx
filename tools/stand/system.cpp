@@ -31,6 +31,8 @@ SEEN(nvAddressSpaceMap, NvAddressSpace *space, u32 handle, bool cached, NvKind k
 SEEN(nvAddressSpaceMapFixed, NvAddressSpace *space, u32 handle, bool cached, NvKind kind, iova_t gpu)
 SEEN(nvAddressSpaceUnmap, NvAddressSpace *space, iova_t gpu)
 SEEN(nvGpuChannelAppendEntry, NvGpuChannel *channel, iova_t at, size_t count, u32 flags, u32 threshold)
+SEEN(nvioctlChannel_AllocGpfifoEx2, u32 fd, u32 entries, u32 flags, u32 first, u32 second, u32 third, u32 fourth, nvioctl_fence *fence)
+SEEN(nvioctlChannel_KickoffPb, u32 fd, nvioctl_gpfifo_entry *entries, u32 count, u32 flags, nvioctl_fence *fence)
 #undef SEEN
 }
 
@@ -73,14 +75,11 @@ u64 frames_shown;
 
 namespace {
 
-constexpr u64 CHANNEL_FULL_NS = 100000000, GRAPHICS_DONE = 0x40;
+constexpr u64 CHANNEL_FULL_NS = 100000000, GRAPHICS_DONE = 0x40, ENTRY_AT = (1ull << 40) - 1;
+constexpr u32 ENTRY_FLAGS = GPFIFO_ENTRY_NOT_MAIN | GPFIFO_ENTRY_NO_PREFETCH, ENTRY_WORDS = (1u << 21) - 1, ENTRY_SHIFT = 10, KICK = 1u << 8, RAISE = 1u << 2;
+constexpr Result CHANNEL_BUSY = MAKERESULT(Module_LibnxNvidia, LibnxNvidiaError_Busy), CHANNEL_DEAD = MAKERESULT(Module_LibnxNvidia, LibnxNvidiaError_Timeout);
 
-struct Entry {
-    u64 at;
-    u32 count, flags;
-};
-
-std::vector<Entry> entries;
+u32 queue_room, queue_most, kick_most;
 std::atomic<u64> filled[RINGS], wakes_lost, submitted_places;
 const char *victim = getenv("STAND_LOSE_WAKE_OF");
 std::mutex sleepers_guard;
@@ -310,21 +309,21 @@ void stand_submitted(void) {
 Result nvGpuChannelCreate(NvGpuChannel *channel, NvAddressSpace *space, NvChannelPriority priority) {
     memset(channel, 0, sizeof *channel);
     channel->fence.id = CHANNEL_POINT;
-    return 0;
+    nvioctl_fence fence;
+    return (__wrap_nvioctlChannel_AllocGpfifoEx2 ? __wrap_nvioctlChannel_AllocGpfifoEx2 : __real_nvioctlChannel_AllocGpfifoEx2)(0, GPFIFO_QUEUE_SIZE, 1, 0, 0, 0, 0, &fence);
 }
 void nvGpuChannelClose(NvGpuChannel *channel) {}
 Result nvGpuChannelZcullBind(NvGpuChannel *channel, iova_t at) { return 0; }
 Result nvGpuChannelKickoff(NvGpuChannel *channel) {
-    u32 notice;
-    if (channel_stopped(&notice)) return 1;
     if (!channel->num_entries) return 0;
-    for (bool first = true; pieces_left() + channel->num_entries > GPFIFO_QUEUE_SIZE; first = false) {
-        if (first) ring_filled(RING_CHANNEL);
-        host_sleep(CHANNEL_FULL_NS);
-        if (channel_stopped(&notice)) return 1;
-    }
-    for (const Entry &entry : entries) piece_send(entry.at, entry.count, entry.flags);
-    entries.clear();
+    auto send = __wrap_nvioctlChannel_KickoffPb ? __wrap_nvioctlChannel_KickoffPb : __real_nvioctlChannel_KickoffPb;
+    Result result;
+    do {
+        nvioctl_fence fence = {0, channel->fence_incr};
+        result = send(0, channel->entries, channel->num_entries, KICK | RAISE, &fence);
+        if (result == CHANNEL_BUSY) host_sleep(CHANNEL_FULL_NS);
+    } while (result == CHANNEL_BUSY);
+    if (R_FAILED(result)) return result;
     channel->fence.value += channel->fence_incr;
     channel->num_entries = 0, channel->fence_incr = 0;
     return 0;
@@ -333,15 +332,36 @@ Result __real_nvGpuChannelAppendEntry(NvGpuChannel *channel, iova_t at, size_t c
     u32 notice;
     if (channel_stopped(&notice)) return 1;
     if (channel->num_entries >= GPFIFO_QUEUE_SIZE - threshold && nvGpuChannelKickoff(channel)) return 1;
-    entries.push_back({at, (u32)count, flags});
-    ++channel->num_entries;
+    nvioctl_gpfifo_entry *entry = &channel->entries[channel->num_entries++];
+    entry->desc = at;
+    entry->desc32[1] |= flags | (u32)count << ENTRY_SHIFT;
     return 0;
 }
 Result nvGpuChannelAppendEntry(NvGpuChannel *channel, iova_t at, size_t count, u32 flags, u32 threshold) {
     return (__wrap_nvGpuChannelAppendEntry ? __wrap_nvGpuChannelAppendEntry : __real_nvGpuChannelAppendEntry)(channel, at, count, flags, threshold);
 }
-extern "C" Result __real_nvioctlChannel_AllocGpfifoEx2(u32 fd, u32 entries, u32 flags, u32 first, u32 second, u32 third, u32 fourth, nvioctl_fence *fence) { return 0; }
-extern "C" Result __real_nvioctlChannel_KickoffPb(u32 fd, nvioctl_gpfifo_entry *entries, u32 count, u32 flags, nvioctl_fence *fence) { return 0; }
+Result __real_nvioctlChannel_AllocGpfifoEx2(u32 fd, u32 entries, u32 flags, u32 first, u32 second, u32 third, u32 fourth, nvioctl_fence *fence) {
+    static const u64 most = knob("STAND_QUEUE_MOST", UINT32_MAX);
+    if (entries > most) return MAKERESULT(Module_LibnxNvidia, LibnxNvidiaError_InsufficientMemory);
+    queue_room = entries;
+    return 0;
+}
+Result __real_nvioctlChannel_KickoffPb(u32 fd, nvioctl_gpfifo_entry *entries, u32 count, u32 flags, nvioctl_fence *fence) {
+    static bool full;
+    u32 notice, waiting = (u32)pieces_left() + count;
+    if (channel_stopped(&notice)) return CHANNEL_DEAD;
+    queue_most = std::max(queue_most, waiting), kick_most = std::max(kick_most, count);
+    if (waiting > queue_room) {
+        if (!full) ring_filled(RING_CHANNEL);
+        if (!full && !getenv("STAND_QUEUE_MOST")) trouble("queue", "%u lists of commands wait for the GPU, there is room for %u", waiting, queue_room);
+        full = true;
+        return CHANNEL_BUSY;
+    }
+    full = false;
+    for (u32 k = 0; k < count; ++k) piece_send(entries[k].desc & ENTRY_AT, entries[k].desc32[1] >> ENTRY_SHIFT & ENTRY_WORDS, entries[k].desc32[1] & ENTRY_FLAGS);
+    return 0;
+}
+extern "C++" void queue_print(void) { say("STAND: at most %u lists of commands waited for the GPU, there is room for %u, at most %u were sent at once", queue_most, queue_room, kick_most); }
 Result __real_nvGpuChannelGetErrorNotification(NvGpuChannel *channel, NvNotification *out) {
     u32 notice;
     if (!channel_stopped(&notice)) return 1;
