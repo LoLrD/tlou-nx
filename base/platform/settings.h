@@ -57,6 +57,7 @@ extern "C" {
     X(SYSTEM, SKIP_EMPTY_EFFECTS, SWITCH, "1", "Copy the picture past an effect the game runs at zero strength") \
     X(SYSTEM, SKIP_UNREAD, SWITCH, "1", "Leave out pictures the game draws for effects that are not there") \
     X(SYSTEM, CONTROLLER_SPEAKER, SWITCH, "0", "Tell the game that the controller has a speaker, off brings the sounds meant for it to the main output") \
+    X(SYSTEM, FAST_PITCH, SWITCH, "1", "Change the pitch of a sound with vector instructions and copy the sounds that keep their own, the samples are the same") \
     X(SYSTEM, LAZY_PICTURES, SWITCH, "1", "Switch: leave the memory below a picture alone until the game or the GPU writes to it") \
     X(SYSTEM, SQUEEZE_TARGETS, SWITCH, "0", "Switch: let the GPU keep the colour pictures the game draws into compressed, off when the picture has spots or squares") \
     X(SYSTEM, SKIP_LEVEL_FROM, NUMBER, "512", "Switch: compressed textures of this size and larger lose their top level, 0 keeps it") \
