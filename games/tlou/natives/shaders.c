@@ -4,7 +4,14 @@
 enum { COPY_WORDS = 0x82C46B8B, COPY_FEW_WORDS = 0x3F8BAC22, COUNT = 6, FILL = 0x3F8640E, FILL_BYTES = 8, VALUE = 4 };
 enum { DEPTH_BLUR_FIRST = 0xE772672A, DEPTH_BLUR_ACROSS = 0x1C79578B, DEPTH_BLUR_DOWN = 0x0506B946, SCENE_TO_SCREEN = 0x0C94A3E5, SCENE_TO_SCREEN_GAMMA = 0x9E182DDB, CLOTH_64 = 0x4DDCC090, CLOTH_128 = 0x106BEAFD, CLOTH_256 = 0x12C24522 };
 
-const ShaderEdit shader_edits[] = {{0x42CB16A5, 69, 0x00060010, 0x00060F10}};
+const ShaderEdit shader_edits[] = {
+    {0x42CB16A5, 69, 0x00060010, 0x00060F10},
+    {0x75B23A3E, 27, 0xBF8C0F72, 0x262A2AA0},
+    {0x951B339E, 22, 0xBF8C0F71, 0x262424A0},
+    {0x68306621, 33, 0xBF8C0F73, 0x263232A0},
+    {0x45DF1F62, 42, 0xBF8C0F73, 0x263232A0},
+    {0x50D0BF57, 38, 0xBF8C0F72, 0x262A2AA0},
+};
 const u32 shader_edit_count = sizeof shader_edits / sizeof *shader_edits;
 
 const SceneNumber scene_numbers[] = {{0x43F00000, false, false}, {0x43870000, true, false}, {0x3B088889, false, true}, {0x3B72B9D6, true, true}};
