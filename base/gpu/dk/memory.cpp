@@ -94,7 +94,7 @@ struct Again {
     u32 pages, again;
 } again[WINDOW / AGAIN_AREA];
 u64 batch_began;
-constexpr u64 PACE_NS = 1000000, FLYING = 64;
+constexpr u64 FLYING = 64;
 u8 *mapped;
 SystemMap *maps;
 u64 mapped_chunks, image_bytes, arena_count;
@@ -444,7 +444,7 @@ void render_submit(void) {
 void render_job(void) { ++flush_round; }
 void render_pace(void) {
     static const u64 ahead = option(SET_BATCHES_AHEAD);
-    if (!current || host_now() - batch_began <= PACE_NS) return;
+    if (!current || host_now() - batch_began <= option(SET_BATCH_MS) * 1000000) return;
     if (!ahead || batch_number - 1 - batch_done() < ahead) render_submit();
 }
 

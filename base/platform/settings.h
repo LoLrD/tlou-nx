@@ -34,7 +34,8 @@ extern "C" {
     X(SYSTEM, FIBER_STACK_KB, NUMBER, "128", "The same stack of every fiber") \
     X(SYSTEM, LARGE_PAGES, SWITCH, "0", "Switch: move the program itself to pages of 2 MB when it starts") \
     X(SYSTEM, CORES, NUMBER, "0", "Switch: cores for the game, 0 takes every core the process has") \
-    X(SYSTEM, BATCHES_AHEAD, NUMBER, "3", "Switch: commands leave every millisecond only while the GPU has fewer batches than this, 0 always") \
+    X(SYSTEM, BATCH_MS, NUMBER, "1", "Switch: how many milliseconds of commands gather before they leave for the GPU") \
+    X(SYSTEM, BATCHES_AHEAD, NUMBER, "3", "Switch: commands leave before the end of a frame only while the GPU has fewer batches than this, 0 always") \
     X(SYSTEM, RENDER_THREADS, NUMBER, "2", "Switch: 1 records GPU commands on the thread that decodes them") \
     X(SYSTEM, FAST_COMPUTE, SWITCH, "1", "Switch: read the buffers of compute shaders sixteen bytes at a time and split their groups") \
     X(SYSTEM, FAST_PIXELS, SWITCH, "1", "Switch: use the second, faster code of pixel shaders, with small tables of game memory in constants") \

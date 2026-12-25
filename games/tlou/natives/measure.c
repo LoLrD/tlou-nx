@@ -32,6 +32,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_CHANGED_VOICES, "1", {"0"}, NULL, STREET | NO_PICTURE},
     {SET_QUIET_EFFECTS, "1", {"0"}, NULL, STREET | NO_PICTURE},
     {SET_SOUND_KEPT_MB, "16", {"0"}, NULL, STREET | NO_PICTURE},
+    {SET_BATCH_MS, "1", {"4", "8"}, NULL, STREET | ROAD | NO_PICTURE},
     {SET_FOOT_RAYS, "1", {"0", "1", "0"}, NULL, ROAD | NO_PICTURE},
     {SET_UPSCALER, "3", {"2", "1", "0"}, NULL, SIZES},
     {SET_SCENE_HEIGHT, "504", {"720", "648", "576", "540", "432"}, NULL, SIZES},
