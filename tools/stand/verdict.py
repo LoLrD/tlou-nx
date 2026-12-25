@@ -38,7 +38,7 @@ HELD = (("MB of memory", re.compile(r"host footprint (\d+) MB"), 50), ("KB of co
 
 STUCK = re.compile(r"stuck: GPU batches made (\d+), sent (\d+), done (\d+)(.*)")
 STACK = re.compile(r"\]   ([^:]+): (.* < .*)")
-STANDS = {"gpu recorder": "nwindowDequeueBuffer", "gpu finisher": "finisher", "gpu commands": "gpu_main"}
+STANDS = {"gpu recorder": "nwindowDequeueBuffer", "gpu finisher": "finisher", "gpu commands": "host_"}
 WAKES = re.compile(r"wakes that came late or never: (\d+)")
 
 
