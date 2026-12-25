@@ -11,7 +11,7 @@ u32 registers[8][0x2000];
 
 namespace {
 
-constexpr u32 ROOM = 1 << 15, REPORT = 0x6C0, COUNTER = 2, SAMPLES_PASSED = 0x15, LAUNCH = 0x6C, DATA = 0x6D, SEND_JOB = 0xAD, COPY = 0xC0, MACROS = 0xE00;
+constexpr u32 ROOM = 1 << 15, HANGS = 3, REPORT = 0x6C0, COUNTER = 2, SAMPLES_PASSED = 0x15, LAUNCH = 0x6C, DATA = 0x6D, SEND_JOB = 0xAD, COPY = 0xC0, MACROS = 0xE00;
 constexpr u32 DRAW = 0xE06, DRAW_INDEXED = 0xE08, CLEAR_COLOR = 0xE00, CLEAR_DEPTH = 0xE02;
 constexpr u32 WAIT = 0x44, REFERENCE = 0x14, REACH = 0xB2, PAYLOAD = 0x1C, AWAIT = 0x1D, REGION = 0x582;
 
@@ -90,7 +90,8 @@ void job_begin(u32 value) {
     if (broken && jobs == broken) return channel_stop(13, "the job broken on purpose ran");
     waits_call(CALL_COMPUTE_JOB, program_at(address_of(TO_COMPUTE, REGION) + ((const u32 *)job)[8]).whole, jobs);
     static const u64 most = knob("STAND_HANG_JOBS", 0);
-    if (most && jobs - finished_jobs == most) hang("the job");
+    static u32 times;
+    if (most && jobs - finished_jobs == most && times++ < HANGS) hang("the job");
     check_job(job);
     job_run(job);
 }

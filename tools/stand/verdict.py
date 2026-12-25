@@ -28,7 +28,7 @@ RUNS = {
     "slow": ("a saved game continued on a slow GPU that stands still for 4 s", r"the job hangs on purpose", 40),
     "measure": ("the port measuring by itself", r"MEASURE the saves are as they were", 100),
     "sizes": ("the size of the scene changed in the menu", r"scene: \d+x\d+ on a screen", 120),
-    "town": ("a crowded street", r"shaders: the whole set from", 100),
+    "town": ("a crowded street on a slow GPU that stands still for 4 s", r"the job hangs on purpose", 100),
     "stop": ("a screen that keeps its pictures, on purpose", r"STAND: after \d+ pictures the screen keeps every picture", 0),
     "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 100),
 }
@@ -43,6 +43,8 @@ STACK = re.compile(r"\]   ([^:]+): (.* < .*)")
 STANDS = {"gpu recorder": "nwindowDequeueBuffer", "gpu finisher": "finisher", "gpu commands": "host_"}
 WAKES = re.compile(r"wakes that came late or never: (\d+)")
 QUEUE = re.compile(r"at most (\d+) lists of commands waited for the GPU, there is room for (\d+)")
+COUNTED = re.compile(r"GPU queue: at most (\d+) pieces of commands on their way at once, (\d+) waits")
+USUAL_ROOM = 2048
 
 
 def stop_problems(lines: list[str]) -> dict[str, list[str]]:
@@ -126,6 +128,9 @@ def judge(name: str, journal: Path, stages: list[list[str]], switches: list[str]
         print(f"  wakes that came late or never: {wakes[-1]}")
     if queue := QUEUE.findall(text):
         print(f"  lists of commands waiting for the GPU: {queue[-1][0]} at most, room for {queue[-1][1]}")
+    if counted := COUNTED.findall(text):
+        most, waits = max(int(found[0]) for found in counted), counted[-1][1]
+        print(f"  the port counts {most} and {waits} waits of a millisecond" + (f", MORE than the usual {USUAL_ROOM} of libnx" if most > USUAL_ROOM else ""))
     if name == "sizes":
         reasons.update(sizes_problems(lines))
     if name == "stop":

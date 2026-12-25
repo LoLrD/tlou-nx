@@ -74,7 +74,7 @@ pictures, `STAND_KEEP_MARKS=300` lets the GPU wait for the screen for ever,
 `STAND_LOSE_EVENT=500` keeps from the game that the first frame with so many jobs is done,
 `STAND_LOSE_WAKES=1000` loses every thousandth wake of a thread,
 `STAND_LOSE_WAKE_OF="gpu finisher"` one wake of this thread after a submission of many jobs,
-`STAND_STOP_RECORDER=500` and `STAND_HANG_JOBS=500` stop the thread that sends commands or the GPU so many jobs into a submission,
+`STAND_STOP_RECORDER=500` and `STAND_HANG_JOBS=500` stop the thread that sends commands or the GPU so many jobs into a submission, the GPU three times when `STAND_HANG_MS` lets it go on,
 `STAND_NO_WATCH=1` lets the port wait for the GPU without its watch, and `out/stand/gpu-stop.bin` is then a record for `stopped.py`. Memory gets the same GPU addresses as on the console. Shaders
 that are missing in the pack are saved in `export` of the user folder, as on the console.
 
