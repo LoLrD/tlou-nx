@@ -45,6 +45,7 @@ WAKES = re.compile(r"wakes that came late or never: (\d+)")
 QUEUE = re.compile(r"at most (\d+) lists of commands waited for the GPU, there is room for (\d+)")
 COUNTED = re.compile(r"GPU queue: at most (\d+) pieces of commands on their way at once, (\d+) waits")
 USUAL_ROOM = 2048
+LATE = re.compile(r"late skinning: .*?(\d+) asked after their frame")
 
 
 def stop_problems(lines: list[str]) -> dict[str, list[str]]:
@@ -128,6 +129,8 @@ def judge(name: str, journal: Path, stages: list[list[str]], switches: list[str]
         print(f"  wakes that came late or never: {wakes[-1]}")
     if queue := QUEUE.findall(text):
         print(f"  lists of commands waiting for the GPU: {queue[-1][0]} at most, room for {queue[-1][1]}")
+    if late := LATE.findall(text):
+        print(f"  meshes left for later and asked after their frame: {late[-1]}")
     if counted := COUNTED.findall(text):
         most, waits = max(int(found[0]) for found in counted), counted[-1][1]
         print(f"  the port counts {most} and {waits} waits of a millisecond" + (f", MORE than the usual {USUAL_ROOM} of libnx" if most > USUAL_ROOM else ""))
