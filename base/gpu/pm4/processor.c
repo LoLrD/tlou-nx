@@ -11,6 +11,7 @@ enum { SCENE_DISPATCHES = 300, SCENE_FRAMES = 30 };
 typedef struct {
     const u32 *commands;
     u32 words, kind;
+    u64 frame;
     i32 index;
     i64 argument;
 } Job;
@@ -30,6 +31,8 @@ typedef struct {
 
 static Line *lines[1 + COMPUTE_QUEUES];
 static Ring rings[COMPUTE_QUEUES];
+u64 gpu_frame = 1;
+static u64 frame_sent = 1;
 static u32 ring_count, rings_open, work, done, done_waiters, guard;
 static struct {
     Queue *queue;
@@ -207,6 +210,7 @@ typedef struct {
 typedef struct {
     Span stack[NEST];
     u32 depth;
+    u64 frame;
     bool busy;
 } Cursor;
 
@@ -306,6 +310,7 @@ static bool step(Line *line) {
     if (!cursor->busy) {
         if (__atomic_load_n(&line->tail, __ATOMIC_ACQUIRE) == line->head) return false;
         Job job = line->jobs[line->head % JOBS];
+        cursor->frame = gpu_frame = job.frame;
         if (job.kind == JOB_FLIP) {
             Screen screen;
             menu_frame();
@@ -319,6 +324,7 @@ static bool step(Line *line) {
             if (rendering) render_job();
         }
     }
+    gpu_frame = cursor->frame;
     if (cursor->busy && !advance(line, cursor)) return false;
     if (cursor->busy && rendering) render_pace();
     cursor->busy = false;
@@ -361,6 +367,8 @@ void graphics_start(void) {
 
 static void push_held(Line *line, Job job) {
     while (line->tail - __atomic_load_n(&line->head, __ATOMIC_ACQUIRE) == JOBS) host_sleep(100000);
+    job.frame = frame_sent;
+    if (job.kind == JOB_FLIP) ++frame_sent;
     line->jobs[line->tail % JOBS] = job;
     __atomic_add_fetch(&line->tail, 1, __ATOMIC_RELEASE);
     __atomic_add_fetch(&work, 1, __ATOMIC_SEQ_CST);

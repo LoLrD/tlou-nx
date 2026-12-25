@@ -39,6 +39,8 @@ typedef struct {
     u32 points, step, matrix;
 } FarShader;
 
+extern u64 gpu_frame;
+
 bool render_start(void);
 void render_draw(const GpuState *state, const Draw *draw);
 void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments);

@@ -49,7 +49,7 @@ class Late {
     std::vector<u16> pages = std::vector<u16>(PAGES);
     std::vector<u8> numbers, loads;
     Piece *hits[HITS] = {};
-    u64 now = 1, low = ~0ull, high = 0;
+    u64 low = ~0ull, high = 0;
     u32 alone = 0, made = 0;
 
     static u64 ends(const void *bytes, u64 size) {
@@ -150,8 +150,9 @@ class Late {
     }
 
     void seen_drawn(Piece *piece) {
-        *piece->drawn = now;
+        *piece->drawn = gpu_frame;
         if (!piece->waits) return;
+        if (piece->frame < gpu_frame) return void(++closed);
         if (alone == ALONE) call_all(piece->frame);
         else ++alone, ++made_alone, call(piece);
     }
@@ -181,13 +182,13 @@ class Late {
         }
         ++seen;
         Copies &copy = copies[positions.at];
-        if (copy.frame != now) copy = {now, 0};
-        u64 key = positions.at * 0x9E3779B97F4A7C15ull ^ copy.count++, *last = &drawn.try_emplace(key, now).first->second;
-        bool waits = *last + KEEP < now && readable && is_calm(counts) && is_calm(positions) && is_calm(weights);
+        if (copy.frame != gpu_frame) copy = {gpu_frame, 0};
+        u64 key = positions.at * 0x9E3779B97F4A7C15ull ^ copy.count++, *last = &drawn.try_emplace(key, gpu_frame).first->second;
+        bool waits = *last + KEEP < gpu_frame && readable && is_calm(counts) && is_calm(positions) && is_calm(weights);
         Piece *piece = take(waits ? moving : 0);
         piece->out = out;
         piece->key = key;
-        piece->frame = now;
+        piece->frame = gpu_frame;
         piece->drawn = last;
         piece->waits = waits;
         put(piece);
@@ -211,7 +212,7 @@ class Late {
     }
 
 public:
-    u64 seen = 0, left = 0, made_alone = 0, made_together = 0, made_before = 0, together = 0, thrown = 0;
+    u64 seen = 0, left = 0, made_alone = 0, made_together = 0, made_before = 0, together = 0, thrown = 0, closed = 0;
 
     bool put_off(const Stage &stage, const u32 *groups) {
         static const bool on = option(SET_LATE_SKINNING);
@@ -244,7 +245,7 @@ public:
         for (auto k = first(at); k != pieces.end() && k->first < at + size;) {
             Piece *piece = k->second;
             bool covered = whole && at <= piece->out.at && at + size >= piece->end();
-            if (piece->waits && !covered) ++made_before, call(piece);
+            if (piece->waits && !covered && piece->frame >= gpu_frame) ++made_before, call(piece);
             k = drop(k);
         }
     }
@@ -291,11 +292,10 @@ public:
     }
 
     void print(void) const {
-        if (seen) say("late skinning: %llu of %llu pieces left for later, %llu made one by one, %llu more in %llu goes at once, %llu before a write over them, %llu thrown away; %llu KB kept in %u pieces", left, seen, made_alone, made_together, together, made_before, thrown, room() >> 10, made);
+        if (seen) say("late skinning: %llu of %llu pieces left for later, %llu made one by one, %llu more in %llu goes at once, %llu before a write over them, %llu thrown away, %llu asked after their frame; %llu KB kept in %u pieces", left, seen, made_alone, made_together, together, made_before, thrown, closed, room() >> 10, made);
     }
 
-    void frame(u64 number) {
-        now = number;
+    void frame(void) {
         alone = 0;
         if (copies.size() > MANY) copies.clear();
         bool forgets = drawn.size() > MANY;
@@ -303,13 +303,13 @@ public:
         low = ~0ull, high = 0;
         for (auto k = pieces.begin(); k != pieces.end();) {
             Piece *piece = k->second;
-            if (piece->frame + LIFE < now) {
+            if (piece->frame + LIFE < gpu_frame) {
                 k = drop(k);
                 continue;
             }
             low = low < piece->out.at ? low : piece->out.at;
             high = high > piece->end() ? high : piece->end();
-            if (forgets) piece->drawn = &drawn.try_emplace(piece->key, now).first->second;
+            if (forgets) piece->drawn = &drawn.try_emplace(piece->key, gpu_frame).first->second;
             ++k;
         }
     }

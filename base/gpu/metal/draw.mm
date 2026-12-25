@@ -463,7 +463,7 @@ void render_present(const Screen *screen) {
         static u64 every = option(SET_SHOT_EVERY);
         static u64 second = option(SET_WATCH_SECOND), began = host_now();
         ++frame_number;
-        late.frame(frame_number);
+        late.frame();
         if (frame_number % 600 == 0) late.print();
         static u64 dispatches_before;
         static bool scene = option(SET_WATCH_SCENE);
