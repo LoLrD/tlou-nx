@@ -932,12 +932,14 @@ uint64_t dish_name(Input &input, const gcn_shader *shader, const gcn_shader *qui
     return own == own_texts.end() ? name : mix(name, own->second);
 }
 
-std::optional<Dish> dish_read(const std::filesystem::path &path, bool shown) {
-    Bytes data = read(path);
+std::optional<Dish> dish_read(const std::filesystem::path &folder, uint64_t name, bool shown) {
+    Bytes data = read(place_in(folder / "dishes", name, "dish"));
     Dish dish = {};
     if (data.empty()) return std::nullopt;
     memcpy(&dish.about, data.data(), sizeof dish.about);
     if (shown > dish.about.shown) return std::nullopt;
+    for (uint64_t code : {dish.about.code, dish.about.fast})
+        if (code && !std::filesystem::exists(place_in(folder / "cache", code, "dksh"))) return std::nullopt;
     std::string text(dish.about.plain_size + dish.about.fast_size, 0);
     LZ4_decompress_safe((const char *)&data[sizeof dish.about], text.data(), (int)dish.about.packed_size, (int)text.size());
     dish.glsl = text.substr(0, dish.about.plain_size);
@@ -1005,13 +1007,13 @@ Dish dish_of(Input &input, const std::vector<gcn_shader *> &pool, const gcn_shad
     std::string unfit, why;
     bool twice = info.sw_stage == GCN_SW_COMPUTE || info.sw_stage == GCN_SW_FRAGMENT;
     gcn_shader *quick = twice ? compile(input, pool, unfit, true) : nullptr;
-    std::filesystem::path path = place_in(folder / "dishes", dish_name(input, shader, quick), "dish");
-    std::optional<Dish> dish = unfit.empty() ? dish_read(path, shown) : std::nullopt;
+    uint64_t kept = dish_name(input, shader, quick);
+    std::optional<Dish> dish = unfit.empty() ? dish_read(folder, kept, shown) : std::nullopt;
     if (!dish) {
         dish = cook(input, shader, quick, info.sw_stage, folder, unfit, why, log);
         fprintf(fresh, "%016llx\n", (unsigned long long)input.head.hash);
         if (!why.empty()) fprintf(log, "%s stage %u: %.400s\n", input.path.stem().c_str(), input.head.stage, why.c_str());
-        else if (unfit.empty()) dish_keep(path, *dish, shown);
+        else if (unfit.empty()) dish_keep(place_in(folder / "dishes", kept, "dish"), *dish, shown);
     }
     gcn_shader_destroy(quick);
     return *dish;
