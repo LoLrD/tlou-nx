@@ -25,10 +25,38 @@ RUNS = {
     "movie": ("a movie", r"movie decoder for", 40),
     "continue": ("a saved game continued", r"(?s)\A(?!.*save dialog: mode).*Switching world: from core to world-", 60),
     "measure": ("the port measuring by itself", r"MEASURE the saves are as they were", 100),
+    "sizes": ("the size of the scene changed in the menu", r"scene: \d+x\d+ on a screen", 120),
+    "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 100),
 }
+SWITCH = re.compile(r"^([A-Z_]+=\d+)$", re.M)
+SCENE = re.compile(r"scene: (\d+x\d+) on a screen")
+SIZES, CHANGES = 6, 26
+HELD = (("MB of memory", re.compile(r"host footprint (\d+) MB"), 50), ("KB of code of shaders", re.compile(r"(\d+) KB of code"), 1024))
 
 
-def judge(journal: Path, stages: list[list[str]], switches: list[str], title: str, needed: str, least: int) -> bool:
+def sizes_problems(lines: list[str]) -> dict[str, list[str]]:
+    seen, held = [], {}
+    for line in lines:
+        if found := SCENE.search(line):
+            seen.append(found[1])
+        for name, pattern, _ in HELD:
+            if seen and (found := pattern.search(line)):
+                held.setdefault((name, seen[-1]), []).append((len(seen), int(found[1])))
+    problems = {}
+    if len(seen) <= CHANGES or len(set(seen)) < SIZES:
+        problems["the size of the scene did not change as asked"] = [f"{max(len(seen) - 1, 0)} changes of {CHANGES}, {len(set(seen))} sizes of {SIZES}: {', '.join(sorted(set(seen)))}"]
+    for name, _, most in HELD:
+        values = held.get((name, seen[-1]), []) if seen else []
+        first = [value for visit, value in values if visit == values[0][0]]
+        if not values or values[0][0] == values[-1][0]:
+            problems.setdefault("what the changes leave behind is not known", []).append(f"no two visits with {name}")
+        elif values[-1][1] - first[-1] > most:
+            problems.setdefault("every change of the size leaves something behind", []).append(f"{first[-1]} {name} at {seen[-1]} at first, {values[-1][1]} after the last change")
+    return problems
+
+
+def judge(name: str, journal: Path, stages: list[list[str]], switches: list[str]) -> bool:
+    title, needed, least = RUNS[name]
     if not journal.exists():
         print(f"\nWith {title}:\n  the run did not start, so it proves nothing")
         return False
@@ -51,9 +79,9 @@ def judge(journal: Path, stages: list[list[str]], switches: list[str], title: st
     for line in lines:
         found = TIME.match(line)
         now = float(found[1]) if found else now
-        for name, mark in stages:
+        for stage, mark in stages:
             if mark in line:
-                reached.setdefault(name, now)
+                reached.setdefault(stage, now)
         if counts := COUNTS.search(line):
             last, last_at = counts[1], now
     last_stage = stages[-1][0]
@@ -65,11 +93,15 @@ def judge(journal: Path, stages: list[list[str]], switches: list[str], title: st
     if not jobs:
         reasons.setdefault("no compute shader ran, so writes past buffers were not looked for", []).append("see out/stand/code")
     print(f"\nWith {title}:")
-    for name, _ in stages:
-        print(f"  {name}: {f'{reached[name]:.0f} s' if name in reached else 'not reached'}")
+    for stage, _ in stages:
+        print(f"  {stage}: {f'{reached[stage]:.0f} s' if stage in reached else 'not reached'}")
     print(f"  by {last_at:.0f} s: {last}")
     print(f"  compute shaders run with every address checked: {len({name for name, _ in jobs})}")
+    if name == "sizes":
+        reasons.update(sizes_problems(lines))
     missing = sorted(set(re.findall(r"missing shader (\w+)", text)))
+    if missing and name != "small":
+        reasons["the pack of the whole game has no such shaders"] = missing
     if missing:
         print(f"  shaders the pack does not have: {len(missing)}, things drawn with them will not be seen: {', '.join(missing[:8])}")
     broken = sorted(set(re.findall(r"BROKEN shader (\w+)", text)))
@@ -89,9 +121,10 @@ def stages_of(path: str) -> list[list[str]]:
 def main() -> int:
     good = []
     for run in sys.argv[3:]:
-        name, scenario = run.split("=")
-        switches = Path(sys.argv[2], "switches.env").read_text().split() if name == "plain" else []
-        good.append(judge(Path(f"{sys.argv[1]}-{name}/stdout.txt"), stages_of(f"{sys.argv[2]}/{scenario}.stages"), switches, *RUNS[name]))
+        name, scenario, settings = run.split("=")
+        chosen = Path(sys.argv[2], f"{settings}.env")
+        switches = [switch for switch in SWITCH.findall(chosen.read_text()) if not switch.startswith("STAND_")] if chosen.exists() else []
+        good.append(judge(name, Path(f"{sys.argv[1]}-{name}/stdout.txt"), stages_of(f"{sys.argv[2]}/{scenario}.stages"), switches))
     print("\nYES: this build may go to the console" if all(good) else "\nNO: do not put this build on the console")
     return not all(good)
 

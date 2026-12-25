@@ -28,13 +28,15 @@ play() {
     STAND_SHADERS="$BUILD/shaders.bin" SHADER_LIBRARY="$library" INPUT="$(cat "$GAME_FOLDER/scenarios/$scenario.txt")" GPU_WATCH=0 TIMED=1
     tools/mac/run.sh "$NAME-$run" --seconds "$seconds" -- out/stand/game generated/image.bin
   ) || echo "the run $run ended with $?"
-  JUDGED+=("$run=$scenario")
+  JUDGED+=("$run=$scenario=$5")
 }
 play whole "$SCENARIO" 100 "$BUILD/all.bin" "$SCENARIO"
-play small "$SCENARIO" 100 none "$SCENARIO"
+play small "$SCENARIO" 100 none small
 play long "$LONG_SCENARIO" 300 "$BUILD/all.bin" "$LONG_SCENARIO"
 play plain "$SCENARIO" 100 "$BUILD/all.bin" switches
 play movie movie 130 "$BUILD/all.bin" movie
-play measure measure 270 "$BUILD/all.bin" measure
-play continue continue 120 "$BUILD/all.bin" continue
+play measure measure 330 "$BUILD/all.bin" measure
+play sizes sizes 200 "$BUILD/all.bin" sizes
+play scale measure 230 "$BUILD/all.bin" measure-sizes
+play continue continue 170 "$BUILD/all.bin" continue
 python3 tools/stand/verdict.py "out/runs/$NAME" "$GAME_FOLDER/scenarios" "${JUDGED[@]}"
