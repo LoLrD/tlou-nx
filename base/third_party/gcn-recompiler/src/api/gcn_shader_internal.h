@@ -22,6 +22,7 @@ struct gcn_shader {
     std::array<u32, 16> user_data{};
     Shader::Info info;
     std::vector<u32> srt_joined; // srt_info.program for the plain flatbuf walk
+    std::vector<gcn_walk_step> walk;
     Shader::RuntimeInfo runtime{};
     Shader::Profile profile{};
     Shader::StageSpecialization spec;
@@ -33,3 +34,5 @@ struct gcn_shader {
     u32 code_size{};
     GcnMsl::Bindings msl_bindings;
 };
+
+void PrepareWalk(gcn_shader& shader);

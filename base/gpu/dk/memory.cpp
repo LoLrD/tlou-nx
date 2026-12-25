@@ -10,6 +10,7 @@
 #include <tuple>
 
 #include "../pm4/pending.h"
+#include "../shader/walk.h"
 #include "memory_switch.h"
 #include "sent.h"
 #include "system.h"
@@ -628,6 +629,10 @@ bool guest_read_ready(void *context, u64 at, void *out, u64 size) {
     if (!from) guest_wait(at, size), from = (const void *)at;
     memcpy(out, from, size);
     return true;
+}
+
+void guest_walk(const gcn_walk_step *steps, size_t count, const u32 *user, u32 *flat) {
+    walk(steps, count, user, flat, [](u64 at, u64 size) { return pending.is_calm(at, size); }, [](u64 at, void *out, u64 size) { return guest_read_ready(nullptr, at, out, size); });
 }
 
 void guest_wait(u64 at, u64 size) {

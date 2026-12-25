@@ -680,6 +680,15 @@ GCN_API bool gcn_shader_build_flatbuf(const gcn_shader* s, const uint32_t user_d
                                       gcn_read_guest_fn read, void* ctx, uint32_t* out,
                                       size_t out_dw);
 
+enum { GCN_WALK_PLACES = 64 };
+
+typedef struct gcn_walk_step {
+    uint16_t source, count;
+    uint32_t from, to, first;
+} gcn_walk_step;
+
+GCN_API const gcn_walk_step* gcn_shader_walk(const gcn_shader* s, size_t* count);
+
 /* As above, also reporting every attempted guest read, including intermediate pointers and
  * failed reads. The synchronous observer has its own context; `read` and `ctx` retain their
  * identity for the direct-memory fast path. No callback for data copied from user_data. */

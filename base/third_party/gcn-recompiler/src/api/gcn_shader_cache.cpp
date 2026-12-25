@@ -70,7 +70,7 @@ static_assert(sizeof(Info) == 9696, "update gcn_shader_cache.cpp for Info");
 static_assert(sizeof(StageSpecialization) == 2120, "update gcn_shader_cache.cpp for StageSpecialization");
 #endif
 #ifndef __SWITCH__
-static_assert(sizeof(gcn_shader) == 12424, "update gcn_shader_cache.cpp for gcn_shader");
+static_assert(sizeof(gcn_shader) == 12448, "update gcn_shader_cache.cpp for gcn_shader");
 #endif
 static_assert(std::is_trivially_copyable_v<RuntimeInfo>);
 static_assert(std::is_trivially_copyable_v<Profile>);
@@ -588,7 +588,7 @@ GCN_API gcn_status gcn_shader_deserialize(const void* data, size_t size, uint64_
         return GCN_ERR_INVALID_ARG;
     }
     sh->info.flattened_ud_buf.assign(sh->info.srt_info.flattened_bufsize_dw, 0);
-    sh->srt_joined = Shader::JoinSrtCopies(sh->info.srt_info.program, sh->info.srt_info.flattened_bufsize_dw);
+    PrepareWalk(*sh);
     Rebind(*sh, code_addr);
     *out = sh.release();
     return GCN_OK;

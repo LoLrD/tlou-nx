@@ -330,7 +330,73 @@ struct FlatView {
     }
 };
 
+std::vector<gcn_walk_step> StraightWalk(std::span<const u32> program) {
+    std::vector<std::pair<u32, gcn_walk_step>> steps;
+    std::array<u32, GCN_WALK_PLACES> depth{}, first;
+    std::vector<u16> kept;
+    first.fill(UINT32_MAX);
+    u16 now = 0, places = 0;
+    for (size_t pc = 0; pc < program.size();) {
+        const auto op = static_cast<SrtOp>(program[pc++]);
+        const u32* rest = &program[pc];
+        switch (op) {
+        case SrtOp::End:
+            pc = program.size();
+            break;
+        case SrtOp::PushPtrUd:
+        case SrtOp::PushPtrImm: {
+            const bool root = op == SrtOp::PushPtrUd;
+            if (places + 1 == GCN_WALK_PLACES || (root ? rest[0] + 1 >= NUM_USER_DATA_REGS : !now)) {
+                return {};
+            }
+            const u16 source = root ? u16(0) : now;
+            kept.push_back(now);
+            now = ++places;
+            depth[now] = depth[source] + 1;
+            first[source] = std::min(first[source], rest[0]);
+            steps.push_back({2 * depth[source], {source, 0, rest[0], now, 0}});
+            pc += 1;
+            break;
+        }
+        case SrtOp::PopPtr:
+            now = kept.empty() ? u16(0) : kept.back();
+            if (!kept.empty()) {
+                kept.pop_back();
+            }
+            break;
+        case SrtOp::CopyImm:
+        case SrtOp::CopyRun: {
+            const u32 count = op == SrtOp::CopyRun ? rest[2] : 1;
+            if (!now || count > UINT16_MAX) {
+                return {};
+            }
+            first[now] = std::min(first[now], rest[0]);
+            steps.push_back({2 * depth[now] + 1, {now, u16(count), rest[0], rest[1], 0}});
+            pc += op == SrtOp::CopyRun ? 3 : 2;
+            break;
+        }
+        default:
+            return {};
+        }
+    }
+    std::ranges::stable_sort(steps, {}, [](const auto& step) { return step.first; });
+    std::vector<gcn_walk_step> walk;
+    for (auto& [order, step] : steps) {
+        if (!step.count && first[step.to] != UINT32_MAX) {
+            step.first = first[step.to];
+        }
+        walk.push_back(step);
+    }
+    return walk;
+}
+
 } // namespace
+
+void PrepareWalk(gcn_shader& shader) {
+    const auto& srt = shader.info.srt_info;
+    shader.srt_joined = Shader::JoinSrtCopies(srt.program, srt.flattened_bufsize_dw);
+    shader.walk = StraightWalk(shader.srt_joined);
+}
 
 extern "C" {
 
@@ -998,7 +1064,7 @@ GCN_API gcn_status gcn_compile(const gcn_compile_desc* desc, gcn_shader** out, c
             status = GCN_ERR_MSL;
         }
     }
-    sh->srt_joined = Shader::JoinSrtCopies(sh->info.srt_info.program, sh->info.srt_info.flattened_bufsize_dw);
+    PrepareWalk(*sh);
     *out = sh.release();
     return status;
 }
@@ -1336,6 +1402,11 @@ GCN_API bool gcn_shader_get_vertex_attrib(const gcn_shader* s, uint32_t index,
         break;
     }
     return true;
+}
+
+GCN_API const gcn_walk_step* gcn_shader_walk(const gcn_shader* s, size_t* count) {
+    *count = s->walk.size();
+    return s->walk.data();
 }
 
 GCN_API bool gcn_shader_build_flatbuf(const gcn_shader* s, const uint32_t user_data[16],

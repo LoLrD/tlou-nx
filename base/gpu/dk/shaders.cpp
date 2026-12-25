@@ -229,7 +229,15 @@ Program &similar_of(Program &program, u64 code, u32 stage) {
 void flatten(const Built *shader, Stage *out) {
     out->flat.resize(shader->info.flatbuf_size_dw > 16 ? shader->info.flatbuf_size_dw : 16);
     guest_reads_begin();
-    gcn_shader_build_flatbuf(shader->shader, out->user, guest_read_ready, nullptr, out->flat.data(), out->flat.size());
+    size_t count;
+    const gcn_walk_step *steps = gcn_shader_walk(shader->shader, &count);
+    if (!count) {
+        gcn_shader_build_flatbuf(shader->shader, out->user, guest_read_ready, nullptr, out->flat.data(), out->flat.size());
+        return;
+    }
+    std::fill(out->flat.begin() + std::size(out->user), out->flat.end(), 0);
+    std::copy(std::begin(out->user), std::end(out->user), out->flat.begin());
+    guest_walk(steps, count, out->user, out->flat.data());
 }
 
 }

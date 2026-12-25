@@ -121,6 +121,7 @@ bool guest_piece(u64 at, u64 *start, u64 *end);
 bool guest_read(void *context, u64 at, void *out, u64 size);
 void guest_reads_begin(void);
 bool guest_read_ready(void *context, u64 at, void *out, u64 size);
+void guest_walk(const gcn_walk_step *steps, size_t count, const u32 *user, u32 *flat);
 u64 batch_done(void);
 void batch_wait(u64 number);
 bool memory_lend(u64 size, Block *lent);
