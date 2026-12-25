@@ -107,8 +107,8 @@ void method_run(u32 value) {
     bool pixels = (value & 3) == COUNTER && (value >> 23 & 31) == SAMPLES_PASSED;
     if (subchannel == TO_3D && method == REPORT + 3) report(address_of(TO_3D, REPORT), pixels ? samples_count(draws) : registers[TO_3D][REPORT + 2], value >> 28 & 1);
     if (subchannel == TO_CHANNEL && method == 7 && (value & 31) == 2) report(address_of(TO_CHANNEL, 4), registers[TO_CHANNEL][6], false);
-    if ((subchannel == TO_COMPUTE || subchannel == TO_INLINE) && method == LAUNCH) inline_begin();
-    if ((subchannel == TO_COMPUTE || subchannel == TO_INLINE) && method == DATA) inline_word(value);
+    if (subchannel <= TO_INLINE && method == LAUNCH) inline_begin();
+    if (subchannel <= TO_INLINE && method == DATA) inline_word(value);
     if (subchannel == TO_COMPUTE && method == SEND_JOB) job_begin(value);
     if (subchannel == TO_COPY && method == COPY) waits_call(CALL_COPYING, 0, copies), check_copy(value, address_of(TO_COPY, 0x100), address_of(TO_COPY, 0x102), registers[TO_COPY][COLUMNS], registers[TO_COPY][ROWS]);
     if (subchannel == TO_COPY && method == COPY && (value >> 7 & 3) == 3) copy_run();
