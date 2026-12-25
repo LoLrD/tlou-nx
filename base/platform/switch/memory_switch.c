@@ -1,4 +1,5 @@
 #include "memory_switch.h"
+#include "areas.h"
 #include "host.h"
 
 #include <malloc.h>
@@ -9,11 +10,7 @@
 #include <switch.h>
 
 enum { ABORT_READ = 0x24, ABORT_WRITE = 0x25, NOT_MAPPED = 1, NOT_ALLOWED = 3 };
-enum { AREAS = 64, SPACE = 6, HEAP_ROOM = 16 << 20, HEAP_SPARE = 64 << 20, SPARES = 2048, SLOW_TICKS = 40 };
-
-typedef struct {
-    uint64_t start, end;
-} Area;
+enum { SPACE = 6, HEAP_ROOM = 16 << 20, HEAP_SPARE = 64 << 20, SPARES = 2048, SLOW_TICKS = 40 };
 
 extern char *fake_heap_start, *fake_heap_end;
 bool switch_memory_clear(void *at, uint64_t size);
@@ -21,12 +18,12 @@ _Noreturn void stop(const char *format, ...);
 
 static char *heap_break, *heap_top;
 static uint64_t borrowed;
-static uint32_t heap_lock, chunk_lock, changes, area_count, spare_count, last_result, faults, lost, doubted;
+static uint32_t heap_lock, chunk_lock, changes, spare_count, last_result, faults, lost, doubted;
 static SwitchSpace space;
 static uint8_t *states;
 static void **sources;
 static void *spares[SPARES];
-static Area areas[AREAS];
+static Areas areas;
 static uint32_t chunks_used;
 static Handle process;
 
@@ -128,8 +125,8 @@ bool switch_memory_committed(uint64_t at) { return at - space.base < space.size 
 uint32_t switch_memory_changes(void) { return __atomic_load_n(&changes, __ATOMIC_ACQUIRE); }
 
 static bool wanted(uint64_t start, uint64_t end) {
-    for (uint32_t k = 0; k < area_count; ++k)
-        if (start < areas[k].end && end > areas[k].start) return true;
+    for (uint32_t k = 0; k < areas.count; ++k)
+        if (start < areas.items[k].end && end > areas.items[k].start) return true;
     return false;
 }
 
@@ -171,10 +168,7 @@ HostPool *host_pool_create(uint64_t size) { return space.base ? (HostPool *)&spa
 
 bool host_pool_map(HostPool *pool, void *at, uint64_t offset, uint64_t size) {
     uint64_t start = (uint64_t)at;
-    if (start - space.base >= space.size || start + size > space.base + space.size || area_count == AREAS) return false;
-    areas[area_count] = (Area){start, start + size};
-    __atomic_add_fetch(&area_count, 1, __ATOMIC_RELEASE);
-    return true;
+    return start - space.base < space.size && start + size <= space.base + space.size && areas_add(&areas, start, start + size);
 }
 
 uint64_t host_game_space(void) { return space.base; }
