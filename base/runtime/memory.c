@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-enum { WHOLE = 256, PAGE = 0x4000, EXTENTS = 4096, FIXED = 0x10, NO_OVERWRITE = 0x80, KIND_DIRECT = 1, KIND_FLEXIBLE = 2 };
+enum { WHOLE = 1024, PAGE = 0x4000, EXTENTS = 4096, FIXED = 0x10, NO_OVERWRITE = 0x80, KIND_DIRECT = 1, KIND_FLEXIBLE = 2 };
 
 typedef struct {
     u64 start, end, offset;
