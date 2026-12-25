@@ -26,13 +26,14 @@ RUNS = {
     "movie": ("a movie", r"movie decoder for", 40),
     "continue": ("a saved game continued", r"(?s)\A(?!.*save dialog: mode).*Switching world: from core to world-", 60),
     "slow": ("a saved game continued on a slow GPU that stands still for 4 s", r"the job hangs on purpose", 40),
-    "measure": ("the port measuring by itself", r"MEASURE the saves are as they were", 100),
+    "measure": ("the port measuring by itself", r"MEASURE the saves are as they were", 30),
     "sizes": ("the size of the scene changed in the menu", r"scene: \d+x\d+ on a screen", 120),
     "town": ("a crowded street on a slow GPU that stands still for 4 s", r"the job hangs on purpose", 100),
     "stop": ("a screen that keeps its pictures, on purpose", r"STAND: after \d+ pictures the screen keeps every picture", 0),
-    "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 100),
+    "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 20),
 }
 WHOLE, PRINTED_EVERY = {"sizes", "measure", "scale"}, 12
+MEASURES, MEASURES_END = {"measure", "scale"}, "the settings of the player are back"
 ORDER = ("continue", "slow", "town", "movie", "stop", "whole", "long", "sizes", "small", "plain", "scale", "measure")
 ALWAYS, ALL_CODE = {"continue", "slow", "whole"}, {"continue", "slow", "whole", "town", "movie", "stop", "plain"}
 LOOKED_AT = re.compile(r"^(base|games|tools/shaders|tools/stand)/")
@@ -174,6 +175,8 @@ def stages_of(path: str) -> list[list[str]]:
 
 def stop_after(run: str, stages: str) -> int:
     mark = stages_of(stages)[-1][1]
+    if run in MEASURES:
+        print(f"--mark={MEASURES_END}\n--more={PRINTED_EVERY}")
     if RUNS[run][2] and run not in WHOLE:
         print(f"--mark={mark}\n--more={RUNS[run][2] + PRINTED_EVERY}")
     return 0

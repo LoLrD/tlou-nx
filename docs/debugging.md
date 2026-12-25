@@ -67,8 +67,8 @@ The stand
   code has a text of its own runs by the text of the code that is bound.
 
 The last line is `YES` or `NO`. `NO` also comes when the game did not get to the room or the GPU worked in it for less than 30 seconds:
-then nothing is known about it. It takes about twenty-five minutes. The runs go two at a time, `AT_ONCE=1` puts them one after another, and the two
-that measure time are always alone. Every pair takes a place in the queue of its own, so the runs of others pass in between.
+then nothing is known about it. It takes about twenty-five minutes. The runs go two at a time, `AT_ONCE=1` puts them one after another. The two
+that measure take a second for every step: their numbers mean nothing, they show that every setting can change on the way. Every pair takes a place in the queue of its own, so the runs of others pass in between.
 After the first six it says for the first time what it thinks: `needed` after the folder stops there, `rest` goes on from there, names of
 runs play only these. `changed COMMIT` asks what the files changed since that commit can break and plays only those runs: the table is
 `CHANGED` in `verdict.py`, a file it does not know asks for all that look at the code. The stand is built again only when something in it changed.

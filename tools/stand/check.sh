@@ -17,11 +17,11 @@ done
 for elf in "$BUILD"/*.elf; do
   [ ! -f "$elf" ] || python3 tools/stand/same_translator.py "$elf" "$BUILD/shaders.bin" "$BUILD/all.bin" || { echo "NO: do not put this build on the console"; exit 1; }
 done
-NEEDED="continue slow town movie stop whole" REST="long sizes small plain" ALONE="scale measure"
+NEEDED="continue slow town movie stop whole" REST="long sizes small plain scale measure"
 case "$PART" in
-  all) RUNS="$NEEDED $REST $ALONE" ;;
+  all) RUNS="$NEEDED $REST" ;;
   needed) RUNS="$NEEDED" ;;
-  rest) RUNS="$REST $ALONE" ;;
+  rest) RUNS="$REST" ;;
   quick) RUNS="whole" ;;
   changed) RUNS="$(git diff --name-only "${3:?the commit of the build before}" "${COMMIT:-HEAD}" | python3 tools/stand/verdict.py runs-for)" ;;
   *) RUNS="${*:2}" ;;
@@ -54,11 +54,10 @@ asked() {
   esac
 }
 play() {
-  local run="$1" folder="out/stand/runs/$1" timed="" scenario seconds library settings enough
+  local run="$1" folder="out/stand/runs/$1" scenario seconds library settings enough
   read -r scenario seconds library settings <<< "$(asked "$run")"
   settings="$GAME_FOLDER/scenarios/$settings.env"
   IFS=$'\n' read -r -d '' -a enough < <(python3 tools/stand/verdict.py stop-after "$run" "$GAME_FOLDER/scenarios/$scenario.stages") || true
-  case "$run" in measure | scale) timed=1 ;; esac
   rm -rf "$folder" "out/runs/$NAME-$run"
   mkdir -p "$folder/player"
   case "$run" in
@@ -68,7 +67,7 @@ play() {
   (
     set -a
     [ ! -f "$settings" ] || source "$settings"
-    STAND_FOLDER="$folder" GAME_USER="$ROOT/$folder/player" STAND_SHADERS="$BUILD/shaders.bin" SHADER_LIBRARY="$library" INPUT="$(cat "$GAME_FOLDER/scenarios/$scenario.txt")" GPU_WATCH=0 TIMED="$timed"
+    STAND_FOLDER="$folder" GAME_USER="$ROOT/$folder/player" STAND_SHADERS="$BUILD/shaders.bin" SHADER_LIBRARY="$library" INPUT="$(cat "$GAME_FOLDER/scenarios/$scenario.txt")" GPU_WATCH=0
     tools/mac/run.sh "$NAME-$run" --seconds "$seconds" ${enough[@]+"${enough[@]}"} -- out/stand/game generated/image.bin
   ) || echo "the run $run ended with $?"
 }
@@ -90,7 +89,6 @@ export -f asked play
 play_all() {
   local pair=() run
   for run in "$@"; do
-    case " $ALONE " in *" $run "*) together 1 "$run"; continue ;; esac
     pair+=("$run")
     [ "${#pair[@]}" -ge "$AT_ONCE" ] || continue
     together "${#pair[@]}" "${pair[@]}"
@@ -102,7 +100,7 @@ if [ "$PART" = all ]; then
   play_all $NEEDED
   echo "the runs no build goes out without:"
   judge $NEEDED || true
-  play_all $REST $ALONE
+  play_all $REST
 else
   play_all $RUNS
 fi
