@@ -11,7 +11,7 @@ u32 registers[8][0x2000];
 
 namespace {
 
-constexpr u32 ROOM = 2048, REPORT = 0x6C0, LAUNCH = 0x6C, DATA = 0x6D, SEND_JOB = 0xAD, COPY = 0xC0, MACROS = 0xE00;
+constexpr u32 ROOM = 2048, REPORT = 0x6C0, COUNTER = 2, SAMPLES_PASSED = 0x15, LAUNCH = 0x6C, DATA = 0x6D, SEND_JOB = 0xAD, COPY = 0xC0, MACROS = 0xE00;
 constexpr u32 DRAW = 0xE06, DRAW_INDEXED = 0xE08;
 
 Piece ring[ROOM];
@@ -36,12 +36,12 @@ void rest(u64 ns) {
     nanosleep(&time, nullptr);
 }
 
-void report(u64 at, u32 value, bool one) {
+void report(u64 at, u64 value, bool one) {
     u8 *to = cpu_of(at, one ? 4 : 16);
     if (!to) return trouble("address", "a mark goes to %#llx, which the GPU was never given", at);
     if (!one) ((u64 *)to)[1] = ticks();
-    __atomic_store_n((u32 *)to, value, __ATOMIC_RELEASE);
-    if (!one) ((u32 *)to)[1] = 0;
+    if (one) __atomic_store_n((u32 *)to, (u32)value, __ATOMIC_RELEASE);
+    else __atomic_store_n((u64 *)to, value, __ATOMIC_RELEASE);
 }
 
 void copy_run(void) {
@@ -79,7 +79,8 @@ void job_begin(u32 value) {
 void method_run(u32 value) {
     registers[subchannel][method] = value;
     check_method(subchannel, method, value);
-    if (subchannel == TO_3D && method == REPORT + 3) report(address_of(TO_3D, REPORT), registers[TO_3D][REPORT + 2], value >> 28 & 1);
+    bool pixels = (value & 3) == COUNTER && (value >> 23 & 31) == SAMPLES_PASSED;
+    if (subchannel == TO_3D && method == REPORT + 3) report(address_of(TO_3D, REPORT), pixels ? samples_count(draws) : registers[TO_3D][REPORT + 2], value >> 28 & 1);
     if (subchannel == TO_CHANNEL && method == 7 && (value & 31) == 2) report(address_of(TO_CHANNEL, 4), registers[TO_CHANNEL][6], false);
     if ((subchannel == TO_COMPUTE || subchannel == TO_INLINE) && method == LAUNCH) inline_begin();
     if ((subchannel == TO_COMPUTE || subchannel == TO_INLINE) && method == DATA) inline_word(value);
@@ -186,6 +187,6 @@ void piece_send(u64 at, u32 count, u32 flags) {
 }
 
 extern "C" void stand_print(void) {
-    say("STAND: %llu draws, %llu jobs, %llu copies, %llu words of commands, %llu pieces wait, %llu troubles", draws, jobs, copies, words_run, (u64)(sent - done), troubles());
+    say("STAND: %llu draws, %llu jobs, %llu copies, %llu words of commands, %llu pieces wait, %llu troubles, %llu counts of pixels checked", draws, jobs, copies, words_run, (u64)(sent - done), troubles(), samples_checked());
     jobs_print();
 }

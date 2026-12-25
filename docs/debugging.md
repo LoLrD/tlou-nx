@@ -70,6 +70,7 @@ that are missing in the pack are saved in `export` of the user folder, as on the
 `YES` means that the port sends the GPU nothing impossible, not that the picture is right. The stand runs the texts of the shaders, not
 the code uam made of them, and the code of the port built for the Mac, not the NRO. It does not draw. It does not see what pixel and
 vertex shaders compute, pictures that compute shaders write, caches of the shader cores, missing waits and time.
+It counts no pixels: asked how many passed the depth test, it answers with the number of draws so far and looks whether the game gets it.
 The source of deko3d 0.5.0 with its generated headers belongs in `../ref/deko3d`, or `DEKO3D` names it.
 
 ## Crashes

@@ -24,7 +24,7 @@ python3 "$HERE/shaders.py" "$BUILD/glsl" "$BUILD/all.bin" "$OUT/code"
 L=base/third_party/gcn-recompiler
 RENDER="-DHOST_MAC=1 -DFMT_USE_NONTYPE_TEMPLATE_ARGS=0 -fno-strict-aliasing -Ibase/recomp -Ibase/platform -Ibase/platform/switch -Ibase/runtime -Ibase/third_party -Igenerated -I$L/include -I$L/src -I$L/externals/fmt/include -I$L/externals/magic_enum/include -I$L/externals/boost -I$L -I$L/externals/sirit/include -I$L/externals/sirit/src -I$L/externals/sirit/externals/SPIRV-Headers/include -I$L/externals/sirit/externals/SPIRV-Headers/include/spirv/unified1 -Iout/shader"
 rm -f "$OUT"/render/* "$OUT/game"
-for f in base/gpu/dk/*.cpp; do $COMPILE -std=c++23 $RENDER -c "$f" -o "$OUT/render/$(basename "$f").o"; done
+for f in base/gpu/dk/*.cpp; do $COMPILE -std=c++23 $RENDER -Dgpu_label_write=stand_label_write -Drender_samples=dk_render_samples -c "$f" -o "$OUT/render/$(basename "$f").o"; done
 for f in "$HERE"/*.cpp; do $COMPILE -std=c++23 $RENDER -c "$f" -o "$OUT/render/stand_$(basename "$f").o"; done
 nice -n 10 clang -target arm64-apple-macos15 -O1 -g -w -I"$OUT/inc" -I"$OUT/dk/include" $RENDER -c base/gpu/dk/system.c -o "$OUT/render/system.c.o"
 PLAIN="nice -n 10 clang -target arm64-apple-macos15 -O1 -g -w -std=gnu11 -fno-strict-aliasing -fwrapv -DHOST_MAC=1 -Ibase/recomp -Ibase/platform -Ibase/runtime -Ibase/third_party -Igenerated"
@@ -38,7 +38,7 @@ else
   echo "no ffmpeg in $FFMPEG: the movies go through the decoder of the Mac, not through the code of the Switch"
 fi
 { grep -vE "gpu/metal|$OWN" out/mac/objects.txt | sed 's#^#out/mac/#'; ls "$OUT"/render/*.o "$OUT"/deko/*.o; } > "$OUT/objects.txt"
-SEEN="$(printf -- '-Wl,-U,___wrap_%s ' nvMapCreate nvAddressSpaceMap nvAddressSpaceMapFixed nvAddressSpaceUnmap nvGpuChannelAppendEntry)"
+SEEN="$(printf -- '-Wl,-U,___wrap_%s ' nvMapCreate nvAddressSpaceMap nvAddressSpaceMapFixed nvAddressSpaceUnmap nvGpuChannelAppendEntry) -Wl,-U,_dk_render_samples"
 clang++ -target arm64-apple-macos15 $SEEN -o "$OUT/game" @"$OUT/objects.txt" out/shader/libgcn_recompiler.a "$SDK"/lib/libspirv-cross-{msl,glsl,core}.a $MOVIES \
   -framework AudioToolbox -framework CoreFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework ImageIO -framework Foundation 2> >(grep -v "ld: warning" >&2)
 echo "the stand is built"

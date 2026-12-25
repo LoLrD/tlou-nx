@@ -11,6 +11,7 @@ KINDS = {
     "alignment": "a wide read is not aligned",
     "program": "a program is not where it should be",
     "writes": "a shader writes past its buffer",
+    "samples": "a count of pixels did not reach the game",
     "stand": "the stand itself failed",
 }
 TROUBLE = re.compile(r"STAND TROUBLE (\w+): (.*)")
