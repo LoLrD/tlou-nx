@@ -115,3 +115,6 @@ Result __wrap_svcBreak(u32 reason, uintptr_t address, uintptr_t size) {
     switch_journal_finish();
     return __real_svcBreak(reason, address, size);
 }
+
+_Noreturn void stop(const char *format, ...);
+_Noreturn void __wrap_abort(void) { stop("a library gave up: abort"); }

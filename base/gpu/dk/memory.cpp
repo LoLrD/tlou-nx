@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <exception>
 #include <map>
 #include <stdio.h>
 #include <string.h>
@@ -691,7 +692,19 @@ static void device_problem(void *data, const char *context, DkResult result, con
     if (result != DkResult_Success) stop("deko3d stopped");
 }
 
+static void error_told(void) {
+    try {
+        if (std::current_exception()) throw;
+    } catch (const std::exception &error) {
+        stop("an error of C++ nobody caught: %s", error.what());
+    } catch (...) {
+        stop("an error of C++ nobody caught, without a text");
+    }
+    stop("C++ gave up without an error");
+}
+
 bool render_start(void) {
+    std::set_terminate(error_told);
     DkDeviceMaker about;
     dkDeviceMakerDefaults(&about);
     about.cbDebug = device_problem;
