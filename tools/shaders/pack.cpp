@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cstdint>
@@ -12,7 +13,9 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <sys/wait.h>
+#include <thread>
 #include <tuple>
 #include <unistd.h>
 #include <unordered_map>
@@ -23,6 +26,7 @@
 #include "gpu/shader/pack.h"
 #include "gpu/shader/profile.h"
 #include "gpu/shader/record.h"
+#include "lz4.h"
 #include "lz4hc.h"
 #include "spirv_glsl.hpp"
 #include "uam_api.h"
@@ -149,14 +153,23 @@ struct Read {
     std::string kind;
 };
 
+template <typename Found>
+void each(const std::string &text, const std::string &start, const std::regex &shape, Found found) {
+    std::smatch about;
+    for (size_t at = 0; (at = text.find(start, at)) != std::string::npos;) {
+        bool good = std::regex_search(text.begin() + (std::ptrdiff_t)at, text.end(), about, shape, std::regex_constants::match_continuous);
+        if (good) found(at, about);
+        at += good ? (size_t)about.length() : start.size();
+    }
+}
+
 std::vector<Block> blocks_of(const std::string &text) {
     static const std::regex shape("layout\\(binding = (\\d+), std430\\)([a-z ]*) buffer (\\w+)\\s*\\{\\s*(\\w+) data\\[\\];\\s*\\} (\\w+);");
     std::vector<Block> out;
-    for (std::sregex_iterator at(text.begin(), text.end(), shape), end; at != end; ++at) {
-        bool flat = (*at)[3].str().starts_with("srt_flatbuf");
-        if (!flat && !(*at)[3].str().starts_with("ssbo_")) continue;
-        out.push_back({(size_t)at->position(), (size_t)at->length(), flat ? UINT32_MAX : (uint32_t)std::stoul((*at)[1]), (*at)[2].str().find("readonly") != std::string::npos, (*at)[4], (*at)[5]});
-    }
+    each(text, "layout(binding = ", shape, [&](size_t at, const std::smatch &about) {
+        bool flat = about[3].str().starts_with("srt_flatbuf");
+        if (flat || about[3].str().starts_with("ssbo_")) out.push_back({at, (size_t)about.length(), flat ? UINT32_MAX : (uint32_t)std::stoul(about[1]), about[2].str().find("readonly") != std::string::npos, about[4], about[5]});
+    });
     return out;
 }
 
@@ -288,7 +301,8 @@ Made translate(const gcn_shader *shader, const gcn_shader_info &info) {
     for (const auto &block : resources.push_constant_buffers) compiler.set_decoration(block.id, spv::DecorationBinding, 0), made.push = 1;
     made.glsl = adapt(compiler.compile());
     constants_place(made);
-    made.idle = std::regex_search(made.glsl, std::regex("void main\\(\\)\\s*\\{\\s*\\}"));
+    static const std::regex nothing("void main\\(\\)\\s*\\{\\s*\\}");
+    each(made.glsl, "void main()", nothing, [&](size_t, const std::smatch &) { made.idle = true; });
     return made;
 }
 
@@ -315,6 +329,18 @@ class Tables {
     std::map<std::string, std::string> meanings;
     std::vector<Change> changes;
     uint32_t last = 0;
+
+    void learn(std::string_view row, std::vector<std::string> &again) {
+        row.remove_prefix(std::min(row.find_first_not_of(' '), row.size()));
+        bool fresh = row.starts_with("uint ") || row.starts_with("uint64_t ");
+        if (fresh) row.remove_prefix(row.find(' ') + 1);
+        size_t end = row.starts_with('_') ? row.find_first_not_of("0123456789", 1) : 0;
+        if (end < 2 || end == std::string::npos || row.substr(end, 3) != " = ") return;
+        std::string name(row.substr(0, end));
+        size_t last = row.rfind(';');
+        if (!fresh) again.push_back(name);
+        else if (last != std::string::npos && last >= end + 3) meanings[name] = row.substr(end + 3, last - end - 3);
+    }
 
     static uint32_t number(const std::string &from) { return from.size() > 6 ? FAR : (uint32_t)std::stoul(from); }
 
@@ -399,29 +425,32 @@ class Tables {
         return !changes.empty();
     }
 
+    bool load(size_t at, const std::smatch &found, uint32_t &from) {
+        static const std::regex shape("packUint2x32\\(uvec2\\((_\\d+), constants_1\\.data\\[(\\d+)u\\]\\.([yw]) \\+ uint\\((_\\d+) < constants_1\\.data\\[(\\d+)u\\]\\.([xz])\\)\\)\\) \\+ uint64_t\\(0u\\)");
+        std::smatch about;
+        const std::string &meaning = meanings[found[2].matched ? found[2] : found[3]];
+        if (meanings[found[1]] != "packUint2x32(uvec2(0u))" || !std::regex_match(meaning, about, shape)) return false;
+        if (about[1] != about[4] || about[2] != about[5] || (about[3] == "y") != (about[6] == "x")) return false;
+        uint32_t word = number(about[2]) * 4 + (about[6] == "x" ? 0 : 2);
+        std::string low = "constants_1.data[" + about[2].str() + "u]." + about[6].str() + " + ", address = meanings[about[1]];
+        if (word + 1 >= made.flat || (from != UINT32_MAX && word != from) || !address.starts_with(low)) return false;
+        from = word;
+        std::optional<Line> line = whole(address.substr(low.size()));
+        if (!line) return false;
+        line->rest += found[4].matched ? number(found[4]) : 0;
+        if (line->rest % 4 || line->scale % 4) return false;
+        line->rest /= 4, line->scale /= 4;
+        return add(at + 2, (size_t)found.length() - 3, line);
+    }
+
     bool pointer(uint32_t &from) {
         static const std::regex call("= guest_load\\((_\\d+) \\+ (?:(_\\d+)|\\((_\\d+) \\+ (\\d+)ul\\))\\);");
-        static const std::regex shape("packUint2x32\\(uvec2\\((_\\d+), constants_1\\.data\\[(\\d+)u\\]\\.([yw]) \\+ uint\\((_\\d+) < constants_1\\.data\\[(\\d+)u\\]\\.([xz])\\)\\)\\) \\+ uint64_t\\(0u\\)");
         changes.clear(), last = 0, from = UINT32_MAX;
         size_t calls = 0;
         for (size_t at = 0; (at = text.find("guest_load(", at)) != std::string::npos; ++at) ++calls;
-        for (std::sregex_iterator at(text.begin(), text.end(), call), end; at != end; ++at) {
-            std::smatch about;
-            const std::string &meaning = meanings[(*at)[2].matched ? (*at)[2] : (*at)[3]];
-            if (meanings[(*at)[1]] != "packUint2x32(uvec2(0u))" || !std::regex_match(meaning, about, shape)) return false;
-            if (about[1] != about[4] || about[2] != about[5] || (about[3] == "y") != (about[6] == "x")) return false;
-            uint32_t word = number(about[2]) * 4 + (about[6] == "x" ? 0 : 2);
-            std::string low = "constants_1.data[" + about[2].str() + "u]." + about[6].str() + " + ", address = meanings[about[1]];
-            if (word + 1 >= made.flat || (from != UINT32_MAX && word != from) || !address.starts_with(low)) return false;
-            from = word;
-            std::optional<Line> line = whole(address.substr(low.size()));
-            if (!line) return false;
-            line->rest += (*at)[4].matched ? number((*at)[4]) : 0;
-            if (line->rest % 4 || line->scale % 4) return false;
-            line->rest /= 4, line->scale /= 4;
-            if (!add((size_t)at->position() + 2, (size_t)at->length() - 3, line)) return false;
-        }
-        return !changes.empty() && changes.size() + 1 == calls;
+        bool good = calls > 1;
+        if (good) each(text, "= guest_load(", call, [&](size_t at, const std::smatch &found) { good = good && load(at, found, from); });
+        return good && !changes.empty() && changes.size() + 1 == calls;
     }
 
     std::string written(uint32_t words) const {
@@ -448,9 +477,9 @@ class Tables {
 
 public:
     explicit Tables(const Made &from) : made(from), text(from.glsl) {
-        static const std::regex shape("\\n *(?:uint|uint64_t) (_\\d+) = (.*);"), again("\\n *(_\\d+) = ");
-        for (std::sregex_iterator at(text.begin(), text.end(), shape), end; at != end; ++at) meanings[(*at)[1]] = (*at)[2];
-        for (std::sregex_iterator at(text.begin(), text.end(), again), end; at != end; ++at) meanings.erase((*at)[1]);
+        std::vector<std::string> again;
+        for (size_t at = text.find('\n'), next; at != std::string::npos; at = next) next = text.find('\n', at + 1), learn(std::string_view(text).substr(at + 1, next - at - 1), again);
+        for (const std::string &name : again) meanings.erase(name);
     }
 
     Table find(void) {
@@ -514,6 +543,7 @@ struct Input {
     bool other, sized;
     uint64_t code_end;
     uint32_t scene;
+    std::filesystem::path path;
 };
 
 bool replay(void *context, uint64_t at, void *out, uint64_t size) {
@@ -532,6 +562,7 @@ void measure(Input &input) {
 
 Input input_of(const std::filesystem::path &path) {
     Input input = {};
+    input.path = path;
     input.data = read(path);
     memcpy(&input.head, input.data.data(), sizeof input.head);
     for (size_t at = sizeof input.head; at < input.data.size();) {
@@ -637,49 +668,6 @@ struct Output {
     }
 };
 
-struct Fast {
-    std::vector<uint8_t> dksh;
-    uint32_t split, wide;
-    Table table;
-};
-
-void add(Output &out, const Input &input, bool rated, uint32_t variant, const gcn_shader *shader, const Made &made, const std::vector<uint8_t> &dksh, const Fast &fast) {
-    PackEntry entry = {};
-    entry.hash = input.head.hash;
-    entry.whole = input.name.whole;
-    entry.rated = rated;
-    entry.stage = input.head.stage;
-    entry.scene = input.scene;
-    entry.variant = variant;
-    entry.push = made.push;
-    entry.flat = made.flat;
-    entry.words = made.words;
-    entry.idle = made.idle;
-    for (size_t k = 0; k < made.constants.size(); ++k) entry.constants[k][0] = made.constants[k].first, entry.constants[k][1] = made.constants[k].second;
-    entry.texture_count = (uint32_t)made.textures.size();
-    entry.storage_count = (uint32_t)made.storage.size();
-    entry.buffer_count = (uint32_t)made.buffers.size();
-    for (size_t k = 0; k < made.textures.size(); ++k) entry.textures[k][0] = made.textures[k].image, entry.textures[k][1] = made.textures[k].sampler;
-    std::copy(made.storage.begin(), made.storage.end(), entry.storage);
-    std::copy(made.buffers.begin(), made.buffers.end(), entry.buffers);
-    void *blob;
-    size_t size;
-    gcn_shader_serialize(shader, &blob, &size);
-    entry.blob_at = out.add(blob, size, 16);
-    entry.blob_size = (uint32_t)size;
-    gcn_free(blob);
-    entry.code_at = out.add_code(dksh);
-    entry.code_size = (uint32_t)dksh.size();
-    entry.fast_at = out.add_code(fast.dksh);
-    entry.fast_size = (uint32_t)fast.dksh.size();
-    entry.split = fast.split;
-    entry.wide = fast.wide;
-    entry.table_slot = fast.table.slot;
-    entry.table_from = fast.table.from;
-    entry.table_words = fast.table.words;
-    out.entries.push_back(entry);
-}
-
 enum class Way { Plain, Wide, Branches };
 
 const std::string &uam_flags() {
@@ -687,38 +675,62 @@ const std::string &uam_flags() {
     return flags;
 }
 
-uam::Result compile_cached(const std::filesystem::path &folder, uint32_t stage, const std::string &glsl, Way way) {
-    uint64_t hash = 0xCBF29CE484222325ull + stage;
-    bool wide = way != Way::Plain;
-    for (char letter : glsl + uam_version + (way == Way::Wide ? wide_version : wide ? bare_version : "") + uam_flags()) hash = (hash ^ (uint8_t)letter) * 0x100000001B3ull;
-    char name[32];
-    snprintf(name, sizeof name, "%016llx.dksh", (unsigned long long)hash);
-    std::filesystem::path path = folder / "cache" / name;
-    uam::Result result;
-    if (std::filesystem::exists(path)) {
-        result.dksh = read(path);
-        result.ok = true;
-        if (wide) memcpy(&result.wide, &result.dksh[result.dksh.size() - 4], 4), result.dksh.resize(result.dksh.size() - 4);
-        return result;
-    }
-    result = wide ? uam::compileWide(stage_of(stage), glsl.c_str(), way == Way::Wide) : uam::compile(stage_of(stage), glsl.c_str());
-    if (!result.ok) return result;
+struct Code : uam::Result {
+    uint64_t name = 0;
+};
+
+std::filesystem::path place_in(const std::filesystem::path &folder, uint64_t name, const char *kind) {
+    char file[32];
+    snprintf(file, sizeof file, "%016llx.%s", (unsigned long long)name, kind);
+    return folder / file;
+}
+
+template <typename Fill>
+void keep(const std::filesystem::path &path, Fill fill) {
     std::filesystem::path unfinished = path;
     unfinished += "." + std::to_string(getpid());
     std::ofstream file(unfinished, std::ios::binary);
-    file.write((const char *)result.dksh.data(), (std::streamsize)result.dksh.size());
-    if (wide) file.write((const char *)&result.wide, 4);
+    fill(file);
     file.close();
     std::filesystem::rename(unfinished, path);
-    return result;
 }
+
+Code code_named(const std::filesystem::path &folder, uint64_t name, bool wide) {
+    Code code;
+    code.name = name;
+    code.dksh = read(place_in(folder / "cache", name, "dksh"));
+    code.ok = true;
+    if (wide) memcpy(&code.wide, &code.dksh[code.dksh.size() - 4], 4), code.dksh.resize(code.dksh.size() - 4);
+    return code;
+}
+
+Code compile_cached(const std::filesystem::path &folder, uint32_t stage, const std::string &glsl, Way way) {
+    uint64_t name = 0xCBF29CE484222325ull + stage;
+    bool wide = way != Way::Plain;
+    for (char letter : glsl + uam_version + (way == Way::Wide ? wide_version : wide ? bare_version : "") + uam_flags()) name = (name ^ (uint8_t)letter) * 0x100000001B3ull;
+    std::filesystem::path path = place_in(folder / "cache", name, "dksh");
+    if (std::filesystem::exists(path)) return code_named(folder, name, wide);
+    Code code = {wide ? uam::compileWide(stage_of(stage), glsl.c_str(), way == Way::Wide) : uam::compile(stage_of(stage), glsl.c_str()), name};
+    if (!code.ok) return code;
+    keep(path, [&](std::ofstream &file) {
+        file.write((const char *)code.dksh.data(), (std::streamsize)code.dksh.size());
+        if (wide) file.write((const char *)&code.wide, 4);
+    });
+    return code;
+}
+
+struct Fast {
+    uint64_t name;
+    uint32_t split, wide;
+    Table table;
+};
 
 Fast fast_code(const std::filesystem::path &folder, uint32_t stage, std::string glsl, size_t plain) {
     uint32_t split = groups_split(glsl);
-    uam::Result result = compile_cached(folder, stage, glsl, Way::Wide);
-    if (!result.ok) fprintf(stderr, "no fast code: %.400s\n", result.log.c_str());
-    if (!result.ok || scratch_of(result.dksh) > PACK_SCRATCH || (split == 1 && !result.wide && result.dksh.size() >= plain)) return {{}, 1, 0, {}};
-    return {result.dksh, split, result.wide, {}};
+    Code code = compile_cached(folder, stage, glsl, Way::Wide);
+    if (!code.ok) fprintf(stderr, "no fast code: %.400s\n", code.log.c_str());
+    if (!code.ok || scratch_of(code.dksh) > PACK_SCRATCH || (split == 1 && !code.wide && code.dksh.size() >= plain)) return {0, 1, 0, {}};
+    return {code.name, split, code.wide, {}};
 }
 
 Fast pixels_code(const std::filesystem::path &folder, uint32_t stage, Made made, const Bytes &plain) {
@@ -726,11 +738,11 @@ Fast pixels_code(const std::filesystem::path &folder, uint32_t stage, Made made,
     made.glsl = discards_first(made.glsl);
     Table table = Tables(made).find();
     if (!table.words) table.glsl = made.glsl;
-    uam::Result best = compile_cached(folder, stage, table.glsl, Way::Wide), other = compile_cached(folder, stage, table.glsl, Way::Branches);
+    Code best = compile_cached(folder, stage, table.glsl, Way::Wide), other = compile_cached(folder, stage, table.glsl, Way::Branches);
     if (!best.ok || !other.ok) throw spirv_cross::CompilerError("the fast code: " + best.log + other.log);
     if (registers_of(best.dksh) > std::max(CHEAP_REGISTERS, registers_of(other.dksh))) best = other;
-    if (scratch_of(best.dksh) > PACK_SCRATCH || best.dksh == plain) return {{}, 1, 0, {}};
-    return {best.dksh, 1, best.wide, table};
+    if (scratch_of(best.dksh) > PACK_SCRATCH || best.dksh == plain) return {0, 1, 0, {}};
+    return {best.name, 1, best.wide, table};
 }
 
 struct Group {
@@ -839,9 +851,7 @@ Made text_of(const gcn_shader *shader, Input &input) {
     return made;
 }
 
-Made fast_text(Input &input, const std::vector<gcn_shader *> &pool, const Made &plain, const std::string &name, FILE *log) {
-    std::string why;
-    gcn_shader *shader = compile(input, pool, why, true);
+Made fast_text(Input &input, const gcn_shader *shader, const Made &plain, std::string &why) {
     Made made = plain;
     try {
         if (shader) made = text_of(shader, input);
@@ -849,10 +859,104 @@ Made fast_text(Input &input, const std::vector<gcn_shader *> &pool, const Made &
     } catch (const spirv_cross::CompilerError &error) {
         why = std::string("spirv-cross: ") + error.what();
     }
-    gcn_shader_destroy(shader);
-    if (why.empty()) return made;
-    fprintf(log, "%s has no fast text: %.400s\n", name.c_str(), why.c_str());
-    return plain;
+    return why.empty() ? made : plain;
+}
+
+struct Cooked {
+    PackEntry entry;
+    uint64_t code, fast;
+    uint32_t shown, plain_size, fast_size, packed_size;
+};
+
+struct Dish {
+    Cooked about;
+    std::string glsl, quick;
+};
+
+PackEntry entry_of(const Made &made, const Fast &fast) {
+    PackEntry entry = {};
+    entry.push = made.push;
+    entry.flat = made.flat;
+    entry.words = made.words;
+    entry.idle = made.idle;
+    for (size_t k = 0; k < made.constants.size(); ++k) entry.constants[k][0] = made.constants[k].first, entry.constants[k][1] = made.constants[k].second;
+    entry.texture_count = (uint32_t)made.textures.size();
+    entry.storage_count = (uint32_t)made.storage.size();
+    entry.buffer_count = (uint32_t)made.buffers.size();
+    for (size_t k = 0; k < made.textures.size(); ++k) entry.textures[k][0] = made.textures[k].image, entry.textures[k][1] = made.textures[k].sampler;
+    std::copy(made.storage.begin(), made.storage.end(), entry.storage);
+    std::copy(made.buffers.begin(), made.buffers.end(), entry.buffers);
+    entry.split = fast.split;
+    entry.wide = fast.wide;
+    entry.table_slot = fast.table.slot;
+    entry.table_from = fast.table.from;
+    entry.table_words = fast.table.words;
+    return entry;
+}
+
+uint64_t mix(uint64_t name, const std::string &text) { return catalog_mix_all(catalog_mix(name, text.size()), text.data(), text.size()); }
+
+uint64_t mix_shader(uint64_t name, const gcn_shader *shader, Input &input) {
+    gcn_shader_info info;
+    gcn_shader_get_info(shader, &info);
+    size_t count;
+    const uint32_t *code = gcn_shader_spirv(shader, &count);
+    std::vector<uint32_t> flat(std::max<uint32_t>(info.flatbuf_size_dw, 16)), places = {info.sw_stage, info.num_images, info.num_samplers, info.num_buffers};
+    gcn_shader_build_flatbuf(shader, input.head.user, replay, &input, flat.data(), flat.size());
+    for (uint32_t k = 0; k < info.num_images; ++k) {
+        gcn_image_binding image;
+        uint32_t words[8] = {};
+        gcn_shader_get_image(shader, k, &image);
+        bool named = image.is_storage && gcn_shader_fetch_image_sharp(shader, k, flat.data(), words);
+        places.insert(places.end(), {image.spirv_binding, image.num_bindings, image.is_storage, named ? words[1] >> 20 & 1023 : UINT32_MAX});
+    }
+    for (uint32_t k = 0; k < info.num_samplers; ++k) {
+        gcn_sampler_binding sampler;
+        gcn_shader_get_sampler(shader, k, &sampler);
+        places.push_back(sampler.spirv_binding);
+    }
+    for (uint32_t k = 0; k < info.num_buffers; ++k) {
+        gcn_buffer_binding buffer;
+        gcn_shader_get_buffer(shader, k, &buffer);
+        places.insert(places.end(), {buffer.spirv_binding, (uint32_t)buffer.type});
+    }
+    name = catalog_mix_all(name, places.data(), places.size() * sizeof places[0]);
+    return catalog_mix_all(catalog_mix(name, count), code, count * sizeof *code);
+}
+
+uint64_t dish_name(Input &input, const gcn_shader *shader, const gcn_shader *quick) {
+    static const uint64_t maker = mix(0, std::string(TEXT_MAKER) + uam_version + wide_version + bare_version + uam_flags());
+    uint64_t name = mix_shader(maker, shader, input);
+    if (quick) name = mix_shader(name, quick, input);
+    auto own = own_texts.find(input.name.name);
+    return own == own_texts.end() ? name : mix(name, own->second);
+}
+
+std::optional<Dish> dish_read(const std::filesystem::path &path, bool shown) {
+    Bytes data = read(path);
+    Dish dish = {};
+    if (data.empty()) return std::nullopt;
+    memcpy(&dish.about, data.data(), sizeof dish.about);
+    if (shown > dish.about.shown) return std::nullopt;
+    std::string text(dish.about.plain_size + dish.about.fast_size, 0);
+    LZ4_decompress_safe((const char *)&data[sizeof dish.about], text.data(), (int)dish.about.packed_size, (int)text.size());
+    dish.glsl = text.substr(0, dish.about.plain_size);
+    dish.quick = text.substr(dish.about.plain_size);
+    return dish;
+}
+
+void dish_keep(const std::filesystem::path &path, const Dish &dish, bool shown) {
+    std::string text = shown ? dish.glsl + dish.quick : "";
+    std::string packed((size_t)LZ4_compressBound((int)text.size()), 0);
+    Cooked about = dish.about;
+    about.shown = shown;
+    about.plain_size = shown ? (uint32_t)dish.glsl.size() : 0;
+    about.fast_size = (uint32_t)text.size() - about.plain_size;
+    about.packed_size = (uint32_t)LZ4_compress_default(text.data(), packed.data(), (int)text.size(), (int)packed.size());
+    keep(path, [&](std::ofstream &file) {
+        file.write((const char *)&about, sizeof about);
+        file.write(packed.data(), about.packed_size);
+    });
 }
 
 uint32_t rank_of(uint32_t scene) { return scene ? (uint32_t)(std::find(scene_sizes, scene_sizes + scene_size_count, scene) - scene_sizes) : 0; }
@@ -862,57 +966,106 @@ std::vector<uint32_t> scenes_of(const std::filesystem::path &path) {
     return {scene_sizes, scene_sizes + scene_size_count};
 }
 
-void pack_one(const std::filesystem::path &path, uint32_t scene, const std::filesystem::path &folder, std::vector<gcn_shader *> &pool, Output &out, FILE *log) {
-    Input input = input_of(path);
-    input.scene = scene;
-    bool shown = !rank_of(scene);
-    std::string name = path.stem().string();
-    bool rated = settle_rates(input);
-    if (served(input, pool)) return;
-    std::string why;
-    gcn_shader *shader = compile(input, pool, why);
-    if (input.other) fprintf(stderr, "%s is not edited: its words are not the expected ones\n", name.c_str());
-    if (!shader) {
-        fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
-        return;
-    }
-    gcn_shader_info info;
-    gcn_shader_get_info(shader, &info);
-    Made made;
-    std::vector<uint8_t> dksh;
-    Fast fast = {{}, 1, 0, {}};
+Dish cook(Input &input, const gcn_shader *shader, const gcn_shader *quick, uint32_t stage, const std::filesystem::path &folder, std::string &unfit, std::string &why, FILE *log) {
+    Dish dish = {};
+    Made made = {};
+    Fast fast = {0, 1, 0, {}};
+    std::string name = input.path.stem().string();
     try {
         made = text_of(shader, input);
-        bool twice = info.sw_stage == GCN_SW_COMPUTE || info.sw_stage == GCN_SW_FRAGMENT;
-        const Made quick = twice ? fast_text(input, pool, made, name, log) : made;
-        if (shown) std::ofstream(folder / "glsl" / (name + ".glsl")) << made.glsl;
-        if (shown && quick.glsl != made.glsl) std::ofstream(folder / "glsl" / (name + ".fast")) << quick.glsl;
+        const Made other = quick || !unfit.empty() ? fast_text(input, quick, made, unfit) : made;
+        if (!unfit.empty()) fprintf(log, "%s has no fast text: %.400s\n", name.c_str(), unfit.c_str());
+        dish.glsl = made.glsl;
+        if (other.glsl != made.glsl) dish.quick = other.glsl;
         if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS)
             why = "limits: " + std::to_string(made.textures.size()) + " textures, " + std::to_string(made.storage.size()) + " storage images, " + std::to_string(made.buffers.size()) + " buffers";
         auto begun = std::chrono::steady_clock::now();
-        uam::Result result = why.empty() ? compile_cached(folder, info.sw_stage, made.glsl, Way::Plain) : uam::Result{};
-        bool fits = result.ok && scratch_of(result.dksh) <= PACK_SCRATCH;
-        if (why.empty() && !fits && quick.glsl != made.glsl) result = compile_cached(folder, info.sw_stage, quick.glsl, Way::Plain);
+        Code code = why.empty() ? compile_cached(folder, stage, made.glsl, Way::Plain) : Code();
+        bool fits = code.ok && scratch_of(code.dksh) <= PACK_SCRATCH;
+        if (why.empty() && !fits && other.glsl != made.glsl) code = compile_cached(folder, stage, other.glsl, Way::Plain);
         double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
         if (spent > 1) fprintf(log, "slow: %s stage %u, %.1f s, %zu KB of text\n", name.c_str(), input.head.stage, spent, made.glsl.size() >> 10);
-        if (result.ok && scratch_of(result.dksh) > PACK_SCRATCH) why = "scratch: " + std::to_string(scratch_of(result.dksh)) + " bytes";
-        else if (result.ok) dksh = result.dksh;
-        else if (why.empty()) why = result.log;
-        if (!dksh.empty()) fast = info.sw_stage == GCN_SW_COMPUTE ? fast_code(folder, info.sw_stage, quick.glsl, dksh.size()) : info.sw_stage == GCN_SW_FRAGMENT ? pixels_code(folder, info.sw_stage, quick, dksh) : fast;
-        if (shown && !fast.table.glsl.empty()) std::ofstream(folder / "glsl" / (name + ".fast")) << fast.table.glsl;
+        if (code.ok && scratch_of(code.dksh) > PACK_SCRATCH) why = "scratch: " + std::to_string(scratch_of(code.dksh)) + " bytes";
+        else if (code.ok) dish.about.code = code.name;
+        else if (why.empty()) why = code.log;
+        if (dish.about.code) fast = stage == GCN_SW_COMPUTE ? fast_code(folder, stage, other.glsl, code.dksh.size()) : stage == GCN_SW_FRAGMENT ? pixels_code(folder, stage, other, code.dksh) : fast;
+        if (!fast.table.glsl.empty()) dish.quick = fast.table.glsl;
     } catch (const spirv_cross::CompilerError &error) {
         why = std::string("spirv-cross: ") + error.what();
     }
-    if (dksh.empty()) fprintf(log, "%s stage %u: %.400s\n", name.c_str(), input.head.stage, why.c_str());
     if (made.textures.size() > PACK_TEXTURES || made.storage.size() > PACK_STORAGE || made.buffers.size() > PACK_BUFFERS) made = {};
+    dish.about.entry = entry_of(made, fast);
+    dish.about.fast = fast.name;
+    return dish;
+}
+
+Dish dish_of(Input &input, const std::vector<gcn_shader *> &pool, const gcn_shader *shader, const std::filesystem::path &folder, bool shown, FILE *log, FILE *fresh) {
+    gcn_shader_info info;
+    gcn_shader_get_info(shader, &info);
+    std::string unfit, why;
+    bool twice = info.sw_stage == GCN_SW_COMPUTE || info.sw_stage == GCN_SW_FRAGMENT;
+    gcn_shader *quick = twice ? compile(input, pool, unfit, true) : nullptr;
+    std::filesystem::path path = place_in(folder / "dishes", dish_name(input, shader, quick), "dish");
+    std::optional<Dish> dish = unfit.empty() ? dish_read(path, shown) : std::nullopt;
+    if (!dish) {
+        dish = cook(input, shader, quick, info.sw_stage, folder, unfit, why, log);
+        fprintf(fresh, "%016llx\n", (unsigned long long)input.head.hash);
+        if (!why.empty()) fprintf(log, "%s stage %u: %.400s\n", input.path.stem().c_str(), input.head.stage, why.c_str());
+        else if (unfit.empty()) dish_keep(path, *dish, shown);
+    }
+    gcn_shader_destroy(quick);
+    return *dish;
+}
+
+void show(const std::filesystem::path &folder, const std::string &name, const Dish &dish) {
+    if (!dish.glsl.empty()) std::ofstream(folder / "glsl" / (name + ".glsl")) << dish.glsl;
+    if (!dish.quick.empty()) std::ofstream(folder / "glsl" / (name + ".fast")) << dish.quick;
+}
+
+void add(Output &out, const std::filesystem::path &folder, const Input &input, bool rated, uint32_t variant, const gcn_shader *shader, const Cooked &about) {
+    PackEntry entry = about.entry;
+    entry.hash = input.head.hash;
+    entry.whole = input.name.whole;
+    entry.rated = rated;
+    entry.stage = input.head.stage;
+    entry.scene = input.scene;
+    entry.variant = variant;
+    void *blob;
+    size_t size;
+    gcn_shader_serialize(shader, &blob, &size);
+    entry.blob_at = out.add(blob, size, 16);
+    entry.blob_size = (uint32_t)size;
+    gcn_free(blob);
+    const Bytes code = about.code ? code_named(folder, about.code, false).dksh : Bytes(), fast = about.fast ? code_named(folder, about.fast, true).dksh : Bytes();
+    entry.code_at = out.add_code(code);
+    entry.code_size = (uint32_t)code.size();
+    entry.fast_at = out.add_code(fast);
+    entry.fast_size = (uint32_t)fast.size();
+    out.entries.push_back(entry);
+}
+
+void pack_one(const std::filesystem::path &path, uint32_t scene, const std::filesystem::path &folder, std::vector<gcn_shader *> &pool, Output &out, FILE *log, FILE *fresh) {
+    Input input = input_of(path);
+    input.scene = scene;
+    bool shown = !rank_of(scene), rated = settle_rates(input);
+    if (served(input, pool)) return;
+    std::string why;
+    gcn_shader *shader = compile(input, pool, why);
+    if (input.other) fprintf(stderr, "%s is not edited: its words are not the expected ones\n", path.stem().c_str());
+    if (!shader) {
+        fprintf(log, "%s stage %u: %.400s\n", path.stem().c_str(), input.head.stage, why.c_str());
+        return;
+    }
+    const Dish dish = dish_of(input, pool, shader, folder, shown, log, fresh);
+    if (shown) show(folder, path.stem().string(), dish);
     pool.push_back(shader);
     gcn_shader_release_code(shader, 1);
-    add(out, input, rated, (uint32_t)pool.size() - 1, shader, made, dksh, fast);
+    add(out, folder, input, rated, (uint32_t)pool.size() - 1, shader, dish.about);
 }
 
 int work(const Groups &groups, const std::filesystem::path &folder, uint32_t part, uint32_t parts) {
     std::string base = (folder / ("part" + std::to_string(part))).string();
-    FILE *log = fopen((base + ".log").c_str(), "w");
+    FILE *log = fopen((base + ".log").c_str(), "w"), *fresh = fopen((base + ".new").c_str(), "w");
     Output out;
     uam::init();
     if (!uam_flags().empty()) uam::setBanjoFlags((unsigned)std::stoul(uam_flags()));
@@ -921,11 +1074,12 @@ int work(const Groups &groups, const std::filesystem::path &folder, uint32_t par
         if (number++ % parts != part) continue;
         for (uint32_t scene : scenes_of(group.files.front())) {
             std::vector<gcn_shader *> pool;
-            for (const auto &path : group.files) pack_one(path, scene, folder, pool, out, log);
+            for (const auto &path : group.files) pack_one(path, scene, folder, pool, out, log, fresh);
             for (gcn_shader *shader : pool) gcn_shader_destroy(shader);
         }
     }
     fclose(log);
+    fclose(fresh);
     std::ofstream file(base + ".bin", std::ios::binary);
     uint64_t count = out.entries.size();
     file.write((const char *)&count, sizeof count);
@@ -991,15 +1145,16 @@ struct Phrases {
     }
 
     Bytes best(size_t room) {
-        std::priority_queue<std::pair<uint64_t, const uint8_t *>> queue;
-        for (const uint8_t *phrase : all) queue.push({worth(phrase), phrase});
+        std::priority_queue<std::pair<uint64_t, size_t>> queue;
+        for (size_t number = 0; number < all.size(); ++number) queue.push({worth(all[number]), number});
         std::vector<const uint8_t *> chosen;
         while (!queue.empty() && (chosen.size() + 1) * PHRASE <= room) {
-            const uint8_t *phrase = queue.top().second;
+            size_t number = queue.top().second;
+            const uint8_t *phrase = all[number];
             queue.pop();
             uint64_t now = worth(phrase);
             if (!queue.empty() && now < queue.top().first) {
-                queue.push({now, phrase});
+                queue.push({now, number});
                 continue;
             }
             chosen.push_back(phrase);
@@ -1066,25 +1221,35 @@ std::map<std::pair<uint64_t, uint32_t>, const Bytes *> first_scenes(const std::v
     return found;
 }
 
-void write(const std::filesystem::path &path, std::vector<Piece> &pieces, const Levels &levels) {
-    PackHead head = {PACK_MARK, sizeof(PackEntry), (uint32_t)pieces.size(), 0, 0, 0, {}, {}, scene_sizes[0], 0};
+void squeeze_all(std::vector<Piece> &pieces, const Bytes &dictionary, uint32_t parts) {
     const auto first = first_scenes(pieces);
+    std::atomic<size_t> next = 0;
+    auto turn = [&] {
+        LZ4_streamHC_t *stream = LZ4_createStreamHC();
+        for (size_t k; (k = next++) < pieces.size();) squeeze(pieces[k], rank_of(pieces[k].about.scene) ? *first.at({pieces[k].about.whole, pieces[k].about.stage}) : dictionary, stream);
+        LZ4_freeStreamHC(stream);
+    };
+    std::vector<std::thread> threads;
+    for (uint32_t part = 0; part < parts; ++part) threads.emplace_back(turn);
+    for (std::thread &thread : threads) thread.join();
+}
+
+void write(const std::filesystem::path &path, std::vector<Piece> &pieces, const Levels &levels, uint32_t parts) {
+    PackHead head = {PACK_MARK, sizeof(PackEntry), (uint32_t)pieces.size(), 0, 0, 0, {}, {}, scene_sizes[0], 0};
     Bytes dictionary = Phrases(pieces).best(PACK_DICTIONARY);
     head.dictionary = (uint32_t)dictionary.size();
     snprintf(head.maker, sizeof head.maker, "%s-%08zx", gcn_shader_cache_id(), std::hash<std::string>{}(std::string(uam_version) + wide_version + bare_version) & 0xFFFFFFFF);
     for (size_t k = 0; k < levels.names.size(); ++k) snprintf(head.levels[k], sizeof head.levels[k], "%s", levels.names[k].c_str());
     uint64_t at = sizeof head + pieces.size() * sizeof(PackProgram) + dictionary.size();
     size_t good = 0;
-    LZ4_streamHC_t *stream = LZ4_createStreamHC();
+    squeeze_all(pieces, dictionary, parts);
     for (Piece &piece : pieces) {
-        squeeze(piece, rank_of(piece.about.scene) ? *first.at({piece.about.whole, piece.about.stage}) : dictionary, stream);
         piece.about.at = at;
         piece.about.packed = (uint32_t)piece.packed.size();
         at += piece.packed.size();
         head.variants += piece.entries.size();
         for (const PackEntry &entry : piece.entries) good += entry.code_size > 0;
     }
-    LZ4_freeStreamHC(stream);
     head.bytes = at;
     std::ofstream file(path, std::ios::binary);
     file.write((const char *)&head, sizeof head);
@@ -1101,9 +1266,30 @@ void write(const std::filesystem::path &path, std::vector<Piece> &pieces, const 
 void join(const std::filesystem::path &folder, uint32_t parts, const Groups &groups, const Levels &levels, uint32_t near) {
     std::vector<Bytes> bodies;
     std::vector<Piece> pieces = pieces_of(folder, parts, groups, bodies);
-    write(folder / "all.bin", pieces, levels);
+    write(folder / "all.bin", pieces, levels, parts);
     std::erase_if(pieces, [&](const Piece &piece) { return !piece.recorded && piece.about.levels && !(piece.about.levels & near); });
-    write(folder / "shaders.bin", pieces, levels);
+    write(folder / "shaders.bin", pieces, levels, parts);
+}
+
+void tell_fresh(const std::filesystem::path &folder, uint32_t parts) {
+    constexpr size_t MOST = 20;
+    std::map<std::string, uint32_t> shaders;
+    uint32_t variants = 0;
+    for (uint32_t part = 0; part < parts; ++part) {
+        std::ifstream file(folder / ("part" + std::to_string(part) + ".new"));
+        for (std::string shader; file >> shader; ++variants) ++shaders[shader];
+    }
+    printf("%u variants of %zu shaders were made anew", variants, shaders.size());
+    for (const auto &[shader, count] : shaders)
+        if (shaders.size() <= MOST) printf(" %s:%u", shader.c_str(), count);
+    printf("\n");
+}
+
+void forget_texts(const std::filesystem::path &folder, std::filesystem::file_time_type begun) {
+    std::vector<std::filesystem::path> old;
+    for (const auto &entry : std::filesystem::directory_iterator(folder))
+        if (entry.last_write_time() < begun) old.push_back(entry.path());
+    for (const auto &path : old) std::filesystem::remove(path);
 }
 
 }
@@ -1113,6 +1299,8 @@ int main(int, char **arguments) {
     uint32_t parts = (uint32_t)atoi(arguments[2]);
     std::filesystem::create_directories(folder / "glsl");
     std::filesystem::create_directories(folder / "cache");
+    std::filesystem::create_directories(folder / "dishes");
+    const auto begun = std::filesystem::file_time_type::clock::now();
     std::filesystem::path recorded = arguments[3], foreseen = arguments[4];
     Levels levels;
     Groups groups;
@@ -1129,6 +1317,8 @@ int main(int, char **arguments) {
         failed |= status != 0;
     }
     if (failed) return fprintf(stderr, "a worker stopped, see the logs\n"), 1;
+    forget_texts(folder / "glsl", begun);
+    tell_fresh(folder, parts);
     join(folder, parts, groups, levels, levels.mask_of(arguments[5]));
     return 0;
 }
