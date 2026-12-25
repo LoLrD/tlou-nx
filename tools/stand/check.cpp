@@ -58,13 +58,13 @@ void check_uniform(const char *whose, const Bound &one) {
     check_range("constants", one.at, one.size);
 }
 
-void check_picture(const char *whose, u32 handle, bool stored) {
+void check_picture(const char *whose, u32 handle, bool stored, bool read) {
     const u32 *about = (const u32 *)cpu_of(address_of(TO_3D, PICTURES) + (handle & 0xFFFFF) * 32ull, 32);
     if (!about) return trouble("address", "the %s wants picture %u, which is outside the list", whose, handle & 0xFFFFF);
     u64 at = (u64)(about[2] & 0xFFFF) << 32 | about[1];
     Mapping where;
     if (!mapping_of(at, &where)) trouble("address", "the %s reads picture %u at %#llx, which the GPU was never given", whose, handle & 0xFFFFF, at);
-    if (!stored) picture_read(whose, at, (about[4] & 0xFFFF) + 1, (about[5] & 0xFFFF) + 1);
+    if (read) picture_read(whose, at, (about[4] & 0xFFFF) + 1, (about[5] & 0xFFFF) + 1);
     if (stored && kind_of(at) != NvKind_Generic_16BX2) trouble("kind", "the %s writes to the picture at %#llx, which lies in compressed memory of kind %#x", whose, at, kind_of(at));
     if (stored) picture_written(at);
 }
@@ -84,8 +84,9 @@ void check_buffers(u32 stage, const Found &found, const u32 *handles, const Boun
     }
     char whose[40];
     snprintf(whose, sizeof whose, "%s %016llx", stage_name(stage), found.hash);
-    for (u32 k = 0; k < found.textures && k < TEXTURES; ++k) check_picture(whose, handles[k], false);
-    for (u32 k = 0; k < found.pictures && k < HANDLES - TEXTURES; ++k) check_picture(whose, handles[TEXTURES + k], true);
+    for (u32 k = 0; k < found.textures && k < TEXTURES; ++k) check_picture(whose, handles[k], false, true);
+    bool again = found.pictures && stage == STAGES && rereads(found);
+    for (u32 k = 0; k < found.pictures && k < HANDLES - TEXTURES; ++k) check_picture(whose, handles[TEXTURES + k], true, again);
 }
 
 void check_target(const char *what, u64 at) {

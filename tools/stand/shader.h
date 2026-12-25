@@ -36,7 +36,7 @@ struct Job {
 struct ShaderCode {
     uint64_t hash;
     uint variant, sides[3];
-    bool fast;
+    bool fast, rereads;
     void (*run)(Job &job, const uint *group);
 };
 

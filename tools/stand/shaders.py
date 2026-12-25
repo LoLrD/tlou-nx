@@ -16,6 +16,7 @@ COMPUTE = 6
 VECTORS = r"[iu]?vec[234]"
 BLOCK = re.compile(r"layout\(binding = (\d+), std(?:140|430)\) (uniform|(?:\w+ )*buffer) \w+\n\{\n(.*?)\n\} (\w+);\n", re.S)
 PICTURE = re.compile(r"layout\([^)]*binding = (\d+)[^)]*\) uniform (?:(?:writeonly|readonly|coherent|restrict) )*\w+ (\w+)(\[\d+\])?;\n")
+OUTPUT = re.compile(r"layout\([^)]*\) uniform [^\n;]*\b[iu]?image[123]D[^\n;]*;")
 SIDES = re.compile(r"layout\(local_size_x = (\d+), local_size_y = (\d+), local_size_z = (\d+)\) in;\n")
 SHARED = re.compile(r"shared (\w+) (\w+)\[(\d+)\];\n")
 WAVES = {"subgroupAny": "STOP_ANY", "subgroupAll": "STOP_ALL", "subgroupBallot": "STOP_BALLOT", "subgroupBroadcast": "STOP_SHOUT", "subgroupBroadcastFirst": "STOP_SHOUT"}
@@ -106,12 +107,16 @@ void run(Job &J, const uint *group) {{
 }}
 }}
 extern const ShaderCode {name_of(path, code, variant)};
-const ShaderCode {name_of(path, code, variant)} = {{0x{code}ull, {variant}, {{{', '.join(sides)}}}, {is_fast(path)}, glsl::run}};
+const ShaderCode {name_of(path, code, variant)} = {{0x{code}ull, {variant}, {{{', '.join(sides)}}}, {is_fast(path)}, {rereads(path)}, glsl::run}};
 """
 
 
 def is_fast(path: Path) -> int:
     return int(path.suffix == ".fast")
+
+
+def rereads(path: Path) -> int:
+    return int(any("writeonly" not in found[0] for found in OUTPUT.finditer(path.read_text())))
 
 
 def name_of(path: Path, code: str, variant: int) -> str:
@@ -167,7 +172,7 @@ def main() -> int:
     if wrong:
         return 1
     names = [name_of(*one) for one in writing]
-    quiet = "".join(f"static const ShaderCode {name_of(path, code, variant)} = {{0x{code}ull, {variant}, {{1, 1, 1}}, {is_fast(path)}, nullptr}};\n" for path, code, variant in every if (path, code, variant) not in writing)
+    quiet = "".join(f"static const ShaderCode {name_of(path, code, variant)} = {{0x{code}ull, {variant}, {{1, 1, 1}}, {is_fast(path)}, {rereads(path)}, nullptr}};\n" for path, code, variant in every if (path, code, variant) not in writing)
     all_names = [name_of(*one) for one in every]
     table = args.folder / "table.cpp"
     table.write_text('#include "shader.h"\n' + "".join(f"extern const ShaderCode {name};\n" for name in names) + quiet + 'extern "C" {\nextern const ShaderCode *const shader_codes[];\nextern const unsigned shader_count;\nconst ShaderCode *const shader_codes[] = {' + ", ".join(f"&{name}" for name in all_names) + f"}};\nconst unsigned shader_count = {len(all_names)};\n}}\n")

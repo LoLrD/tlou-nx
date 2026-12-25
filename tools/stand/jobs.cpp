@@ -38,6 +38,15 @@ const ShaderCode *code_for(const Found &found) {
     return plain;
 }
 
+}
+
+bool rereads(const Found &found) {
+    const ShaderCode *code = code_for(found);
+    return code && code->rereads;
+}
+
+namespace {
+
 void slots_fill(const u8 *job, u32 count, Job &out) {
     const u64 *rest = count > BOUND ? (const u64 *)cpu_of(((const u64 *)(job + UNIFORMS))[REST], (count - BOUND) * 16ull) : nullptr;
     for (u32 k = 0; k < count && k < SLOTS; ++k) {

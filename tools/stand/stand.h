@@ -42,6 +42,7 @@ u8 *cpu_of(u64 at, u64 size);
 u64 address_of(u32 subchannel, u32 first);
 bool reserved(u64 at);
 u32 kind_of(u64 at);
+bool rereads(const Found &found);
 const char *place_name(u64 at);
 
 void piece_send(u64 at, u32 count, u32 flags);
