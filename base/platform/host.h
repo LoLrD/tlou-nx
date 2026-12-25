@@ -15,7 +15,7 @@ typedef struct {
     uint8_t left[2], right[2], triggers[2];
 } HostPad;
 
-enum { HOST_PRIORITY_GPU = 256, HOST_PRIORITY_NORMAL = 700, HOST_PRIORITY_WORKER = 767, HOST_FRAMES = 14 };
+enum { HOST_PRIORITY_GPU = 256, HOST_PRIORITY_NORMAL = 700, HOST_PRIORITY_WORKER = 767, HOST_FRAMES = 20 };
 
 typedef struct {
     char name[32];

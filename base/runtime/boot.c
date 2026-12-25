@@ -66,7 +66,7 @@ static void threads_where(void) {
     static HostPlace places[THREADS_SHOWN];
     u32 count = host_threads_where(places, THREADS_SHOWN);
     for (u32 k = 0; k < count; ++k) {
-        char text[1536];
+        char text[2048];
         int used = 0;
         for (u32 n = 0; n < places[k].count; ++n) {
             const char *name;
