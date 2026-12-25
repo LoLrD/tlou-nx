@@ -146,6 +146,11 @@ For The Last of Us the list comes from:
   formats of the targets are not there, so the common ones are all made;
 - `shader_files.py`, the words the game changes at loading, by fixed rules.
 
+A shader can hold the size of the scene in its code. `scene_numbers` in `natives/shaders.c` tells the numbers, `scene_sizes` the sizes
+the scene can have. The game must leave the numbers alone; the packer compiles such a shader once for every size, and
+`gpu_submit_scene` tells the renderer the size in use. The first size is packed whole, the others against it, so a copy takes about a
+twenty-fifth of its place.
+
 The translation of a shader can be too big for the compiler of the console: a shader that keeps an array in registers and indexes it
 turns into thousands of comparisons. The log of `pack.sh` then says `scratch: … bytes`, and the console journal `has no code`. Such a
 shader can be written by hand: `games/<name>/shaders/<hash>.glsl` is compiled instead of the translation, with the same bindings,

@@ -1,13 +1,14 @@
 #include "pm4.h"
 #include "../../menu/menu.h"
 #include "../../runtime/measure.h"
+#include "../shader/edit.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4, PROMISES = 1 << 14, PLACES = 1 << 12, SMALL_WRITE = 2, SMALL_SET = 8, OMITTED = 32, THROUGH_CACHE = 3 };
 enum { EVENT_SAMPLES_CONTROL = 56, EVENT_SAMPLES_DUMP = 57, SAMPLE_COUNTERS = 8 };
-enum { JOB_COMMANDS, JOB_FLIP };
+enum { JOB_COMMANDS, JOB_FLIP, JOB_SCENE };
 enum { SCENE_DISPATCHES = 300, SCENE_FRAMES = 30 };
 
 typedef struct {
@@ -34,6 +35,7 @@ typedef struct {
 static Line *lines[1 + COMPUTE_QUEUES];
 static Ring rings[COMPUTE_QUEUES];
 u64 gpu_frame = 1;
+u32 gpu_scene;
 static u64 frame_sent = 1;
 static u32 ring_count, rings_open, work, done, done_waiters, guard;
 static struct {
@@ -369,6 +371,13 @@ static void watch_scene(void) {
     if (frames == SCENE_FRAMES) input_event("scene");
 }
 
+static void change_scene(u32 scene) {
+    if (scene == gpu_scene) return;
+    gpu_scene = scene;
+    say("scene: %ux%u", scene >> 16, scene & 0xFFFF);
+    if (rendering) render_scene();
+}
+
 static bool step(Line *line) {
     Cursor *cursor = &cursors[line->id];
     if (!cursor->busy) {
@@ -382,6 +391,8 @@ static bool step(Line *line) {
             if (rendering && video_screen(job.index, &screen)) render_present(&screen);
             video_submit(job.index, job.argument);
             watch_scene();
+        } else if (job.kind == JOB_SCENE) {
+            change_scene((u32)job.index);
         } else {
             cursor->stack[0] = (Span){job.commands, job.commands + job.words};
             cursor->depth = 1;
@@ -443,6 +454,7 @@ static void line_add(u32 id) {
 
 void graphics_start(void) {
     constant_memory = calloc(1, 256 << 10);
+    gpu_scene = scene_sizes[0];
     rendering = option(SET_RENDER) && render_start();
     say("renderer: %s", rendering ? "on" : "off, commands are only counted");
     line_add(GRAPHICS);
@@ -470,6 +482,8 @@ void gpu_submit_graphics(const u32 *commands, u32 words, const u32 *constants, u
     push(lines[GRAPHICS], (Job){.commands = commands, .words = words});
 }
 void gpu_submit_flip(i32 index, i64 argument) { push(lines[GRAPHICS], (Job){.kind = JOB_FLIP, .index = index, .argument = argument}); }
+
+void gpu_submit_scene(u32 width, u32 height) { push(lines[GRAPHICS], (Job){.kind = JOB_SCENE, .index = (i32)(width << 16 | height)}); }
 
 void gpu_wait_idle(void) {
     u32 target = __atomic_load_n(&work, __ATOMIC_SEQ_CST);

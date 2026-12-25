@@ -46,6 +46,7 @@ typedef struct {
 } ClothShader;
 
 extern u64 gpu_frame;
+extern u32 gpu_scene;
 
 bool render_start(void);
 void render_draw(const GpuState *state, const Draw *draw);
@@ -61,6 +62,7 @@ void render_submit(void);
 void render_job(void);
 void render_pace(void);
 void render_drain(void);
+void render_scene(void);
 void render_present(const Screen *screen);
 void render_print(void);
 void render_stuck(void);

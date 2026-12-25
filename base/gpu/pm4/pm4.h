@@ -24,6 +24,7 @@ static inline u32 pm4_header(u32 operation, u32 body, bool compute) { return 3u 
 
 void gpu_submit_graphics(const u32 *commands, u32 words, const u32 *constants, u32 constant_words);
 void gpu_submit_flip(i32 index, i64 argument);
+void gpu_submit_scene(u32 width, u32 height);
 void gpu_submit_compute(u32 queue, const u32 *commands, u32 words);
 void gpu_wait_idle(void);
 u32 gpu_map_compute(u32 pipe, u64 ring, u32 words, u32 *read_pointer);

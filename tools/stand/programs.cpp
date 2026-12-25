@@ -74,6 +74,7 @@ bool pack_read(void) {
     std::vector<u8> plain;
     for (u32 k = 0; k < head.programs; ++k) {
         const PackProgram &program = programs[k];
+        if (program.scene && program.scene != head.scene) continue;
         plain.resize(program.plain);
         int size = LZ4_decompress_safe_usingDict((const char *)&data[program.at], (char *)plain.data(), (int)program.packed, (int)program.plain, dictionary, (int)head.dictionary);
         if (size != (int)program.plain) {

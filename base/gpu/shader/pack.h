@@ -12,17 +12,18 @@ typedef struct {
     u32 mark, entry_size, programs, dictionary;
     u64 variants, bytes;
     char maker[PACK_MAKER], levels[PACK_LEVELS][PACK_LEVEL_NAME];
+    u32 scene, zero;
 } PackHead;
 
 #define PACK_PLACE(program_at, inside) ((u64)(program_at) << 24 | (inside))
 
 typedef struct {
     u64 hash, whole, at;
-    u32 stage, variants, packed, plain, levels, zero;
+    u32 stage, variants, packed, plain, levels, scene;
 } PackProgram;
 
 typedef struct {
     u64 hash, whole, blob_at, code_at, fast_at;
-    u32 stage, variant, blob_size, code_size, fast_size, split, wide, push, flat, words, idle, table_slot, table_from, table_words, rated, texture_count, storage_count, buffer_count;
+    u32 stage, variant, blob_size, code_size, fast_size, split, wide, push, flat, words, idle, table_slot, table_from, table_words, rated, texture_count, storage_count, buffer_count, scene;
     u16 textures[PACK_TEXTURES][2], storage[PACK_STORAGE], buffers[PACK_BUFFERS], constants[PACK_BUFFERS][2];
 } PackEntry;

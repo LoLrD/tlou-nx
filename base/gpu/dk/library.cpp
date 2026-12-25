@@ -10,6 +10,7 @@
 #include <unordered_map>
 
 #include "../../third_party/lz4/lz4.h"
+#include "../pm4/render.h"
 #include "gcn_recompiler.h"
 #include "memory_switch.h"
 
@@ -46,6 +47,8 @@ u32 guard, asked, wanted = NOTHING, reading = NOTHING;
 bool ready;
 u64 late_count, late_bytes, late_time;
 
+bool fits(const PackProgram &program) { return !program.scene || program.scene == __atomic_load_n(&gpu_scene, __ATOMIC_RELAXED); }
+
 template <u64 PackProgram::*key>
 void sort(std::vector<u32> &order) {
     order.resize(programs.size());
@@ -58,7 +61,7 @@ std::vector<const PackProgram *> matching(const std::vector<u32> &order, u64 wan
     std::vector<const PackProgram *> found;
     auto at = std::lower_bound(order.begin(), order.end(), wanted, [](u32 one, u64 value) { return programs[one].*key < value; });
     for (; at != order.end() && programs[*at].*key == wanted; ++at)
-        if (programs[*at].stage == stage) found.push_back(&programs[*at]);
+        if (programs[*at].stage == stage && fits(programs[*at])) found.push_back(&programs[*at]);
     return found;
 }
 
@@ -102,7 +105,7 @@ const char *name_of(u32 level) { return level == ALWAYS ? "of every level" : pac
 bool shelf_fill(Shelf &shelf, u32 level) {
     std::vector<const PackProgram *> members;
     for (const PackProgram &program : programs)
-        if (level == ALWAYS ? !program.levels : program.levels >> level & 1) members.push_back(&program), shelf.size += program.packed;
+        if ((fits(program) || program.scene == pack.head.scene) && (level == ALWAYS ? !program.levels : program.levels >> level & 1)) members.push_back(&program), shelf.size += program.packed;
     shelf.level = level;
     std::unique_ptr<u8[]> piece(new (std::nothrow) u8[PIECE + GAP]);
     shelf.data.reset(new (std::nothrow) u8[shelf.size]);
@@ -205,6 +208,13 @@ const PackProgram *library_find(u64 whole, u32 stage) {
 
 std::vector<const PackProgram *> library_similar(u64 hash, u32 stage) { return matching<&PackProgram::hash>(by_name, hash, stage); }
 
+static const PackProgram *first_scene(const PackProgram *program) {
+    if (!program->scene || program->scene == pack.head.scene) return nullptr;
+    auto at = std::lower_bound(by_whole.begin(), by_whole.end(), program->whole, [](u32 one, u64 value) { return programs[one].whole < value; });
+    while (programs[*at].stage != program->stage || programs[*at].scene != pack.head.scene) ++at;
+    return &programs[*at];
+}
+
 std::vector<u8> library_take(const PackProgram *program) {
     std::vector<u8> packed(program->packed), plain(program->plain);
     lock_take(&guard);
@@ -217,7 +227,10 @@ std::vector<u8> library_take(const PackProgram *program) {
         late_bytes += packed.size();
         ++late_count;
     }
-    int size = LZ4_decompress_safe_usingDict((const char *)packed.data(), (char *)plain.data(), (int)packed.size(), (int)plain.size(), (const char *)dictionary.data(), (int)dictionary.size());
+    const PackProgram *first = first_scene(program);
+    const std::vector<u8> like = first ? library_take(first) : std::vector<u8>();
+    const std::vector<u8> &known = first ? like : dictionary;
+    int size = LZ4_decompress_safe_usingDict((const char *)packed.data(), (char *)plain.data(), (int)packed.size(), (int)plain.size(), (const char *)known.data(), (int)known.size());
     if (size != (int)plain.size()) stop("shader %016llx is broken in the pack", program->hash);
     return plain;
 }
@@ -235,6 +248,19 @@ extern "C" void render_archive_read(const char *path, u64 at) {
     if (known) return;
     __atomic_add_fetch(&asked, 1, __ATOMIC_RELEASE);
     host_wake(&asked, false);
+}
+
+void library_scene(void) {
+    for (Shelf *shelf : {&always, &shelves[0], &shelves[1]}) {
+        u32 level = shelf->level;
+        if (level == NOTHING) continue;
+        Shelf fresh;
+        shelf_fill(fresh, level);
+        fresh.used = shelf->used;
+        lock_take(&guard);
+        *shelf = std::move(fresh);
+        lock_give(&guard);
+    }
 }
 
 void library_print(void) { say("shaders: read from the card inside a frame: %llu programs, %llu KB, %llu ms", late_count, late_bytes >> 10, late_time / 1000000); }

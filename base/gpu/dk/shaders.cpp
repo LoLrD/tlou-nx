@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "../shader/catalog.h"
 #include "../shader/profile.h"
@@ -46,41 +47,56 @@ Kept kept[KEPT];
 std::unordered_map<u64, DkShader> placed;
 std::vector<Placed> places;
 std::set<std::pair<u64, u32>> broken;
-DkMemBlock code_block;
-u32 code_used = CODE_BLOCK, code_blocks, code_total;
+struct Room {
+    std::vector<DkMemBlock> blocks;
+    std::unordered_set<u64> names;
+    u32 used = CODE_BLOCK;
+};
+
+Room common_room, scene_room;
+u32 code_total;
 u64 built_count, dropped_count, missing, chosen_fast, chosen_slow, similar_programs, similar_draws, made_programs, made_time, made_frame, frame_time, longest_time;
 
-void code_room(u32 size) {
-    if (code_used + size + CODE_END <= CODE_BLOCK) return;
+void room_grow(Room &room, u32 size) {
+    if (room.used + size + CODE_END <= CODE_BLOCK) return;
     if (size + CODE_END > CODE_BLOCK) stop("a shader of %u KB does not fit a block of code", size >> 10);
     DkMemBlockMaker about;
     dkMemBlockMakerDefaults(&about, device, CODE_BLOCK);
     about.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code;
-    code_block = dkMemBlockCreate(&about);
-    if (!code_block) stop("no memory for shader code");
-    memory_add(code_block, CODE_BLOCK, MEMORY_CODE);
-    code_used = 0;
-    ++code_blocks;
+    DkMemBlock block = dkMemBlockCreate(&about);
+    if (!block) stop("no memory for shader code");
+    memory_add(block, CODE_BLOCK, MEMORY_CODE);
+    room.blocks.push_back(block);
+    room.used = 0;
 }
 
-const DkShader *code_place(const u8 *data, u64 name, u32 size) {
+void room_empty(Room &room) {
+    std::erase_if(places, [&](const Placed &one) { return room.names.contains(one.in_pack); });
+    for (u64 name : room.names) placed.erase(name);
+    for (DkMemBlock block : room.blocks) dkMemBlockDestroy(block);
+    room = Room();
+}
+
+const DkShader *code_place(Room &room, const u8 *data, u64 name, u32 size) {
     if (!size) return nullptr;
     auto [at, fresh] = placed.try_emplace(name);
     DkShader *shader = &at->second;
     if (fresh) {
         DkshHead head;
         memcpy(&head, data, sizeof head);
-        code_room(head.code_size);
-        memcpy((u8 *)dkMemBlockGetCpuAddr(code_block) + code_used, data + head.control_size, head.code_size);
+        room_grow(room, head.code_size);
+        DkMemBlock block = room.blocks.back();
+        memcpy((u8 *)dkMemBlockGetCpuAddr(block) + room.used, data + head.control_size, head.code_size);
         DkShaderMaker about;
-        dkShaderMakerDefaults(&about, code_block, code_used);
+        dkShaderMakerDefaults(&about, block, room.used);
         about.control = data;
         about.programId = 0;
         dkShaderInitialize(shader, &about);
-        places.push_back({name, dkMemBlockGetGpuAddr(code_block) + code_used, head.code_size});
-        u32 room = (head.code_size + DK_SHADER_CODE_ALIGNMENT - 1) & ~(DK_SHADER_CODE_ALIGNMENT - 1);
-        code_used += room;
-        code_total += room;
+        places.push_back({name, dkMemBlockGetGpuAddr(block) + room.used, head.code_size});
+        room.names.insert(name);
+        u32 taken = (head.code_size + DK_SHADER_CODE_ALIGNMENT - 1) & ~(DK_SHADER_CODE_ALIGNMENT - 1);
+        room.used += taken;
+        code_total += taken;
         barrier_wanted();
     }
     return dkShaderIsValid(shader) ? shader : nullptr;
@@ -89,7 +105,7 @@ const DkShader *code_place(const u8 *data, u64 name, u32 size) {
 }
 
 const DkShader *code_own(const u8 *data, u32 size) {
-    const DkShader *shader = code_place(data, ~(u64)data, size);
+    const DkShader *shader = code_place(common_room, data, ~(u64)data, size);
     if (!shader) stop("deko3d refuses a shader of the port itself");
     return shader;
 }
@@ -108,8 +124,9 @@ Built *build(const PackEntry *entry, const PackProgram *from, const u8 *data, u6
     for (u32 k = 0; k < shader->info.num_images; ++k) gcn_shader_get_image(shader->shader, k, &shader->images[k]);
     for (u32 k = 0; k < shader->info.num_samplers; ++k) gcn_shader_get_sampler(shader->shader, k, &shader->samplers[k]);
     shader->pack = new PackEntry(*entry);
-    shader->code = code_place(data + entry->code_at, PACK_PLACE(from->at, entry->code_at), entry->code_size);
-    shader->fast = option(entry->stage == GCN_HW_CS ? SET_FAST_COMPUTE : SET_FAST_PIXELS) ? code_place(data + entry->fast_at, PACK_PLACE(from->at, entry->fast_at), entry->fast_size) : nullptr;
+    Room &room = from->scene ? scene_room : common_room;
+    shader->code = code_place(room, data + entry->code_at, PACK_PLACE(from->at, entry->code_at), entry->code_size);
+    shader->fast = option(entry->stage == GCN_HW_CS ? SET_FAST_COMPUTE : SET_FAST_PIXELS) ? code_place(room, data + entry->fast_at, PACK_PLACE(from->at, entry->fast_at), entry->fast_size) : nullptr;
     if (!shader->code && broken.insert({entry->hash, entry->variant}).second) say("BROKEN shader %016llx variant %u has no code, its calls are left out", entry->hash, entry->variant);
     gcn_shader_release_code(shader->shader, 1);
     ++built_count;
@@ -139,6 +156,14 @@ void fill(Program &program, const PackProgram *known, u64 code) {
     spent(host_now() - began);
 }
 
+void drop(Program &program);
+
+void drop_similar(Program &program) {
+    if (program.similar) drop(*program.similar);
+    delete program.similar;
+    program.similar = nullptr;
+}
+
 void drop(Program &program) {
     for (Built *shader : program.variants) {
         gcn_shader_destroy(shader->shader);
@@ -150,9 +175,7 @@ void drop(Program &program) {
     program.list = {};
     program.chosen = {};
     program.filled = false;
-    if (program.similar) drop(*program.similar);
-    delete program.similar;
-    program.similar = nullptr;
+    drop_similar(program);
 }
 
 u64 loaded(void) { return built_count - dropped_count; }
@@ -205,6 +228,19 @@ void flatten(const Built *shader, Stage *out) {
 }
 
 const AmdGpu::Regs &registers_of(const GpuState *state) { return *reinterpret_cast<const AmdGpu::Regs *>(state->registers); }
+
+extern "C" void render_scene(void) {
+    render_drain();
+    std::vector<Program *> sized;
+    for (auto &[key, program] : programs) {
+        drop_similar(program);
+        if (program.known && program.known->scene) sized.push_back(&program);
+    }
+    for (Program *program : sized) drop(*program);
+    room_empty(scene_room);
+    library_scene();
+    for (Program *program : sized) program->known = library_find(program->name.whole, program->known->stage);
+}
 
 void shaders_start(void) {
     profile = profile_switch();
@@ -275,7 +311,7 @@ void shaders_frame(void) {
 }
 
 void shaders_print(void) {
-    say("shaders: %llu loaded, %llu made and %llu dropped, %zu programs at %zu places, %u KB of code in %u blocks, %llu programs missing; choice %llu fast, %llu slow", loaded(), built_count, dropped_count, programs.size(), by_place.size(), code_total >> 10, code_blocks, missing, chosen_fast, chosen_slow);
+    say("shaders: %llu loaded, %llu made and %llu dropped, %zu programs at %zu places, %u KB of code in %u blocks, %llu programs missing; choice %llu fast, %llu slow", loaded(), built_count, dropped_count, programs.size(), by_place.size(), code_total >> 10, (u32)(common_room.blocks.size() + scene_room.blocks.size()), missing, chosen_fast, chosen_slow);
     if (!broken.empty()) say("BROKEN shaders: %zu without code, their calls are left out, the first is %016llx", broken.size(), broken.begin()->first);
     say("shaders: %llu programs drawn with a similar one, %llu draws", similar_programs, similar_draws);
     say("shaders: %llu programs made inside frames in %llu ms, %.1f ms in the longest frame since the last line", made_programs, made_time / 1000000, (double)longest_time / 1e6);

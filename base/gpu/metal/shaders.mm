@@ -1,5 +1,6 @@
 #include "metal.h"
 
+#include <algorithm>
 #include <stdio.h>
 #include <string.h>
 #include <string>
@@ -17,6 +18,7 @@ struct Program {
     std::unordered_map<u64, u32> chosen;
     bool failed, simple;
     CatalogName name;
+    u32 size;
 };
 
 gcn_profile profile;
@@ -32,12 +34,14 @@ Program &program_of(u64 code, u32 stage) {
         if (!name.whole) stop("the code of shader %016llx is not readable to its end", name.name);
         found = programs.try_emplace(looks.look(code, stage, guest_read)).first;
         found->second.name = name;
+        u64 known;
+        gcn_find_binary_info(guest_read, nullptr, code, &found->second.size, &known);
     }
     return found->second;
 }
 
 struct Source {
-    u64 hash, code;
+    u64 hash, code, end;
     bool other;
 };
 
@@ -45,6 +49,7 @@ bool source_read(void *context, u64 at, void *out, u64 size) {
     Source *source = (Source *)context;
     if (!guest_read(nullptr, at, out, size)) return false;
     source->other |= !shader_edit(source->hash, source->code, at, out, size);
+    if (at >= source->code && at < source->end) scene_fit((u32 *)out, std::min(size, source->end - at) / 4, gpu_scene);
     return true;
 }
 
@@ -58,7 +63,7 @@ Built *build(const GpuState *state, gcn_hw_stage stage, const Stage &use, const 
     memcpy(about.user_data, use.user, sizeof about.user_data);
     about.runtime = &runtime;
     about.profile = &profile;
-    Source source = {program.name.name, use.code, false};
+    Source source = {program.name.name, use.code, use.code + program.size, false};
     about.read_guest = source_read;
     about.read_ctx = &source;
     about.flags = GCN_COMPILE_EMIT_MSL;
@@ -136,6 +141,11 @@ id<MTLComputePipelineState> compute_pipeline(id<MTLFunction> function, const cha
 const AmdGpu::Regs &registers_of(const GpuState *state) { return *reinterpret_cast<const AmdGpu::Regs *>(state->registers); }
 
 extern "C" void render_archive_read(const char *path, u64 at) {}
+
+extern "C" void render_scene(void) {
+    render_drain();
+    programs.clear();
+}
 
 static void flatten(const Built *shader, Stage *out) {
     out->flat.resize(shader->info.flatbuf_size_dw > 16 ? shader->info.flatbuf_size_dw : 16);

@@ -7,6 +7,11 @@ enum { DEPTH_BLUR_FIRST = 0xE772672A, DEPTH_BLUR_ACROSS = 0x1C79578B, DEPTH_BLUR
 const ShaderEdit shader_edits[] = {{0x42CB16A5, 69, 0x00060010, 0x00060F10}};
 const u32 shader_edit_count = sizeof shader_edits / sizeof *shader_edits;
 
+const SceneNumber scene_numbers[] = {{0x43F00000, false, false}, {0x43870000, true, false}, {0x3B088889, false, true}, {0x3B72B9D6, true, true}};
+const u32 scene_number_count = sizeof scene_numbers / sizeof *scene_numbers;
+const u32 scene_sizes[] = {896 << 16 | 504, 768 << 16 | 432, 960 << 16 | 540, 1024 << 16 | 576, 1152 << 16 | 648, 1280 << 16 | 720};
+const u32 scene_size_count = sizeof scene_sizes / sizeof *scene_sizes;
+
 const SkinShader *gpu_shader_skin(u64 hash) {
     static const SkinShader list[] = {
         {0x75B23A3E, 0, 1, 3, 5, 1, 1, {4}},
