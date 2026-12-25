@@ -15,7 +15,7 @@ enum { FIGURE_FLAGS = 0x198, NO_RAYS = 7, CHOOSY = 0x200, FOR_ALL = ~0, FOR_SPEC
 
 typedef struct {
     u64 mesh;
-    u32 drawn, shown, shaded, chosen, rests, dark, prepared, owed, called;
+    u32 drawn, shown, shaded, chosen, rests, dark, prepared, owed, called, listed;
 } Slot;
 
 typedef struct {
@@ -110,9 +110,11 @@ static bool marked(const Marks marks, u32 k) { return k < FIGURES_MOST && marks[
 
 static bool bends(u64 mesh) { return LS64(mesh + BONES) || LS64(mesh + FACES) || LS64(mesh + CLOTH); }
 
-static u32 rays_of(u64 mesh) {
-    u32 flags = LS32(mesh - FIGURE_MESH + FIGURE_FLAGS);
-    if (flags & NO_RAYS || !bends(mesh)) return 0;
+static u32 rays_of(const Slot *slot) {
+    if (!bends(slot->mesh)) return 0;
+    if (slot->listed != frame) return (u32)FOR_ALL;
+    u32 flags = LS32(slot->mesh - FIGURE_MESH + FIGURE_FLAGS);
+    if (flags & NO_RAYS) return 0;
     return flags & CHOOSY ? FOR_SPECIAL | (flags >> 10 & FOR_ARROWS) : (u32)FOR_ALL;
 }
 
@@ -127,7 +129,7 @@ static void watch(Slot *slot) {
     Box drawn_at = box_at(mesh + AXES, mesh + WHOLE_BOX), cast_at = box_at(mesh + RAY_AXES, mesh + WHOLE_BOX);
     V ball = ball_of(&drawn_at), other = ball_of(&cast_at), apart = other - ball;
     u32 at = __atomic_fetch_add(&watched_count, 1, __ATOMIC_RELAXED);
-    watched[at] = (u16)(slot - slots), watched_rays[at] = rays_of(mesh);
+    watched[at] = (u16)(slot - slots), watched_rays[at] = rays_of(slot);
     for (u32 k = 0; k < 3; ++k) balls[k][at] = ball[k];
     balls[3][at] = fmaxf(ball[3], sqrtf(dot3(apart, apart)) + other[3]);
 }
@@ -149,8 +151,11 @@ static bool choose(Slot *slot) {
 
 static void choose_figures(u64 figures) {
     memset(resting, 0, sizeof resting);
-    for (u32 k = 0; k < count_of(figures); ++k)
-        if (!choose(slot_make(mesh_of(figures, k)))) mark(resting, k);
+    for (u32 k = 0; k < count_of(figures); ++k) {
+        Slot *slot = slot_make(mesh_of(figures, k));
+        slot->listed = frame;
+        if (!choose(slot)) mark(resting, k);
+    }
 }
 
 static void choose_dark(u64 figures) {
