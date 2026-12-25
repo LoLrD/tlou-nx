@@ -77,7 +77,7 @@ Pack opened(const char *path) {
     u64 size = (u64)lseek(found.file, 0, SEEK_END);
     if (good && size == found.head.bytes) return found;
     if (good) say("shaders: %s is cut short, %llu of %llu KB", path, size >> 10, found.head.bytes >> 10);
-    else say("shaders: %s has another layout", path);
+    else say("shaders: %s has another layout, this program reads entries of " PACK_TEXT(PACK_ENTRY) " bytes", path);
     close(found.file);
     return Pack();
 }

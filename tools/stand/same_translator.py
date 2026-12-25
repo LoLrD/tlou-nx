@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 MOVE = re.compile(r"\bmov\tx(\d+), #(-?\w+)")
 MOVE_PART = re.compile(r"\bmovk\tx(\d+), #(\w+)(?:, lsl #(\d+))?")
 MARK = re.compile(rb"([0-9a-f]{32})-f\d(?:-[0-9a-f]{8})?")
+ENTRY = re.compile(rb"this program reads entries of (\d+) bytes")
 MARK_LENGTH = 32
 
 
@@ -25,6 +27,19 @@ def mark_in_code(elf: Path) -> str:
     return mark
 
 
+def entry_in_pack(pack: Path) -> int:
+    with pack.open("rb") as file:
+        return struct.unpack("<2I", file.read(8))[1]
+
+
+def layout_problem(elf: Path, packs: list[Path]) -> str:
+    known = ENTRY.search(elf.read_bytes())
+    if not known:
+        return f"{elf.name} does not tell the layout of the packs it reads, it is older than this check"
+    others = [f"{pack.name} has {size}" for pack in packs if (size := entry_in_pack(pack)) != int(known[1])]
+    return f"{elf.name} reads packs with entries of {int(known[1])} bytes, {', '.join(others)}: they are of different batches" if others else ""
+
+
 def problem_of(elf: Path, packs: list[Path]) -> str:
     build = mark_in_code(elf) or ", ".join({mark.decode() for mark in MARK.findall(elf.read_bytes())})
     if len(build) != MARK_LENGTH:
@@ -36,6 +51,8 @@ def problem_of(elf: Path, packs: list[Path]) -> str:
                 "Run tools/shaders/pack.sh, tools/mac/build.sh switch and link.sh in one folder")
     if any(MARK.search(other)[0] != MARK.search(small)[0] for other in others):
         return "the pack for the card and the pack of the program were not made together, the game would leave the first one out"
+    if problem := layout_problem(elf, packs):
+        return problem
     program = elf.with_suffix(".nro")
     if program.exists() and small not in program.read_bytes():
         return f"{program.name} holds another shader pack than {packs[0].name}"
