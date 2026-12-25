@@ -19,6 +19,8 @@ struct Seen {
 void sent_start(bool keep);
 bool sent_kept(void);
 u64 sent_now(void);
+void sent_taken(u64 end);
+u64 sent_most(void);
 const Sent *sent_piece(u64 index);
 const u32 *sent_copy(const Sent &piece);
 u32 sent_changed(const Sent &piece);

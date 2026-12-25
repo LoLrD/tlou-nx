@@ -21,7 +21,7 @@ struct Damage {
 };
 
 Sent pieces[PIECES];
-u64 made, words;
+u64 made, taken, most, words;
 u32 *copies, told;
 
 void keep(Sent &piece) {
@@ -121,6 +121,8 @@ void sent_start(bool keep) {
 
 bool sent_kept(void) { return copies; }
 u64 sent_now(void) { return __atomic_load_n(&made, __ATOMIC_ACQUIRE); }
+void sent_taken(u64 end) { __atomic_store_n(&taken, end, __ATOMIC_RELEASE); }
+u64 sent_most(void) { return __atomic_load_n(&most, __ATOMIC_RELAXED); }
 
 const Sent *sent_piece(u64 index) { return index < sent_now() && sent_now() - index < PIECES ? &pieces[index % PIECES] : nullptr; }
 
@@ -206,4 +208,6 @@ extern "C" void commands_sent(u64 at, u32 count, u32 flags) {
     piece = {at, nullptr, 0, count, flags, false};
     if (copies) keep(piece);
     __atomic_store_n(&made, made + 1, __ATOMIC_RELEASE);
+    u64 waiting = made - __atomic_load_n(&taken, __ATOMIC_ACQUIRE);
+    if (waiting > most) __atomic_store_n(&most, waiting, __ATOMIC_RELAXED);
 }

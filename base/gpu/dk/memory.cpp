@@ -270,6 +270,7 @@ void batch_finish(Batch *batch) {
         if (label.signal) gpu_event(label.event);
     }
     gpu_labels_done((u32)batch->labels.size());
+    sent_taken(batch->end_sent);
     sent_check(batch->number, batch->first_sent, batch->end_sent);
     if (Seen seen = seen_of(batch); seen.size) sent_seen(batch->number, batch->first_sent, batch->end_sent, seen);
     for (const Block &block : batch->extra) dkMemBlockDestroy(block.memory);
@@ -817,7 +818,7 @@ void render_print(void) {
     u64 busy = render_busy(), now = host_now(), frames = std::max<u64>(frame_number - before_frame, 1);
     if (before_time) say("frame time %.1f ms, GPU busy %.1f ms, %llu batches a frame", (double)(now - before_time) / 1e6 / (double)frames, (double)(busy - before_busy) / 1e6 / (double)frames, (batch_number - before_batch) / frames);
     before_busy = busy, before_time = now, before_batch = batch_number, before_frame = frame_number;
-    if (u32 waits = system_full_waits()) say("GPU queue: %u waits of a millisecond for a place in it", waits);
+    say("GPU queue: at most %llu pieces of commands on their way at once, %u waits of a millisecond for a place", sent_most(), system_full_waits());
     say("GPU memory: %llu MB of images in %zu blocks, %llu arenas, %llu game chunks mapped, %u image views, %u samplers, batch %llu, done %llu", image_bytes >> 20, image_blocks.size(), arena_count, mapped_chunks,
         descriptor_next, sampler_next, batch_number, batch_done());
     shaders_print();
