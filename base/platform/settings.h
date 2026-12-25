@@ -59,6 +59,7 @@ extern "C" {
     X(SYSTEM, CONTROLLER_SPEAKER, SWITCH, "0", "Tell the game that the controller has a speaker, off brings the sounds meant for it to the main output") \
     X(SYSTEM, FAST_PITCH, SWITCH, "1", "Change the pitch of a sound with vector instructions and copy the sounds that keep their own, the samples are the same") \
     X(SYSTEM, CHANGED_VOICES, SWITCH, "1", "Look only at the voices something changed in, not at every voice the game may have") \
+    X(SYSTEM, QUIET_EFFECTS, SWITCH, "1", "Let a sound effect rest while it hears silence and its own echo has faded") \
     X(SYSTEM, LAZY_PICTURES, SWITCH, "1", "Switch: leave the memory below a picture alone until the game or the GPU writes to it") \
     X(SYSTEM, SQUEEZE_TARGETS, SWITCH, "0", "Switch: let the GPU keep the colour pictures the game draws into compressed, off when the picture has spots or squares") \
     X(SYSTEM, SKIP_LEVEL_FROM, NUMBER, "512", "Switch: compressed textures of this size and larger lose their top level, 0 keeps it") \
