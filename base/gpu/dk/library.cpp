@@ -45,9 +45,11 @@ std::vector<u32> by_whole, by_name;
 Shelf always, shelves[SHELVES];
 u32 guard, asked, wanted = NOTHING, reading = NOTHING;
 bool ready;
-u64 late_count, late_bytes, late_time;
+u64 reading_asked, late_count, late_bytes, late_time;
 
-bool fits(const PackProgram &program) { return !program.scene || program.scene == __atomic_load_n(&gpu_scene, __ATOMIC_RELAXED); }
+u32 scene_now(void) { return __atomic_load_n(&gpu_scene, __ATOMIC_ACQUIRE); }
+
+bool fits(const PackProgram &program, u32 scene) { return !program.scene || program.scene == scene; }
 
 template <u64 PackProgram::*key>
 void sort(std::vector<u32> &order) {
@@ -61,7 +63,7 @@ std::vector<const PackProgram *> matching(const std::vector<u32> &order, u64 wan
     std::vector<const PackProgram *> found;
     auto at = std::lower_bound(order.begin(), order.end(), wanted, [](u32 one, u64 value) { return programs[one].*key < value; });
     for (; at != order.end() && programs[*at].*key == wanted; ++at)
-        if (programs[*at].stage == stage && fits(programs[*at])) found.push_back(&programs[*at]);
+        if (programs[*at].stage == stage && fits(programs[*at], scene_now())) found.push_back(&programs[*at]);
     return found;
 }
 
@@ -102,10 +104,10 @@ void choose_pack(void) {
 
 const char *name_of(u32 level) { return level == ALWAYS ? "of every level" : pack.head.levels[level]; }
 
-bool shelf_fill(Shelf &shelf, u32 level) {
+bool shelf_fill(Shelf &shelf, u32 level, u32 scene) {
     std::vector<const PackProgram *> members;
     for (const PackProgram &program : programs)
-        if ((fits(program) || program.scene == pack.head.scene) && (level == ALWAYS ? !program.levels : program.levels >> level & 1)) members.push_back(&program), shelf.size += program.packed;
+        if ((fits(program, scene) || program.scene == pack.head.scene) && (level == ALWAYS ? !program.levels : program.levels >> level & 1)) members.push_back(&program), shelf.size += program.packed;
     shelf.level = level;
     std::unique_ptr<u8[]> piece(new (std::nothrow) u8[PIECE + GAP]);
     shelf.data.reset(new (std::nothrow) u8[shelf.size]);
@@ -134,6 +136,7 @@ u32 level_take(Shelf **place) {
     lock_take(&guard);
     u32 level = reading = wanted;
     wanted = NOTHING;
+    reading_asked = host_now();
     Shelf old;
     if (level != NOTHING) {
         *place = std::min_element(shelves, shelves + SHELVES, [](const Shelf &a, const Shelf &b) { return a.used < b.used; });
@@ -145,15 +148,18 @@ u32 level_take(Shelf **place) {
 }
 
 void level_read(Shelf *place, u32 level) {
-    u64 began = host_now();
-    Shelf fresh;
-    bool good = shelf_fill(fresh, level);
-    fresh.used = host_now();
-    if (good) say("shaders: level %s, %zu programs, %llu KB read in %llu ms", name_of(level), fresh.places.size(), fresh.size >> 10, (fresh.used - began) / 1000000);
-    lock_take(&guard);
-    *place = std::move(fresh);
-    reading = NOTHING;
-    lock_give(&guard);
+    for (bool placed = false; !placed;) {
+        u64 began = host_now();
+        u32 scene = scene_now();
+        Shelf fresh;
+        bool good = shelf_fill(fresh, level, scene);
+        if (good) say("shaders: level %s, %zu programs, %llu KB read in %llu ms", name_of(level), fresh.places.size(), fresh.size >> 10, (host_now() - began) / 1000000);
+        lock_take(&guard);
+        placed = scene == scene_now();
+        fresh.used = reading_asked;
+        if (placed) *place = std::move(fresh), reading = NOTHING;
+        lock_give(&guard);
+    }
 }
 
 void reader(void *unused) {
@@ -195,7 +201,7 @@ void library_start(void) {
     read_at(sizeof pack.head + programs.size() * sizeof(PackProgram), dictionary.data(), dictionary.size());
     sort<&PackProgram::whole>(by_whole);
     sort<&PackProgram::hash>(by_name);
-    shelf_fill(always, ALWAYS);
+    shelf_fill(always, ALWAYS, scene_now());
     if (!host_thread_start(reader, NULL, 256 << 10, "shader reader", HOST_PRIORITY_WORKER, HOST_ANY_CORE)) stop("cannot start the shader reader");
     say("shaders: %llu variants of %u programs, %zu of them always in memory, %llu KB", pack.head.variants, pack.head.programs, always.places.size(), always.size >> 10);
     __atomic_store_n(&ready, true, __ATOMIC_RELEASE);
@@ -241,6 +247,7 @@ extern "C" void render_archive_read(const char *path, u64 at) {
     if (level == NOTHING) return;
     lock_take(&guard);
     bool known = level == reading || level == wanted;
+    if (level == reading) reading_asked = host_now();
     for (Shelf &shelf : shelves)
         if (shelf.level == level) shelf.used = host_now(), known = true;
     if (!known) wanted = level;
@@ -252,13 +259,14 @@ extern "C" void render_archive_read(const char *path, u64 at) {
 
 void library_scene(void) {
     for (Shelf *shelf : {&always, &shelves[0], &shelves[1]}) {
+        lock_take(&guard);
         u32 level = shelf->level;
+        lock_give(&guard);
         if (level == NOTHING) continue;
         Shelf fresh;
-        shelf_fill(fresh, level);
-        fresh.used = shelf->used;
+        shelf_fill(fresh, level, scene_now());
         lock_take(&guard);
-        *shelf = std::move(fresh);
+        if (shelf->level == level) fresh.used = shelf->used, std::swap(*shelf, fresh);
         lock_give(&guard);
     }
 }

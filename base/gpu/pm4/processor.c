@@ -373,7 +373,7 @@ static void watch_scene(void) {
 
 static void change_scene(u32 scene) {
     if (scene == gpu_scene) return;
-    gpu_scene = scene;
+    __atomic_store_n(&gpu_scene, scene, __ATOMIC_RELEASE);
     say("scene: %ux%u", scene >> 16, scene & 0xFFFF);
     if (rendering) render_scene();
 }
