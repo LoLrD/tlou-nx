@@ -21,7 +21,7 @@ Filled filled;
 namespace {
 
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
-constexpr u32 PAUSE = 7, QUEUE_ROOM = 1 << 20;
+constexpr u32 PAUSE = 7, QUEUE_ROOM = 4 << 20, QUEUE_JOBS = 4096;
 constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, BOUNDLESS = 1 << 20;
 
 struct Label {
@@ -687,7 +687,7 @@ bool render_start(void) {
     way.commandMemorySize = QUEUE_ROOM;
     way.flushThreshold = 1 << 17;
     way.perWarpScratchMemorySize = PACK_SCRATCH;
-    way.maxConcurrentComputeJobs = 1024;
+    way.maxConcurrentComputeJobs = QUEUE_JOBS;
     queue = dkQueueCreate(&way);
     if (!queue) return false;
     if (DkMemBlock block = (DkMemBlock)system_queue_commands(queue, QUEUE_ROOM)) {
