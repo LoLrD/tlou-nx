@@ -250,6 +250,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     if (late.wanted()) late_launch();
     if (copy.size && filled.copied(copy.from, copy.size, &fill.value)) tables = true, fill.at = copy.to, fill.size = copy.size, fill.whole = true;
     if (late.put_off(stage, groups)) return;
+    if (late.wanted()) late_launch();
     tables = tables && skips && fill.whole;
     if (tables && filled.holds(fill.at, fill.size, fill.value)) return images_written(fill.at, fill.size), images_fill(fill);
     DkGpuAddr indirect = 0;

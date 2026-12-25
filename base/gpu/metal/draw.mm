@@ -300,7 +300,7 @@ void late_launch(void) {
 
 void noise(const Stage &stage) {
     static const bool wanted = option(SET_LATE_NOISE);
-    if (!wanted) return;
+    if (!wanted || !gpu_shader_skin(stage.shader->info.pgm_hash)) return;
     static std::vector<float> values;
     while (values.size() < 65536) values.push_back((float)(rand() % 20000) / 100.0f - 100.0f);
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
@@ -448,6 +448,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (late.wanted()) late_launch();
         if (copy.size && filled.copied(copy.from, copy.size, &fill.value)) tables = true, fill.at = copy.to, fill.size = copy.size, fill.whole = true;
         if (late.put_off(stage, groups)) return noise(stage);
+        if (late.wanted()) late_launch();
         tables = tables && skips && fill.whole;
         if (tables && filled.holds(fill.at, fill.size, fill.value)) return images_written(fill.at, fill.size), images_fill(fill);
         if (copy.size) guest_copying(copy.to, copy.from, copy.size);

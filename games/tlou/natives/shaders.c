@@ -2,7 +2,7 @@
 #include "../../../base/gpu/shader/edit.h"
 
 enum { COPY_WORDS = 0x82C46B8B, COPY_FEW_WORDS = 0x3F8BAC22, COUNT = 6, FILL = 0x3F8640E, FILL_BYTES = 8, VALUE = 4 };
-enum { DEPTH_BLUR_FIRST = 0xE772672A, DEPTH_BLUR_ACROSS = 0x1C79578B, DEPTH_BLUR_DOWN = 0x0506B946, CLOTH_64 = 0x4DDCC090 };
+enum { DEPTH_BLUR_FIRST = 0xE772672A, DEPTH_BLUR_ACROSS = 0x1C79578B, DEPTH_BLUR_DOWN = 0x0506B946, CLOTH_64 = 0x4DDCC090, CLOTH_128 = 0x106BEAFD, CLOTH_256 = 0x12C24522 };
 
 const ShaderEdit shader_edits[] = {{0x42CB16A5, 69, 0x00060010, 0x00060F10}};
 const u32 shader_edit_count = sizeof shader_edits / sizeof *shader_edits;
@@ -14,6 +14,13 @@ const SkinShader *gpu_shader_skin(u64 hash) {
         {0x951B339E, 0, 1, 2, 4, 1, 1, {3}},
         {0x45DF1F62, 0, 1, 5, 8, 2, 3, {6, 7, 4}},
     };
+    for (u32 k = 0; k < sizeof list / sizeof *list; ++k)
+        if (list[k].hash == hash) return &list[k];
+    return NULL;
+}
+
+const ClothShader *gpu_shader_cloth(u64 hash) {
+    static const ClothShader list[] = {{CLOTH_128, 6, 26}, {CLOTH_256, 6, 26}};
     for (u32 k = 0; k < sizeof list / sizeof *list; ++k)
         if (list[k].hash == hash) return &list[k];
     return NULL;

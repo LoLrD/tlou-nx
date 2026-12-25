@@ -20,14 +20,14 @@ template <typename Stage>
 class Late {
     static constexpr u32 ALONE = 8, ALONE_SOONER = 64, MOST_BUFFERS = 10, MOST_BONES = 32, BONE_SIZE = 48, BONE_SHIFT = 22, MANY = 65536, SHELVES = 40;
     static constexpr u32 PAGE = 12, PAGES = 1 << 14, HITS = 256, FEW_PAGES = 16;
-    static constexpr u64 KEEP = 60, KEEP_SOONER = 4, LIFE = 1;
+    static constexpr u64 KEEP = 60, KEEP_SOONER = 4, KEEP_CLOTH = 4, LIFE = 1, REST = 4;
 
     struct Piece {
         Stage stage;
         u32 groups[4];
         LateRange counts, positions, weights, out;
         std::vector<u8> moving[SKIN_MOVES];
-        u64 key, frame, print, moving_at[SKIN_MOVES], *drawn;
+        u64 key, frame, print, moving_at[SKIN_MOVES], moving_size[SKIN_MOVES], *drawn;
         u32 tables, moves, shelf;
         bool waits, called, dropped, placed;
 
@@ -39,17 +39,29 @@ class Late {
         u32 count;
     };
 
+    struct Cloth {
+        Stage stage;
+        u32 groups[4];
+        LateRange out;
+        u64 key, frame, phase;
+        bool waits;
+
+        bool meets(u64 at, u64 size) const { return at < out.at + out.size && at + size > out.at; }
+    };
+
     using Pieces = std::map<u64, Piece *>;
     Pieces pieces;
     std::vector<typename Pieces::node_type> nodes;
     std::vector<Piece *> spare[SHELVES], called;
+    std::vector<Cloth *> cloths, spare_cloths, called_cloths;
+    std::unordered_map<u64, u64> worn;
     std::vector<LateRange> writing;
     std::unordered_map<u64, u64> drawn;
     std::unordered_map<u64, Copies> copies;
     std::vector<u16> pages = std::vector<u16>(PAGES);
     std::vector<u8> numbers, loads;
     Piece *hits[HITS] = {};
-    u64 low = ~0ull, high = 0;
+    u64 low = ~0ull, high = 0, cloth_low = ~0ull, cloth_high = 0;
     u32 alone = 0, made = 0;
 
     static u64 ends(const void *bytes, u64 size) {
@@ -83,7 +95,7 @@ class Late {
     bool bones_fit(const Piece &piece) const {
         const u32 *counted = (const u32 *)numbers.data(), *weighed = (const u32 *)loads.data();
         u64 bones = ~0ull;
-        for (u32 k = 0; k < piece.tables; ++k) bones = bones < piece.moving[k].size() / BONE_SIZE ? bones : piece.moving[k].size() / BONE_SIZE;
+        for (u32 k = 0; k < piece.tables; ++k) bones = bones < piece.moving_size[k] / BONE_SIZE ? bones : piece.moving_size[k] / BONE_SIZE;
         for (u64 k = 0; k < numbers.size() / 8; ++k) {
             u32 count = counted[2 * k], from = counted[2 * k + 1];
             if (count > MOST_BONES || from + 4ull * count > loads.size()) return false;
@@ -102,7 +114,7 @@ class Late {
         if (print_of(numbers.data(), piece) != piece.print || !bones_fit(piece)) return false;
         piece.stage.held[0] = {piece.counts.at, &numbers};
         piece.stage.held[1] = {piece.weights.at, &loads};
-        for (u32 k = 0; k < SKIN_MOVES; ++k) piece.stage.held[2 + k] = {piece.moving_at[k], k < piece.moves ? &piece.moving[k] : nullptr};
+        for (u32 k = 0; k < SKIN_MOVES; ++k) piece.stage.held[2 + k] = {piece.moving_at[k], k < piece.moves && !piece.moving[k].empty() ? &piece.moving[k] : nullptr};
         return true;
     }
 
@@ -163,7 +175,31 @@ class Late {
         else ++alone, ++made_alone, call(piece);
     }
 
+    bool is_made(const LateRange &range) const {
+        return range.at < cloth_high && range.at + range.size > cloth_low && first_of(range);
+    }
+
+    const Cloth *first_of(const LateRange &out) const {
+        for (const Cloth *cloth : cloths)
+            if (cloth->frame == gpu_frame && cloth->meets(out.at, out.size)) return cloth;
+        return nullptr;
+    }
+
+    void wear(u64 at, u64 size) {
+        if (at >= cloth_high || at + size <= cloth_low) return;
+        for (Cloth *cloth : cloths) {
+            if (!cloth->meets(at, size)) continue;
+            worn[cloth->key] = gpu_frame;
+            if (!cloth->waits || cloth->frame < gpu_frame) continue;
+            cloth->waits = false;
+            ++cloth_worn;
+            called_cloths.push_back(cloth);
+        }
+    }
+
     void call(Piece *piece) {
+        for (u32 k = 0; k < piece->moves; ++k)
+            if (piece->moving[k].empty()) wear(piece->moving_at[k], piece->moving_size[k]);
         piece->waits = false;
         piece->called = true;
         called.push_back(piece);
@@ -188,8 +224,8 @@ class Late {
         for (u32 k = 0; k < skin.moves; ++k) {
             const LateRange &range = ranges[skin.moving[k]];
             latest[k] = (const u8 *)guest_latest(range.at, range.size);
-            readable = readable && latest[k];
-            moving += range.size;
+            if (is_made(range)) latest[k] = nullptr;
+            else readable = readable && latest[k], moving += range.size;
         }
         ++seen;
         Copies &copy = copies[positions.at];
@@ -205,7 +241,8 @@ class Late {
         put(piece);
         low = low < out.at ? low : out.at;
         high = high > piece->end() ? high : piece->end();
-        if (!piece->waits) return false;
+        for (u32 k = 0; k < skin.moves && !waits; ++k) wear(ranges[skin.moving[k]].at, ranges[skin.moving[k]].size);
+        if (!waits) return false;
         ++left;
         piece->stage = stage;
         memcpy(piece->groups, groups, sizeof piece->groups);
@@ -215,19 +252,59 @@ class Late {
         piece->tables = skin.tables;
         piece->moves = skin.moves;
         for (u32 k = 0; k < skin.moves; ++k) {
-            piece->moving[k].assign(latest[k], latest[k] + ranges[skin.moving[k]].size);
-            piece->moving_at[k] = ranges[skin.moving[k]].at;
+            const LateRange &range = ranges[skin.moving[k]];
+            piece->moving[k].clear();
+            if (latest[k]) piece->moving[k].assign(latest[k], latest[k] + range.size);
+            piece->moving_at[k] = range.at;
+            piece->moving_size[k] = range.size;
         }
         piece->print = print_of((const void *)counts.at, *piece);
         return true;
     }
 
+    bool put_off_cloth(const Stage &stage, const u32 *groups, const ClothShader &shader) {
+        LateRange out, state;
+        if (!range_of(stage, shader.out, &out) || !range_of(stage, shader.state, &state)) return false;
+        if (spare_cloths.empty()) spare_cloths.push_back(new Cloth());
+        Cloth *cloth = spare_cloths.back();
+        spare_cloths.pop_back();
+        cloth->out = out;
+        cloth->key = state.at;
+        cloth->frame = gpu_frame;
+        const Cloth *first = first_of(out);
+        bool idle = worn.try_emplace(state.at, gpu_frame).first->second + KEEP_CLOTH < gpu_frame;
+        cloth->phase = first ? first->phase : state.at >> 8;
+        cloth->waits = first ? first->waits : idle && (gpu_frame + cloth->phase) % REST;
+        cloth_kept += idle && !cloth->waits;
+        cloths.push_back(cloth);
+        cloth_low = cloth_low < out.at ? cloth_low : out.at;
+        cloth_high = cloth_high > out.at + out.size ? cloth_high : out.at + out.size;
+        ++cloth_seen;
+        if (!cloth->waits) return false;
+        cloth->stage = stage;
+        memcpy(cloth->groups, groups, sizeof cloth->groups);
+        return true;
+    }
+
+    static bool range_of(const Stage &stage, u32 number, LateRange *range) {
+        u32 words[4];
+        gcn_buffer_desc about;
+        if (number >= stage.shader->buffers.size() || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, number, stage.flat.data(), stage.code, words)) return false;
+        gcn_decode_buffer(words, &about);
+        *range = {about.base_address, about.size_bytes};
+        return about.size_bytes && guest_present(about.base_address, about.size_bytes);
+    }
+
 public:
+    u64 cloth_seen = 0, cloth_worn = 0, cloth_kept = 0, cloth_rested = 0;
     u64 seen = 0, left = 0, made_alone = 0, made_together = 0, made_before = 0, together = 0, thrown = 0, closed = 0, cut = 0;
 
     bool put_off(const Stage &stage, const u32 *groups) {
         static const bool on = option(SET_LATE_SKINNING);
+        static const bool cloth_on = option(SET_LATE_CLOTH);
         const SkinShader *skin = on && groups ? gpu_shader_skin(stage.shader->info.pgm_hash) : nullptr;
+        const ClothShader *cloth = on && cloth_on && groups && !skin ? gpu_shader_cloth(stage.shader->info.pgm_hash) : nullptr;
+        if (cloth) return put_off_cloth(stage, groups, *cloth);
         if (!skin) return false;
         LateRange ranges[MOST_BUFFERS];
         u32 count = 0;
@@ -243,7 +320,8 @@ public:
         return count == skin->out + 1 && add(stage, groups, *skin, ranges);
     }
 
-    void read(u64 at, u64 size) {
+    void read(u64 at, u64 size, bool wears = true) {
+        if (wears) wear(at, size);
         if (!size || at >= high || at + size <= low) return;
         Piece *&hit = hits[(at >> PAGE) % HITS];
         if (hit && hit->placed && at >= hit->out.at && at + size <= hit->end()) return seen_drawn(hit);
@@ -262,7 +340,8 @@ public:
     }
 
     void uses(const Stage &stage, bool whole) {
-        if (!stage.shader || !high) return;
+        if (!stage.shader || !(high || cloth_high)) return;
+        bool skin = gpu_shader_skin(stage.shader->info.pgm_hash), cloth = gpu_shader_cloth(stage.shader->info.pgm_hash);
         writing.clear();
         for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
             const gcn_buffer_binding &binding = stage.shader->buffers[k];
@@ -271,15 +350,19 @@ public:
             if (binding.type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
             gcn_decode_buffer(words, &about);
             if (binding.is_written) writing.push_back({about.base_address, about.size_bytes});
-            if (binding.is_read || !binding.is_written) read(about.base_address, about.size_bytes);
+            if (skin && is_made({about.base_address, about.size_bytes})) continue;
+            if (binding.is_read || !binding.is_written) read(about.base_address, about.size_bytes, !cloth);
         }
         for (const LateRange &range : writing) wrote(range.at, range.size, whole);
     }
 
-    bool wanted(void) const { return !called.empty(); }
+    bool wanted(void) const { return !called.empty() || !called_cloths.empty(); }
 
     template <typename Send>
     void launch(Send send) {
+        std::vector<Cloth *> first;
+        first.swap(called_cloths);
+        for (Cloth *cloth : first) send(cloth->stage, cloth->groups);
         std::vector<Piece *> list;
         list.swap(called);
         for (Piece *piece : list) {
@@ -303,12 +386,26 @@ public:
     }
 
     void print(void) const {
+        if (cloth_seen) say("late cloth: %llu runs asked, %llu left out, %llu run just before a reader, %llu run to keep up", cloth_seen, cloth_rested, cloth_worn, cloth_kept);
         if (seen) say("late skinning: %llu of %llu pieces left for later, %llu made one by one, %llu more in %llu goes at once, %llu before a write over them, %llu thrown away, %llu asked after their frame, %llu passes cut; %llu KB kept in %u pieces", left, seen, made_alone, made_together, together, made_before, thrown, closed, cut, room() >> 10, made);
     }
 
     void frame(void) {
         alone = 0;
         if (copies.size() > MANY) copies.clear();
+        cloth_low = ~0ull, cloth_high = 0;
+        for (size_t k = 0; k < cloths.size();) {
+            Cloth *cloth = cloths[k];
+            if (cloth->frame + LIFE < gpu_frame) {
+                cloth_rested += cloth->waits;
+                spare_cloths.push_back(cloth);
+                cloths.erase(cloths.begin() + (ptrdiff_t)k);
+                continue;
+            }
+            cloth_low = cloth_low < cloth->out.at ? cloth_low : cloth->out.at;
+            cloth_high = cloth_high > cloth->out.at + cloth->out.size ? cloth_high : cloth->out.at + cloth->out.size;
+            ++k;
+        }
         bool forgets = drawn.size() > MANY;
         if (forgets) drawn.clear();
         low = ~0ull, high = 0;

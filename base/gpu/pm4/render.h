@@ -39,6 +39,11 @@ typedef struct {
     u32 points, step, matrix;
 } FarShader;
 
+typedef struct {
+    u64 hash;
+    u32 out, state;
+} ClothShader;
+
 extern u64 gpu_frame;
 
 bool render_start(void);
@@ -64,6 +69,7 @@ void gpu_labels_done(u32 count);
 u32 gpu_shader_copies(u64 hash, const u32 *user);
 u32 gpu_shader_fills(u64 hash, const u32 *user, u32 *value);
 const SkinShader *gpu_shader_skin(u64 hash);
+const ClothShader *gpu_shader_cloth(u64 hash);
 const FarShader *gpu_shader_far(u64 hash);
 bool gpu_shader_lone(u64 hash);
 

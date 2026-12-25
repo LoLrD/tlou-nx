@@ -48,7 +48,8 @@ that exists, so there is a moment without `<NAME>`; the next start finishes the 
 - `base/gpu/pm4` decodes the PS4 command buffers. Labels, waits and writes of the command processor live here, and so does
   `hazards.h`: a call waits for earlier ones only if it reads or writes what they wrote. `late.h` keeps back the skinning of
   meshes nobody has read for four frames and runs it when somebody does, with the rest of the same body; without `LATE_SOONER`
-  it waits sixty frames and runs one mesh at a time.
+  it waits sixty frames and runs one mesh at a time. Cloth whose joints nobody read for four frames
+  moves in every fourth frame only, or right before somebody reads them.
 - `base/gpu/dk` and `base/gpu/metal` have the same files with the same meaning:
 
 | File | What it does |
