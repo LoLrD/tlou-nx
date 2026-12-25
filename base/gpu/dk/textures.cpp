@@ -338,6 +338,7 @@ bool fits(const Image *image, const Surface &wanted, const Level &level, bool de
 }
 
 void resize(Image *image, const Surface &wanted) {
+    image->used = frame_number;
     Image before = *image;
     image->surface.width = wanted.width;
     image->surface.height = wanted.height;
@@ -421,7 +422,8 @@ Place find(u64 address, const Surface &wanted, DkImageFormat format, bool depth,
     bytes_total += bytes;
     ++made;
     image->used = frame_number;
-    if (access == READ || touched_last(address, bytes) == 0) load(image);
+    bool array = depth && wanted.layers > 1;
+    if (access == READ || (!array && touched_last(address, bytes) == 0)) load(image);
     else image->print = fingerprint(address, bytes), image->order = work_order, image->checked = frame_number;
     return {image, 0};
 }
@@ -694,17 +696,19 @@ Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height) {
     surface.height = depth.Height();
     if (height < surface.height && height + 128 > surface.height) surface.height = height;
     surface.depth = surface.levels = 1;
-    surface.layers = registers.depth_view.slice_start + 1;
+    surface.layers = std::max<u32>(registers.depth_view.slice_start + 1, game_layers(depth.DepthAddress(), surface.pitch));
     surface.bits = half ? 16 : 32;
     surface.tile_mode = depth.z_info.tile_mode_index;
     DkImageFormat format = stencil ? DkImageFormat_ZF32_X24S8 : half ? DkImageFormat_Z16 : DkImageFormat_ZF32;
     if (stencil && half) return nullptr;
+    u64 before = made;
     Image *image = find(depth.DepthAddress(), surface, format, true, false, WRITE).image;
     if (!image) return nullptr;
     if (stencil && !has_stencil(image->format)) {
         retire(image);
         image = find(depth.DepthAddress(), surface, format, true, false, WRITE).image;
     }
+    if (made != before && surface.layers > 1) image->empty = registers.depth_clear, layers_empty(image);
     image->used = frame_number;
     if (stencil) stencil_place(image, depth.StencilAddress());
     return image;
@@ -748,6 +752,7 @@ bool images_copy(u64 to, u64 from, u64 size) {
         if (image->on_gpu && image->address == from && image->bytes <= size && (!source || image->order > source->order)) source = image;
     });
     if (!source || source->order < touched_last(from, source->bytes)) return false;
+    source->used = frame_number;
     Image *target = find(to, source->surface, source->format, source->is_depth, true, WRITE).image;
     if (!target || target == source || target->format != source->format) return false;
     barrier_wanted();
@@ -846,6 +851,13 @@ static void squeezed_print(void) {
     u64 bytes = 0;
     for (auto &[at, image] : images) targets += image->is_target, count += image->squeezed, bytes += image->squeezed ? image->room.size : 0;
     say("compressed targets: %u of %u, %llu MB, %zu left alone because shaders write to them", count, targets, bytes >> 20, loose.size());
+}
+
+void images_spare(void) {
+    std::vector<Image *> idle;
+    for (auto &[at, image] : images)
+        if (!image->on_gpu && image->used + 1 < frame_number) idle.push_back(image);
+    for (Image *image : idle) retire(image);
 }
 
 void images_print(void) {

@@ -20,6 +20,7 @@
 extern "C" {
 void say(const char *format, ...) __attribute__((format(printf, 1, 2)));
 _Noreturn void stop(const char *format, ...) __attribute__((format(printf, 1, 2)));
+u32 game_layers(u64 address, u32 pitch);
 }
 
 struct Span {
@@ -172,5 +173,6 @@ DkImageFormat color_format(AmdGpu::DataFormat data, AmdGpu::NumberFormat number)
 void images_written(u64 at, u64 size);
 void images_filled(u64 at, u64 size, u32 value);
 void images_print(void);
+void images_spare(void);
 
 void frame_end(const Screen *screen);

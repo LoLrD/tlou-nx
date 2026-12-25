@@ -72,6 +72,7 @@ struct ImageBlock {
     DkMemBlock memory;
     u32 size;
     std::vector<Range> free;
+    bool fresh;
 };
 
 DkQueue queue;
@@ -98,7 +99,7 @@ u64 batch_began;
 constexpr u64 FLYING = 64;
 u8 *mapped;
 SystemMap *maps;
-u64 mapped_chunks, image_bytes, arena_count;
+u64 mapped_chunks, image_bytes, arena_count, short_times;
 bool lists_known, light_cache;
 constexpr u32 PASSED = 2 * sizeof(Stamp), LOOKED = 3 * sizeof(Stamp), SAMPLES = 4 * sizeof(Stamp), MOST_SAMPLES = 4096 / sizeof(Stamp) - 4;
 constexpr u32 UNCACHED = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached;
@@ -272,6 +273,18 @@ void written_drop(std::vector<Range> &written) {
     }
 }
 
+void image_blocks_drop(u32 above) {
+    std::vector<DkMemBlock> empty;
+    take(&guard);
+    for (ImageBlock &block : image_blocks) {
+        if (!block.memory || block.fresh || block.size <= above || block.free.size() != 1 || block.free[0].size != block.size) continue;
+        empty.push_back(block.memory);
+        block = {};
+    }
+    give(&guard);
+    for (DkMemBlock memory : empty) dkMemBlockDestroy(memory);
+}
+
 void batch_finish(Batch *batch) {
     batch_wait(batch);
     if (dkQueueIsInErrorState(queue)) batch_check(batch);
@@ -312,6 +325,7 @@ void batch_finish(Batch *batch) {
     u64 number = batch->number;
     idle.push_back(batch);
     give(&guard);
+    image_blocks_drop(IMAGE_BLOCK);
     __atomic_store_n(&completed, number, __ATOMIC_RELEASE);
     __atomic_add_fetch(&finished_word, 1, __ATOMIC_SEQ_CST);
     host_wake(&finished_word, true);
@@ -691,29 +705,56 @@ void render_fill(u64 to, u32 value, u64 size) {
     guest_written(to, size);
 }
 
+static bool room_find(u32 size, u32 align, Room *out) {
+    take(&guard);
+    bool found = false;
+    for (u32 k = 0; k < image_blocks.size() && !found; ++k) {
+        std::vector<Range> &free = image_blocks[k].free;
+        for (size_t n = 0; n < free.size() && !found; ++n) {
+            u64 start = (free[n].at + align - 1) / align * align, end = free[n].at + free[n].size;
+            if (start + size > end) continue;
+            Range before = {free[n].at, start - free[n].at}, after = {start + size, end - start - size};
+            free.erase(free.begin() + (std::ptrdiff_t)n);
+            if (after.size) free.insert(free.begin() + (std::ptrdiff_t)n, after);
+            if (before.size) free.insert(free.begin() + (std::ptrdiff_t)n, before);
+            image_bytes += size;
+            *out = {k, (u32)start, size};
+            found = true;
+        }
+    }
+    if (found)
+        for (ImageBlock &block : image_blocks) block.fresh = false;
+    give(&guard);
+    return found;
+}
+
+static void image_block_add(u32 size) {
+    DkMemBlock memory = block_make(size, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, MEMORY_PICTURES).memory;
+    take(&guard);
+    auto at = std::find_if(image_blocks.begin(), image_blocks.end(), [](const ImageBlock &block) { return !block.memory; });
+    if (at == image_blocks.end()) at = image_blocks.insert(at, ImageBlock{});
+    *at = {memory, size, {{0, size}}, true};
+    give(&guard);
+}
+
 Room room_take(u32 size, u32 align) {
     size = (size + 0xFFF) & ~0xFFFu;
     align = std::max(align, 0x1000u);
-    take(&guard);
-    for (int fresh = 0; fresh < 2; ++fresh) {
-        for (u32 k = 0; k < image_blocks.size(); ++k) {
-            std::vector<Range> &free = image_blocks[k].free;
-            for (size_t n = 0; n < free.size(); ++n) {
-                u64 start = (free[n].at + align - 1) / align * align, end = free[n].at + free[n].size;
-                if (start + size > end) continue;
-                Range before = {free[n].at, start - free[n].at}, after = {start + size, end - start - size};
-                free.erase(free.begin() + (std::ptrdiff_t)n);
-                if (after.size) free.insert(free.begin() + (std::ptrdiff_t)n, after);
-                if (before.size) free.insert(free.begin() + (std::ptrdiff_t)n, before);
-                image_bytes += size;
-                give(&guard);
-                return {k, (u32)start, size};
-            }
+    u32 block = std::max(size, IMAGE_BLOCK);
+    Room room;
+    for (u32 tries = 0; !room_find(size, align, &room); ++tries) {
+        if (switch_memory_spare(block)) {
+            image_block_add(block);
+        } else if (tries < 2) {
+            if (tries) images_spare();
+            render_drain();
+            ++short_times;
+        } else {
+            image_blocks_drop(0);
+            image_block_add(block);
         }
-        u32 room = std::max(size, IMAGE_BLOCK);
-        image_blocks.push_back({block_make(room, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, MEMORY_PICTURES).memory, room, {{0, room}}});
     }
-    stop("no room for an image of %u KB", size >> 10);
+    return room;
 }
 
 void room_give(Room room) {
@@ -923,7 +964,11 @@ void render_print(void) {
     if (before_time) say("frame time %.1f ms, GPU busy %.1f ms, %llu batches a frame", (double)(now - before_time) / 1e6 / (double)frames, (double)(busy - before_busy) / 1e6 / (double)frames, (batch_number - before_batch) / frames);
     before_busy = busy, before_time = now, before_batch = batch_number, before_frame = frame_number;
     say("GPU queue: at most %llu pieces of commands on their way at once, %u waits of a millisecond for a place", sent_most(), system_full_waits());
-    say("GPU memory: %llu MB of images in %zu blocks, %llu arenas, %llu game chunks mapped, %u image views, %u samplers, batch %llu, done %llu", image_bytes >> 20, image_blocks.size(), arena_count, mapped_chunks,
+    u64 blocks = 0, room = 0;
+    take(&guard);
+    for (const ImageBlock &block : image_blocks) blocks += block.size != 0, room += block.size;
+    give(&guard);
+    say("GPU memory: %llu MB of images in %llu blocks of %llu MB, short %llu times, %llu arenas, %llu game chunks mapped, %u image views, %u samplers, batch %llu, done %llu", image_bytes >> 20, blocks, room >> 20, short_times, arena_count, mapped_chunks,
         descriptor_next, sampler_next, batch_number, batch_done());
     shaders_print();
     images_print();

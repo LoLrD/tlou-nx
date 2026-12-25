@@ -76,6 +76,7 @@ void game_patch(u8 *image);
 const u8 *game_image(void);
 void game_report(void);
 void game_memory_print(void);
+u32 game_layers(u64 address, u32 pitch);
 void memory_start(void);
 void files_start(void);
 void clock_start(void);

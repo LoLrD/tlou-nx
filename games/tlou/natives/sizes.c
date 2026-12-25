@@ -7,6 +7,7 @@
 #include "../../../base/runtime/measure.h"
 
 enum { COLOURS = 182, COLOUR = 0x58, COLOUR_SIZE = 0x44, DEPTHS = 26, DEPTH = 0x60, DEPTH_SIZE = 0x4C, SIZE_BYTES = 12, DEPTHS_AT = COLOURS * COLOUR, FIELDS_AT = 0x7A44, FIELDS = 12, TABLE = 0x7A58 };
+enum { TARGETS = 0x17A1290, ADDRESS_HIGH = 0x3F, PITCH_SHIFT = 13, PITCH_MASK = 0x3FFF };
 enum { HEAPS = 0x1512C28, HEAP_COUNT = 0x44, HEAP_STATE = 0x50, SCREEN_DEPTH = 0x19, SETS = 7, STEPS = 256 };
 
 typedef struct {
@@ -29,6 +30,17 @@ static Set *sets;
 static Places *places;
 static u32 step;
 static bool first;
+
+u32 game_layers(u64 address, u32 pitch) {
+    const u8 *depths = game_image() + TARGETS + DEPTHS_AT;
+    for (u32 k = 0; k < DEPTHS; ++k) {
+        const u8 *target = depths + k * DEPTH;
+        const u32 *words = *(const u32 *const *)target;
+        if (!words || ((u64)(words[1] & ADDRESS_HIGH) << 32 | words[0]) << 8 != address || (words[4] >> PITCH_SHIFT & PITCH_MASK) + 1 != pitch) continue;
+        return *(const u16 *)(target + DEPTH_SIZE);
+    }
+    return 1;
+}
 
 static Heap *heap_of(u32 tag) {
     u64 heap = *(u64p *)(*(u64p *)(game_image() + HEAPS) + tag * 8);
