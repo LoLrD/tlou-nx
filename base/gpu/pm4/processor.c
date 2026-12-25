@@ -359,12 +359,16 @@ void graphics_start(void) {
     if (!host_thread_start(gpu_main, NULL, 1 << 20, "gpu commands", HOST_PRIORITY_GPU, HOST_ANY_CORE)) stop("cannot start the GPU thread");
 }
 
-static void push(Line *line, Job job) {
-    lock_take(&guard);
+static void push_held(Line *line, Job job) {
     while (line->tail - __atomic_load_n(&line->head, __ATOMIC_ACQUIRE) == JOBS) host_sleep(100000);
     line->jobs[line->tail % JOBS] = job;
     __atomic_add_fetch(&line->tail, 1, __ATOMIC_RELEASE);
     __atomic_add_fetch(&work, 1, __ATOMIC_SEQ_CST);
+}
+
+static void push(Line *line, Job job) {
+    lock_take(&guard);
+    push_held(line, job);
     lock_give(&guard);
     host_wake(&work, true);
 }
@@ -413,17 +417,23 @@ void gpu_unmap_compute(u32 queue) {
     lock_give(&guard);
 }
 
-void gpu_ring(u32 queue, u32 offset) {
-    if (!queue || queue > ring_count || rings[queue - 1].closed) return;
-    Ring *ring = &rings[queue - 1];
-    if (offset == ring->offset) return;
+static bool ring_push(Ring *ring, u32 offset) {
+    if (ring->closed || offset == ring->offset) return false;
     const u32 *base = (const u32 *)ring->ring;
     if (offset < ring->offset && offset) {
-        push(lines[ring->line], (Job){.commands = base + ring->offset, .words = ring->words - ring->offset});
+        push_held(lines[ring->line], (Job){.commands = base + ring->offset, .words = ring->words - ring->offset});
         ring->offset = 0;
     }
-    push(lines[ring->line], (Job){.commands = base + ring->offset, .words = (offset ? offset : ring->words) - ring->offset});
+    push_held(lines[ring->line], (Job){.commands = base + ring->offset, .words = (offset ? offset : ring->words) - ring->offset});
     ring->offset = offset;
+    return true;
+}
+
+void gpu_ring(u32 queue, u32 offset) {
+    lock_take(&guard);
+    bool rung = queue && queue <= ring_count && ring_push(&rings[queue - 1], offset);
+    lock_give(&guard);
+    if (rung) host_wake(&work, true);
 }
 
 i32 IMPORT(sceGnmAddEqEvent)(Queue *queue, u64 id, u64 user) {
