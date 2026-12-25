@@ -13,7 +13,7 @@
 #include "../gpu/pm4/render.h"
 #include "../platform/packed.h"
 
-enum { FILES = 512, OPEN_CREATE = 0x200, OPEN_TRUNCATE = 0x400, OPEN_EXCLUSIVE = 0x800, OPEN_APPEND = 8, OPEN_FOLDER = 0x20000 };
+enum { FILES = 512, OPEN_CREATE = 0x200, OPEN_TRUNCATE = 0x400, OPEN_EXCLUSIVE = 0x800, OPEN_APPEND = 8, OPEN_FOLDER = 0x20000, NUMBERLESS = 1 };
 
 typedef struct {
     i64 seconds, nanoseconds;
@@ -296,7 +296,7 @@ i32 IMPORT(sceKernelGetdirentries)(i32 id, u8 *out, i32 size, i64 *base) {
             seekdir(file->folder, before);
             break;
         }
-        *(u32 *)(out + used) = (u32)entry->d_ino;
+        *(u32 *)(out + used) = (u32)entry->d_ino ? (u32)entry->d_ino : NUMBERLESS;
         *(u16 *)(out + used + 4) = (u16)record;
         out[used + 6] = entry->d_type;
         out[used + 7] = (u8)length;
