@@ -1,5 +1,6 @@
 #include "stopped.h"
 
+#include <algorithm>
 #include <string.h>
 
 #include "../../menu/panel.h"
@@ -10,7 +11,7 @@
 
 namespace {
 
-constexpr u32 IMAGES = 3, COPIES = 3;
+constexpr u32 IMAGES = 3, COPIES = 3, REFRESH_RATE = 60, HELD_MOST = 4;
 
 struct Cover {
     DkImage images[COPIES];
@@ -114,6 +115,11 @@ bool stretches(const Image *image, const Screen *screen) {
     return option(SET_UPSCALER) && image->surface.width == screen->width && image->surface.height == screen->height && image->surface.height < SCREEN_HEIGHT;
 }
 
+u32 refreshes_held(void) {
+    u32 limit = (u32)option(SET_FRAME_LIMIT);
+    return option(SET_SCREEN_LEADS) && limit && limit < REFRESH_RATE ? std::min(REFRESH_RATE / limit, HELD_MOST) : 1;
+}
+
 }
 
 void frame_end(const Screen *screen) {
@@ -132,7 +138,10 @@ void frame_end(const Screen *screen) {
         if (const Panel *panel = panel_shown(k)) cover_place(covers[k], panel);
     render_submit();
     u32 width = image->surface.width, height = image->surface.height;
-    put([width, height](DkCmdBuf) {
+    u32 held = refreshes_held();
+    put([width, height, held](DkCmdBuf) {
+        static u32 before = 1;
+        if (held != before) dkSwapchainSetSwapInterval(swapchain, before = held);
         dkQueuePresentImage(queue_main(), swapchain, slot);
         switch_monitor_frame(width, height);
     });

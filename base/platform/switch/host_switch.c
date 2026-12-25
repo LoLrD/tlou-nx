@@ -14,7 +14,7 @@
 
 #define FOLDER "sdmc:/switch/" GAME_NAME
 
-enum { SMALLEST_STACK = 256 << 10, OWN_CORES = 3, PRIORITY_HIGH = 0x2C, PRIORITY_READY = 0x3A, PRIORITY_GAME = 0x3B, LINKS = 48, THREADS_SEEN = 96 };
+enum { SMALLEST_STACK = 256 << 10, OWN_CORES = 3, PRIORITY_HIGH = 0x2C, PRIORITY_READY = 0x3A, PRIORITY_GAME = 0x3B, LINKS = 48, THREADS_SEEN = 96, REFRESH_LATEST = 50000000, REFRESHES_MISSED = 3 };
 
 typedef struct Started {
     Thread thread;
@@ -81,6 +81,26 @@ static uint64_t ticks_of(Handle thread) {
     return ticks;
 }
 uint64_t host_thread_time(void) { return armTicksToNs(ticks_of(threadGetCurHandle())); }
+static bool refresh_open(Event *out) {
+    ViDisplay display;
+    Result opened = viOpenDefaultDisplay(&display), asked = R_SUCCEEDED(opened) ? viGetDisplayVsyncEvent(&display, out) : opened;
+    char text[80];
+    host_log(text, (size_t)snprintf(text, sizeof text, "screen: its own refresh %s, %#x %#x\n", R_SUCCEEDED(asked) ? "leads" : "is not given", opened, asked));
+    return R_SUCCEEDED(asked);
+}
+
+bool host_refresh_wait(void) {
+    static Event refresh;
+    static bool asked, given;
+    static uint32_t missed;
+    if (!asked) asked = true, given = refresh_open(&refresh);
+    if (!given) return false;
+    if (R_SUCCEEDED(eventWait(&refresh, REFRESH_LATEST))) return missed = 0, true;
+    static const char silent[] = "screen: its own refresh went silent, the clock of the port leads\n";
+    if (++missed == REFRESHES_MISSED) given = false, host_log(silent, sizeof silent - 1);
+    return false;
+}
+
 bool host_docked(void) { return appletGetOperationMode() == AppletOperationMode_Console; }
 
 static uint32_t clock_of(PcvModuleId module) {

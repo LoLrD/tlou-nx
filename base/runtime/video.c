@@ -44,13 +44,18 @@ static u64 next_due(u64 due, u64 tick) {
     return (tick - due < gap ? due : tick) + gap;
 }
 
+static u64 refresh_next(u64 before) {
+    if (option(SET_SCREEN_LEADS) && host_refresh_wait()) return host_now();
+    u64 next = before + REFRESH_NS, now = host_now();
+    if (next <= now) return now;
+    host_sleep(next - now);
+    return next;
+}
+
 static void refresh(void *unused) {
     u64 next = host_now(), due = 0;
     for (u64 tick = 0;; ++tick) {
-        next += REFRESH_NS;
-        u64 now = host_now();
-        if (next > now) host_sleep(next - now);
-        else next = now;
+        next = refresh_next(next);
         if (tick < due) continue;
         i64 argument = 0;
         bool flipped = false;
