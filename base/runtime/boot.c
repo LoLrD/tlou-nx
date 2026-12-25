@@ -146,6 +146,13 @@ static void run_game(void *unused) {
     stop("the entry point returned");
 }
 
+static void wakes_watch(void) {
+    static u32 before;
+    u32 missed = host_wakes_missed();
+    if (missed != before) say("wakes that came late or never: %u", missed);
+    before = missed;
+}
+
 static void flips_watch(void) {
     static u64 before;
     static bool told;
@@ -165,6 +172,7 @@ static void *heartbeat(u64 seconds) {
         stacks_print();
         gpu_print();
         heard_print();
+        wakes_watch();
         flips_watch();
     }
 }
