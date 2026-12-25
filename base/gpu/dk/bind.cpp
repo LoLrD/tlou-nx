@@ -183,7 +183,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
                 break;
             }
             if (!binding.is_written && about.size_bytes > end - about.base_address) boundless_tell(pack->hash);
-            DkGpuAddr gpu = guest_gpu(about.base_address, about.size_bytes, binding.is_written);
+            DkGpuAddr gpu = guest_gpu(about.base_address, about.size_bytes, binding.is_written, end);
             if (gpu == DK_GPU_ADDR_INVALID) break;
             extents[slot] = {gpu & ~3ull, (u32)(size + (gpu & 3))};
             if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = (u32)(size + (gpu & 3));

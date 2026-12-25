@@ -523,7 +523,11 @@ bool guest_read(void *context, u64 at, void *out, u64 size) {
 
 DkGpuAddr guest_gpu(u64 at, u64 size, bool write) {
     u64 start, end;
-    if (at - space_base >= WINDOW || !guest_mapping(at, &start, &end)) return DK_GPU_ADDR_INVALID;
+    return guest_mapping(at, &start, &end) ? guest_gpu(at, size, write, end) : DK_GPU_ADDR_INVALID;
+}
+
+DkGpuAddr guest_gpu(u64 at, u64 size, bool write, u64 end) {
+    if (at - space_base >= WINDOW) return DK_GPU_ADDR_INVALID;
     u64 clean_end = light_cache && !write && size > end - at ? at + BOUNDLESS : end;
     size = size ? std::min(size, end - at) : 1;
     for (u64 chunk = at & ~(u64)(SWITCH_CHUNK - 1); chunk < at + size; chunk += SWITCH_CHUNK) {

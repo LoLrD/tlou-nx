@@ -106,6 +106,7 @@ void hazards_place(bool commands_read);
 Span upload_room(u64 size, u8 **data);
 Span upload(const void *data, u64 size);
 DkGpuAddr guest_gpu(u64 at, u64 size, bool write);
+DkGpuAddr guest_gpu(u64 at, u64 size, bool write, u64 end);
 DkGpuAddr guest_window(u32 index);
 void guest_window_ready(void);
 void guest_written(u64 at, u64 size);
