@@ -1,10 +1,12 @@
 #include "system.h"
 
+#include "host.h"
+
 #include <deko3d.h>
 #include <stdio.h>
 #include <switch.h>
 
-enum { BIG_PAGE = 0x10000, ENTRIES_MORE = 4, FULL_TRIES = 2000 };
+enum { BIG_PAGE = 0x10000, ENTRIES_MORE = 4 };
 
 _Static_assert(sizeof(NvMap) <= sizeof(SystemMap), "SystemMap is too small");
 
@@ -75,19 +77,26 @@ Result __wrap_nvGpuChannelAppendEntry(NvGpuChannel *channel, iova_t at, size_t c
     return __real_nvGpuChannelAppendEntry(channel, at, count, flags, threshold);
 }
 
+void say(const char *format, ...);
+
+static const u64 FULL_MOST = 2000000000;
 static u32 full_waits;
 
 Result __real_nvioctlChannel_AllocGpfifoEx2(u32 fd, u32 entries, u32 flags, u32 first, u32 second, u32 third, u32 fourth, nvioctl_fence *fence);
 Result __wrap_nvioctlChannel_AllocGpfifoEx2(u32 fd, u32 entries, u32 flags, u32 first, u32 second, u32 third, u32 fourth, nvioctl_fence *fence) {
     Result result = __real_nvioctlChannel_AllocGpfifoEx2(fd, entries * ENTRIES_MORE, flags, first, second, third, fourth, fence);
-    return R_SUCCEEDED(result) ? result : __real_nvioctlChannel_AllocGpfifoEx2(fd, entries, flags, first, second, third, fourth, fence);
+    if (R_SUCCEEDED(result)) return result;
+    say("GPU queue: the system refused %u places with %#x, taking %u", entries * ENTRIES_MORE, result, entries);
+    return __real_nvioctlChannel_AllocGpfifoEx2(fd, entries, flags, first, second, third, fourth, fence);
 }
 
 Result __real_nvioctlChannel_KickoffPb(u32 fd, nvioctl_gpfifo_entry *entries, u32 count, u32 flags, nvioctl_fence *fence);
 Result __wrap_nvioctlChannel_KickoffPb(u32 fd, nvioctl_gpfifo_entry *entries, u32 count, u32 flags, nvioctl_fence *fence) {
     const nvioctl_fence asked = *fence;
     Result result = __real_nvioctlChannel_KickoffPb(fd, entries, count, flags, fence);
-    for (u32 k = 0; R_FAILED(result) && k < FULL_TRIES; ++k) {
+    if (R_SUCCEEDED(result)) return result;
+    if (!full_waits) say("GPU queue: %u pieces of commands were refused with %#x, asking again", count, result);
+    for (u64 last = host_now() + FULL_MOST; R_FAILED(result) && host_now() < last;) {
         __atomic_fetch_add(&full_waits, 1, __ATOMIC_RELAXED);
         svcSleepThread(1000000);
         *fence = asked;
