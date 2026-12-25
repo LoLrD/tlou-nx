@@ -4,13 +4,12 @@ from iced_x86 import ConditionCode, FlowControl, Instruction, MemorySizeExt, Mne
 
 import flags as fl
 from flow import Function, awaited, stops
-from registers import ARGUMENTS, CALLER_SAVED, GENERAL, HIGH, NAMES, UPPERS, VECTORS, XMM, YMM, owner
+from registers import ARGUMENTS, CALLER_SAVED, GENERAL, HIGH, NAMES, PASSED, RESULTS, UPPERS, VECTORS, XMM, YMM, owner
 
 NAME = {getattr(Mnemonic, key): key for key in dir(Mnemonic) if key.isupper()}
 IMMEDIATES = {getattr(OpKind, key) for key in dir(OpKind) if key.startswith("IMMEDIATE")}
 SEGMENTS = (Register.FS, Register.GS)
 ZERO = "(V){0}"
-TAIL = ("rax", "rdx", "x0", "x1")
 
 PACKED = {
     "VADDPS": "({a} + {b})", "VSUBPS": "({a} - {b})", "VMULPS": "({a} * {b})", "VDIVPS": "({a} / {b})",
@@ -100,7 +99,9 @@ class Emitter:
                            if ins.op_kind(k) == OpKind.REGISTER and ins.op_register(k) in YMM}
         self.weak = {ip for ip, ins in self.code.items() if self.is_weak(ins)}
         self.plan = fl.plan(function.order, self.code, function.following, self.weak)
-        self.defined = self.find_defined()
+        self.defined = self.find_defined(frozenset(PASSED))
+        given = world.given.get(function.start, frozenset(PASSED))
+        self.passed = self.defined if len(given) == len(PASSED) else self.find_defined(given)
         self.awaited = awaited(function, world.written, world.stores)
         self.locals: dict[str, str] = {}
         self.used: set[str] = set()
@@ -117,8 +118,8 @@ class Emitter:
     def written(self, ins: Instruction) -> set[str]:
         return self.world.written(ins)
 
-    def find_defined(self) -> dict[int, frozenset[str]]:
-        entry = frozenset(ARGUMENTS) | {"rsp", "rax"} | {f"x{i}" for i in range(8)}
+    def find_defined(self, given: frozenset[str]) -> dict[int, frozenset[str]]:
+        entry = given | {"rsp", "rax"}
         lost = frozenset(CALLER_SAVED) | set(VECTORS)
         state = {self.function.start: entry}
         work = [self.function.start]
@@ -126,7 +127,7 @@ class Emitter:
             ip = work.pop()
             ins = self.code[ip]
             now = state[ip]
-            now = (now - lost) | set(TAIL) if self.is_call(ins) else now | self.written(ins)
+            now = (now - lost) | set(RESULTS) if self.is_call(ins) else now | self.written(ins)
             for target in self.function.following[ip]:
                 known = state.get(target)
                 merged = now if known is None else known | now
@@ -302,34 +303,38 @@ class Emitter:
                       ConditionCode.BE: f"{r} == 0"}
         return fl.Setter(ins.ip, flags, conditions)
 
-    def arguments(self, ip: int, rsp: str) -> str:
-        known = self.defined.get(ip, frozenset())
-        general = [self.register(name) if name in known else "U" for name in ARGUMENTS]
+    def arguments(self, ins: Instruction, rsp: str) -> str:
+        target = self.direct_target(ins)
+        known = self.passed.get(ins.ip, frozenset()) & self.world.needs.get(target, frozenset(PASSED))
+        uses = self.world.uses.get(target, frozenset())
+        general = [self.register(name) if name in known else "0" if name in uses else "U" for name in ARGUMENTS]
         vectors = [self.register(f"x{i}") if f"x{i}" in known else "UV" for i in range(8)]
         return ", ".join([*general, rsp, "c", *vectors])
 
+    @staticmethod
+    def direct_target(ins: Instruction) -> int | None:
+        return None if ins.op0_kind in (OpKind.REGISTER, OpKind.MEMORY) else ins.near_branch_target
+
     def target(self, ins: Instruction) -> str:
-        kind = ins.op0_kind
-        if kind in (OpKind.REGISTER, OpKind.MEMORY):
-            return f"((GuestFn *){self.read(ins, 0, 64)})"
-        return self.world.callee(ins.near_branch_target)
+        target = self.direct_target(ins)
+        return f"((GuestFn *){self.read(ins, 0, 64)})" if target is None else self.world.callee(target)
 
     def call(self, ins: Instruction) -> list[str]:
         self.register("rsp")
         name = self.target(ins)
-        lines = [f"r = {name}({self.arguments(ins.ip, 'rsp - 8')});"]
+        lines = [f"r = {name}({self.arguments(ins, 'rsp - 8')});"]
         self.local("r", "Ret")
         if stops(ins, self.world.endless):
             return lines + ["__builtin_unreachable();"]
-        return lines + [f"{self.register(part)} = r.{part};" for part in TAIL]
+        return lines + [f"{self.register(part)} = r.{part};" for part in RESULTS]
 
     def tail(self, ins: Instruction) -> list[str]:
         self.register("rsp")
-        return [f"__attribute__((musttail)) return {self.target(ins)}({self.arguments(ins.ip, 'rsp')});"]
+        return [f"__attribute__((musttail)) return {self.target(ins)}({self.arguments(ins, 'rsp')});"]
 
     def leave(self, ip: int) -> list[str]:
-        known = self.defined.get(ip, frozenset())
-        parts = [f"q.{part} = {self.register(part)};" for part in TAIL if part in known]
+        known = self.defined.get(ip, frozenset()) & self.world.answers.get(self.function.start, frozenset(RESULTS))
+        parts = [f"q.{part} = {self.register(part)};" for part in RESULTS if part in known]
         return ["{ Ret q; " + " ".join(parts) + " return q; }"]
 
     def translate(self, ins: Instruction) -> list[str]:

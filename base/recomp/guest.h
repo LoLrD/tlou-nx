@@ -97,6 +97,13 @@ GUEST_STORE(16)
 GUEST_STORE(32)
 GUEST_STORE(64)
 
+#define LC16(a) __atomic_load_n((const u16 *)(a), __ATOMIC_ACQUIRE)
+#define LC32(a) __atomic_load_n((const u32 *)(a), __ATOMIC_ACQUIRE)
+#define LC64(a) __atomic_load_n((const u64 *)(a), __ATOMIC_ACQUIRE)
+#define SC16(a, v) __atomic_store_n((u16 *)(a), (u16)(v), __ATOMIC_RELEASE)
+#define SC32(a, v) __atomic_store_n((u32 *)(a), (u32)(v), __ATOMIC_RELEASE)
+#define SC64(a, v) __atomic_store_n((u64 *)(a), (u64)(v), __ATOMIC_RELEASE)
+
 #if GUEST_ORDERED
 #define L8 LA8
 #define L16 LA16

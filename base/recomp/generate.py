@@ -7,16 +7,22 @@ from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+import calls
 import flow
 import image as images
 from emit import Emitter
+from registers import RESULTS
 from world import REGION, World
 
 BUCKET = 15
 WORLD: World | None = None
 SHARED = re.compile(r"__atomic_|guest_(?:pause|idle)\(|GUEST_[SL]FENCE\(")
 PLAIN = re.compile(r"\b(LW?|S)(8|16|32|64)\(")
+CALL = re.compile(r"(?<!&)\b(f_[0-9a-f]{7})\(")
+HAND = re.compile(r"\bf_([0-9a-f]{7})\b")
 REFERENCE = re.compile(r"\b(f_[0-9a-f]{7}(?:_original)?|imp_\w+|f_missing_\w+)\b")
+FIXED = re.compile(r"\b(LA|SO)(16|32|64)(\(\(u64\)\(G_[0-9a-f]+ \+ (0x[0-9a-f]+)\))")
+LOAD = re.compile(r"\bLS?(8|16|32|64)\(")
 HEAD = '#include "guest.h"\n#include "regions.h"\n\n'
 
 
@@ -28,12 +34,20 @@ def write(path: Path, text: str) -> bool:
     return True
 
 
-def prepare(executable: Path, names: Path, replaced: frozenset[int], idle: frozenset[int], patches: Path | None, ordered: list[tuple[int, int]], loose: list[int] | None = None) -> None:
+def prepare(executable: Path, names: Path, replaced: frozenset[int], idle: frozenset[int], patches: Path | None, ordered: list[tuple[int, int]], loose: list[int] | None = None,
+            usage: calls.Usage | None = None) -> None:
     global WORLD
     WORLD = World(images.load(executable, patches), names, loose)
     WORLD.replaced = replaced
     WORLD.idle = idle
     WORLD.ordered = ordered
+    if usage:
+        WORLD.needs, WORLD.uses, WORLD.answers, WORLD.given, WORLD.small = usage
+
+
+def fixed(found: re.Match) -> str:
+    whole = int(found[4], 16) % (int(found[2]) // 8) == 0
+    return f"{'LC' if found[1] == 'LA' else 'SC'}{found[2]}{found[3]}" if whole else found[0]
 
 
 def translate(start: int) -> str:
@@ -43,7 +57,7 @@ def translate(start: int) -> str:
     text = Emitter(function, world).run()
     if SHARED.search(text) or any(low <= start < high for low, high in world.ordered):
         text = PLAIN.sub(lambda found: f"{'SO' if found[1] == 'S' else 'LA'}{found[2]}(", text)
-    return text
+    return FIXED.sub(fixed, text)
 
 
 def addresses(path: Path | None) -> frozenset[int]:
@@ -51,9 +65,38 @@ def addresses(path: Path | None) -> frozenset[int]:
     return frozenset(int(line.split()[0], 16) for line in lines if line.strip())
 
 
+def called_by_hand(folder: Path | None) -> frozenset[int]:
+    texts = [file.read_text() for file in sorted(folder.glob("*.c"))] if folder else []
+    return frozenset(int(name, 16) for text in texts for name in HAND.findall(text))
+
+
 def ranges(path: Path | None) -> list[tuple[int, int]]:
     lines = path.read_text().splitlines() if path else []
     return [(int(low, 16), int(high, 16)) for low, high in (line.split()[:2] for line in lines if line.strip())]
+
+
+def inline_copy(start: int) -> str:
+    name = WORLD.definition(start)
+    text = LOAD.sub(lambda found: f"LW{found[1]}(", translate(start))
+    return "static inline " + text.replace(f"{name}(", f"i_{name[2:]}(", 1)
+
+
+def outlines(starts: list[int]) -> list[tuple[int, list[calls.Step], set[int]]]:
+    return [(start, *calls.outline(WORLD, start)) for start in starts]
+
+
+def use_of_registers(jobs: int, by_hand: frozenset[int], *about) -> calls.Usage:
+    starts = sorted(WORLD.functions)
+    parts = [starts[k:k + 512] for k in range(0, len(starts), 512)]
+    image = WORLD.image
+    open_ends = {value for _, value in image.relative if value in WORLD.functions} | {image.entry, image.tags[images.DT_INIT]} | by_hand
+    bodies = {}
+    with ProcessPoolExecutor(jobs, initializer=prepare, initargs=about) as pool:
+        for part in pool.map(outlines, parts):
+            for start, steps, pointed in part:
+                bodies[start] = steps
+                open_ends |= pointed
+    return calls.usage(bodies, open_ends, WORLD.replaced)
 
 
 def bucket(job: tuple[int, list[int], Path]) -> dict:
@@ -63,6 +106,9 @@ def bucket(job: tuple[int, list[int], Path]) -> dict:
     texts = [translate(start) for start in starts]
     body = "\n".join(texts)
     own = {WORLD.definition(start) for start in starts}
+    called = {int(name[2:], 16) for name in set(CALL.findall(body)) - own}
+    copies = {WORLD.name(start): inline_copy(start) for start in sorted(called & WORLD.small - WORLD.replaced)}
+    body = "\n".join([*copies.values(), CALL.sub(lambda found: f"i_{found[1][2:]}(" if found[1] in copies else found[0], body)])
     needed = sorted(set(REFERENCE.findall(body)) - own)
     declared = "".join(f"GuestFn {name};\n" for name in (*sorted(own), *needed))
     changed = write(folder / f"code_{number:03x}.c", HEAD + declared + "\n" + body)
@@ -125,6 +171,7 @@ def main() -> int:
     parser.add_argument("--idle", type=Path)
     parser.add_argument("--patches", type=Path)
     parser.add_argument("--ordered", type=Path)
+    parser.add_argument("--natives", type=Path)
     parser.add_argument("--jobs", type=int, default=6)
     args = parser.parse_args()
     begin = time.time()
@@ -140,13 +187,16 @@ def main() -> int:
     tables(WORLD, folder)
     jobs = [(number, starts, folder) for number, starts in sorted(buckets.items(), key=lambda item: -len(item[1]))]
     unsupported, missing, changed = defaultdict(list), set(), 0
-    with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(args.executable, args.names, replaced, idle, args.patches, ordered, WORLD.loose)) as pool:
+    about = (args.executable, args.names, replaced, idle, args.patches, ordered, WORLD.loose)
+    usage = use_of_registers(args.jobs, called_by_hand(args.natives), *about)
+    with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(*about, usage)) as pool:
         for result in pool.map(bucket, jobs, chunksize=2):
             changed += result["changed"]
             missing.update(result["missing"])
             for kind, places in result["unsupported"].items():
                 unsupported[kind] += places
-    report = {"functions": len(WORLD.functions), "loose": [hex(a) for a in WORLD.loose], "missing": [hex(a) for a in sorted(missing)],
+    unread = {hex(start): " ".join(sorted(set(RESULTS) - answers)) for start, answers in sorted(usage.answers.items()) if len(answers) < len(RESULTS)}
+    report = {"functions": len(WORLD.functions), "loose": [hex(a) for a in WORLD.loose], "missing": [hex(a) for a in sorted(missing)], "unread": unread,
               "imports": sorted(WORLD.imports.values()),
               "unsupported": {k: [hex(a) for a in v] for k, v in sorted(unsupported.items(), key=lambda item: -len(item[1]))}}
     (folder / "report.json").write_text(json.dumps(report, indent=1) + "\n")

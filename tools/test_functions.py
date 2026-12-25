@@ -33,6 +33,7 @@ IMAGE_AT = 0x7100000000
 MEMORY_AT = 0x7000000000
 STACK_AT = 0x7300000000
 STACK = 1 << 20
+RESULT_AT = {"rax": (0, 8), "rdx": (16, 8), "x0": (128, 16), "x1": (144, 16)}
 FORBIDDEN = {"INT", "INT3", "UD2", "RDTSC", "PAUSE", "VLDMXCSR", "VSTMXCSR", "PUSHFQ", "POPFQ", "HLT"}
 
 
@@ -222,6 +223,14 @@ def compare(ours: bytes, theirs: bytes, loose: float) -> str | None:
     return None
 
 
+def without(ours: bytes, theirs: bytes, unread: list[str]) -> bytes:
+    kept = bytearray(ours)
+    for name in unread:
+        at, size = RESULT_AT[name]
+        kept[at:at + size] = theirs[at:at + size]
+    return bytes(kept)
+
+
 def main() -> int:
     game = load()
     parser = argparse.ArgumentParser()
@@ -319,7 +328,7 @@ Ret guest_stub(const char *name, u64 a, u64 b, u64 c, u64 d) { return (Ret){0}; 
             if endings[0]:
                 problems.append(f"{start:#x} [{state}] ours stopped with {endings[0]}, x86 did not")
                 break
-            problem = compare(a, b, 2e-3 if estimates[start] else 0)
+            problem = compare(without(a, b, report["unread"].get(hex(start), "").split()), b, 2e-3 if estimates[start] else 0)
             if problem:
                 problems.append(f"{start:#x} [{state}] {problem}")
                 if args.only:

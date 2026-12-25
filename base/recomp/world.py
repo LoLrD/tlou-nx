@@ -31,6 +31,11 @@ class World:
         self.setters = {}
         self.replaced: frozenset[int] = frozenset()
         self.idle: frozenset[int] = frozenset()
+        self.needs: dict[int, frozenset[str]] = {}
+        self.uses: dict[int, frozenset[str]] = {}
+        self.answers: dict[int, frozenset[str]] = {}
+        self.given: dict[int, frozenset[str]] = {}
+        self.small: frozenset[int] = frozenset()
         self.info = InstructionInfoFactory()
         self.stubs: dict[int, str] = {}
         self.missing: set[int] = set()

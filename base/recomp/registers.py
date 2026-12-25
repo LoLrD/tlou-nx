@@ -2,6 +2,8 @@ from iced_x86 import Register
 
 NAMES = ("rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi") + tuple(f"r{i}" for i in range(8, 16))
 ARGUMENTS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
+RESULTS = ("rax", "rdx", "x0", "x1")
+PASSED = (*ARGUMENTS, *(f"x{i}" for i in range(8)))
 CALLER_SAVED = ("rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11")
 VECTORS = tuple(f"x{i}" for i in range(16))
 UPPERS = tuple(f"y{i}" for i in range(16))
