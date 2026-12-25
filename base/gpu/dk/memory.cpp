@@ -523,6 +523,11 @@ bool memory_lend(u64 size, Block *lent) {
 }
 void memory_return(const Block &lent) { dkMemBlockDestroy(lent.memory); }
 
+bool guest_piece(u64 at, u64 *start, u64 *end) {
+    static GuestMapping last;
+    return guest_mapping_known(&last, at, start, end);
+}
+
 bool guest_present(u64 at, u64 size) {
     u64 start, end;
     return at - space_base < WINDOW && guest_mapping(at, &start, &end) && at + size <= end;
@@ -536,7 +541,7 @@ bool guest_read(void *context, u64 at, void *out, u64 size) {
 
 DkGpuAddr guest_gpu(u64 at, u64 size, bool write) {
     u64 start, end;
-    return guest_mapping(at, &start, &end) ? guest_gpu(at, size, write, end) : DK_GPU_ADDR_INVALID;
+    return guest_piece(at, &start, &end) ? guest_gpu(at, size, write, end) : DK_GPU_ADDR_INVALID;
 }
 
 DkGpuAddr guest_gpu(u64 at, u64 size, bool write, u64 end) {

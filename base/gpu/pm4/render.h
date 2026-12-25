@@ -86,7 +86,14 @@ typedef enum { EFFECT_NONE, EFFECT_FIRST, EFFECT_INSIDE, EFFECT_SOURCE, EFFECT_L
 
 EffectStep gpu_effect_step(u64 hash);
 bool gpu_effect_empty(const u32 *flat);
+
+typedef struct {
+    u64 start, end;
+    u32 state;
+} GuestMapping;
+
 bool guest_mapping(u64 at, u64 *start, u64 *end);
+bool guest_mapping_known(GuestMapping *last, u64 at, u64 *start, u64 *end);
 u64 guest_mappings_version(void);
 u64 skip_level_from(void);
 

@@ -60,7 +60,7 @@ bool table_ready(const Stage &stage, u64 *at) {
     if (!stage.shader->fast || !pack->table_words) return false;
     if (pack->table_slot != PACK_POINTER) return true;
     *at = stage.flat[pack->table_from] | (u64)stage.flat[pack->table_from + 1] << 32;
-    return !(*at & 3) && guest_mapping(*at, &start, &end) && end - *at >= pack->table_words * 4;
+    return !(*at & 3) && guest_piece(*at, &start, &end) && end - *at >= pack->table_words * 4;
 }
 
 void boundless_tell(u64 hash) {
@@ -160,7 +160,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
             u64 start, end;
             bool found = gcn_shader_fetch_buffer_sharp(shader->shader, pack->buffers[slot], stage.flat.data(), stage.code, words);
             if (found) gcn_decode_buffer(words, &about);
-            found = found && about.size_bytes && guest_mapping(about.base_address, &start, &end);
+            found = found && about.size_bytes && guest_piece(about.base_address, &start, &end);
             u32 size = found ? (u32)std::min<u64>(about.size_bytes, end - about.base_address) : 0;
             if (where != DkStage_Compute && (binding.is_read || !binding.is_written)) late.read(about.base_address, size);
             if (where != DkStage_Compute && binding.is_written) late.wrote(about.base_address, size, false);

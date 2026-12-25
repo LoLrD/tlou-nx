@@ -1,3 +1,4 @@
+#include "../gpu/pm4/render.h"
 #include "runtime.h"
 
 #include <string.h>
@@ -114,9 +115,9 @@ static void publish(void) {
     __atomic_store_n(&published, published + 1, __ATOMIC_RELEASE);
 }
 
-bool guest_mapping(u64 at, u64 *start, u64 *end) {
+static bool mapping_look(u64 at, u64 *start, u64 *end, u32 *state) {
     for (;;) {
-        u32 seen = __atomic_load_n(&published, __ATOMIC_ACQUIRE);
+        u32 seen = *state = __atomic_load_n(&published, __ATOMIC_ACQUIRE);
         bool found = false;
         for (u32 k = 0; k < whole_count && !found; ++k) {
             *start = whole[k].start;
@@ -127,6 +128,24 @@ bool guest_mapping(u64 at, u64 *start, u64 *end) {
         if (!(seen & 1) && seen == __atomic_load_n(&published, __ATOMIC_RELAXED)) return found;
     }
 }
+
+bool guest_mapping(u64 at, u64 *start, u64 *end) {
+    u32 state;
+    return mapping_look(at, start, end, &state);
+}
+
+bool guest_mapping_known(GuestMapping *last, u64 at, u64 *start, u64 *end) {
+    bool same = last->state == __atomic_load_n(&published, __ATOMIC_ACQUIRE) && at >= last->start && at < last->end;
+    if (!same) {
+        GuestMapping found;
+        if (!mapping_look(at, &found.start, &found.end, &found.state)) return false;
+        *last = found;
+    }
+    *start = last->start;
+    *end = last->end;
+    return true;
+}
+
 u64 guest_mappings_version(void) { return __atomic_load_n(&version, __ATOMIC_ACQUIRE); }
 
 u64 IMPORT(sceKernelGetDirectMemorySize)(void) { return direct_size; }
