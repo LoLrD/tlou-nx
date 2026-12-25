@@ -19,13 +19,15 @@ rm -f out/stand/gpu-stop.txt out/stand/gpu-stop.bin
 PLAYER="$ROOT/out/stand/player" JUDGED=()
 play() {
   local run="$1" scenario="$2" seconds="$3" library="$4" settings="$GAME_FOLDER/scenarios/$5.env"
+  local timed=""
+  case "$run" in measure | scale) timed=1 ;; esac
   rm -rf "$PLAYER" "out/runs/$NAME-$run"
   mkdir -p "$PLAYER"
   [ "$run" != continue ] || cp -R "$SAVES" "$PLAYER/save"
   (
     set -a
     [ ! -f "$settings" ] || source "$settings"
-    STAND_SHADERS="$BUILD/shaders.bin" SHADER_LIBRARY="$library" INPUT="$(cat "$GAME_FOLDER/scenarios/$scenario.txt")" GPU_WATCH=0 TIMED=1
+    STAND_SHADERS="$BUILD/shaders.bin" SHADER_LIBRARY="$library" INPUT="$(cat "$GAME_FOLDER/scenarios/$scenario.txt")" GPU_WATCH=0 TIMED="$timed"
     tools/mac/run.sh "$NAME-$run" --seconds "$seconds" -- out/stand/game generated/image.bin
   ) || echo "the run $run ended with $?"
   JUDGED+=("$run=$scenario=$5")
