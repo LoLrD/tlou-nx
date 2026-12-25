@@ -26,12 +26,34 @@ RUNS = {
     "continue": ("a saved game continued", r"(?s)\A(?!.*save dialog: mode).*Switching world: from core to world-", 60),
     "measure": ("the port measuring by itself", r"MEASURE the saves are as they were", 100),
     "sizes": ("the size of the scene changed in the menu", r"scene: \d+x\d+ on a screen", 120),
+    "town": ("a crowded street", r"shaders: the whole set from", 100),
+    "stop": ("a screen that keeps its pictures, on purpose", r"STAND: after \d+ pictures the screen keeps every picture", 0),
     "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 100),
 }
 SWITCH = re.compile(r"^([A-Z_]+=\d+)$", re.M)
 SCENE = re.compile(r"scene: (\d+x\d+) on a screen")
 SIZES, CHANGES = 6, 26
 HELD = (("MB of memory", re.compile(r"host footprint (\d+) MB"), 50), ("KB of code of shaders", re.compile(r"(\d+) KB of code"), 1024))
+
+
+STUCK = re.compile(r"stuck: GPU batches made (\d+), sent (\d+), done (\d+)(.*)")
+STACK = re.compile(r"\]   ([^:]+): (.* < .*)")
+STANDS = {"gpu recorder": "nwindowDequeueBuffer", "gpu finisher": "finisher", "gpu commands": "gpu_main"}
+WAKES = re.compile(r"wakes that came late or never: (\d+)")
+
+
+def stop_problems(lines: list[str]) -> dict[str, list[str]]:
+    stopped = next((k for k, line in enumerate(lines) if "on purpose" in line), len(lines))
+    after, problems = lines[stopped:], {}
+    told = [found.groups() for line in after if (found := STUCK.search(line))]
+    if not any(int(made) > int(sent) and "on its way" not in more for made, sent, _, more in told):
+        problems["the journal does not say that the port waits for the screen"] = [f"made {made}, sent {sent}, done {done}{more}" for made, sent, done, more in told] or ["no line with stuck"]
+    stacks = {found[1]: found[2] for line in after if (found := STACK.search(line))}
+    wrong = [f"{thread}: {stacks.get(thread, 'no stack')[:200]}" for thread, place in STANDS.items() if place not in stacks.get(thread, "")]
+    if wrong:
+        problems["the stacks of the threads do not show where they stand"] = wrong
+    print(f"  threads with a stack: {len(stacks)}")
+    return problems
 
 
 def sizes_problems(lines: list[str]) -> dict[str, list[str]]:
@@ -97,8 +119,12 @@ def judge(name: str, journal: Path, stages: list[list[str]], switches: list[str]
         print(f"  {stage}: {f'{reached[stage]:.0f} s' if stage in reached else 'not reached'}")
     print(f"  by {last_at:.0f} s: {last}")
     print(f"  compute shaders run with every address checked: {len({name for name, _ in jobs})}")
+    if wakes := WAKES.findall(text):
+        print(f"  wakes that came late or never: {wakes[-1]}")
     if name == "sizes":
         reasons.update(sizes_problems(lines))
+    if name == "stop":
+        reasons.update(stop_problems(lines))
     missing = sorted(set(re.findall(r"missing shader (\w+)", text)))
     if missing and name != "small":
         reasons["the pack of the whole game has no such shaders"] = missing

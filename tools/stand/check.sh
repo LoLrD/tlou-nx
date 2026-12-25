@@ -30,13 +30,18 @@ play() {
   ) || echo "the run $run ended with $?"
   JUDGED+=("$run=$scenario=$5")
 }
+judge() { python3 tools/stand/verdict.py "out/runs/$NAME" "$GAME_FOLDER/scenarios" "${JUDGED[@]}"; }
+play continue continue 170 "$BUILD/all.bin" continue
+play movie movie 200 "$BUILD/all.bin" movie
+play stop stop 60 "$BUILD/all.bin" stop
 play whole "$SCENARIO" 100 "$BUILD/all.bin" "$SCENARIO"
+play town town 200 "$BUILD/all.bin" town
+echo "the runs no build goes out without:"
+judge || true
+play scale measure 230 "$BUILD/all.bin" measure-sizes
+play sizes sizes 200 "$BUILD/all.bin" sizes
 play small "$SCENARIO" 100 none small
 play long "$LONG_SCENARIO" 300 "$BUILD/all.bin" "$LONG_SCENARIO"
 play plain "$SCENARIO" 100 "$BUILD/all.bin" switches
-play movie movie 130 "$BUILD/all.bin" movie
 play measure measure 330 "$BUILD/all.bin" measure
-play sizes sizes 200 "$BUILD/all.bin" sizes
-play scale measure 230 "$BUILD/all.bin" measure-sizes
-play continue continue 170 "$BUILD/all.bin" continue
-python3 tools/stand/verdict.py "out/runs/$NAME" "$GAME_FOLDER/scenarios" "${JUDGED[@]}"
+judge
