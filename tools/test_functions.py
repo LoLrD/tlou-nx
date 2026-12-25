@@ -130,7 +130,8 @@ int main(int argc, char **argv) {
     stack_t stack = {.ss_sp = malloc(1 << 20), .ss_size = 1 << 20};
     sigaltstack(&stack, 0);
     struct sigaction action = {.sa_handler = on_signal, .sa_flags = SA_ONSTACK | SA_NODEFER};
-    int numbers[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP, SIGALRM, SIGABRT};
+    int numbers[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP, SIGVTALRM, SIGABRT};
+    struct itimerval limit = {{0, 0}, {0, 20000}}, none = {{0, 0}, {0, 0}};
     for (int k = 0; k < 7; ++k) sigaction(numbers[k], &action, 0);
     for (int t = first; t < TESTS; ++t) {
         int dead = 0;
@@ -143,12 +144,12 @@ int main(int argc, char **argv) {
             unsigned long long given = state.g[0];
             int problem = dead ? 99 : sigsetjmp(escape, 1);
             if (!problem) {
-                struct itimerval limit = {{0, 0}, {0, 20000}}, none = {{0, 0}, {0, 0}};
-                setitimer(ITIMER_REAL, &limit, 0);
+                setitimer(ITIMER_VIRTUAL, &limit, 0);
                 RUN(t);
-                setitimer(ITIMER_REAL, &none, 0);
+                setitimer(ITIMER_VIRTUAL, &none, 0);
             } else {
-                dead |= problem == SIGALRM;
+                setitimer(ITIMER_VIRTUAL, &none, 0);
+                dead |= problem == SIGVTALRM;
                 memset(&state, 0, sizeof state);
             }
             if (!problem) {
