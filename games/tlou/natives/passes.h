@@ -1,0 +1,12 @@
+#pragma once
+
+#include "runtime.h"
+
+enum { DEPTH_PASS = 0, NORMAL_PASS = 1, SUN_PASS = 6, LAMP_PASS = 7, EMPTY_PASS = 26, MAIN_VIEW = 3, DEPTH_VIEW = 12 };
+enum { FIGURE_MESH = 0x1A0, DRAW_MESH = 0x1A0, PART_VIEWS = 0x240, PART_LIVE = 0x256, ARGUMENT_FIGURES = 0x18, ARGUMENT_PLACES = 0x20 };
+
+void early_depth_frame(void);
+void early_depth_pass(u32 pass, u32 view, bool scene);
+bool unseen_ready(u64 part, u32 view, u32 pass, u64 mesh);
+
+static inline bool part_in_view(u64 part, u32 view) { return LS8(part + PART_LIVE) && LS64(part + PART_VIEWS + (view >> 6) * 8) >> (view & 63) & 1; }

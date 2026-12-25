@@ -1,15 +1,13 @@
-#include "runtime.h"
+#include "passes.h"
 
 #include <math.h>
 #include <string.h>
 
 enum { SLOT_BITS = 13, SLOTS = 1 << SLOT_BITS, KEEP = 4, KEEP_RAY = 16, KEEP_SHADOW = 32, OWED = 240, FIGURES_MOST = 2048, NEWCOMERS = 512, REPORT_FRAMES = 600 };
-enum { DEPTH_PASS = 0, SUN_PASS = 6, LAMP_PASS = 7, EMPTY_PASS = 26, MAIN_VIEW = 3, DEPTH_VIEW = 12 };
 enum { SCENE_VIEW = 0x40, FIGURES = 0x98, LIT_FIGURES = 0x40A0, VIEW_SHOT = 0x30, VIEW_BORDERS = 0x48, SHOT_EYE = 0x240, BORDER = 16 };
-enum { FIGURE_MESH = 0x1A0, RAY_AXES = 0x10, AXES = 0x50, PLACE = 0x30, WHOLE_BOX = 0x90, CLOTH = 0xD8, FACES = 0xE0, BONES = 0xE8, PARTS = 0x150, PART_ROW = 0x158, DRAW_MESH = 0x1A0 };
-enum { PART_VIEWS = 0x240, PART_LIVE = 0x256, PART_BOX = 0x300 };
+enum { RAY_AXES = 0x10, AXES = 0x50, PLACE = 0x30, WHOLE_BOX = 0x90, CLOTH = 0xD8, FACES = 0xE0, BONES = 0xE8, PARTS = 0x150, PART_ROW = 0x158 };
+enum { PART_BOX = 0x300 };
 enum { UPDATE_FIGURES = 0x08, UPDATE_FROM = 0x18, UPDATE_SIZE = 0x40, LIGHT_FROM = 0x10, LIGHT_SIZE = 0x18 };
-enum { ARGUMENT_FIGURES = 0x18, ARGUMENT_PLACES = 0x20 };
 enum { RAY_QUEUES = 5, RAY_QUEUE = 0x7D40, RAY_QUEUE_SIZE = 0x3420, RAY_COUNT = 8, RAY_ROW = 0x10, RAY_ROOM = 0x18, RAY_SIZE = 0xD0, RAY_END = 0x10, RAY_FLAGS = 0x34, RAY_WAITS = 3 };
 enum { FIGURE_FLAGS = 0x198, NO_RAYS = 7, CHOOSY = 0x200, FOR_ALL = ~0, FOR_SPECIAL = 8, FOR_ARROWS = 0x10 };
 
@@ -26,7 +24,7 @@ typedef struct {
 
 typedef u32 Marks[FIGURES_MOST / 32];
 
-GuestFn f_0b23b50_original, f_0c25cd0_original, f_0ab1ab0_original, f_0b776c0_original, f_0b77d60_original, f_0ab33a0_original, f_0b74860_original, f_0b5c090_original, f_0b78460_original;
+GuestFn f_0b23b50_original, f_0c25cd0_original, f_0ab1ab0_original, f_0b776c0_original, f_0b77d60_original, f_0ab33a0_original, f_0b5c090_original, f_0b78460_original;
 
 static Slot slots[SLOTS];
 static Marks resting, dark;
@@ -173,11 +171,12 @@ static void report(void) {
 
 GUEST Ret f_0b23b50(u64 rdi, u64 figures, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     bool wanted = option(SET_SKIP_UNSEEN) != 0;
+    scene = figures - LIT_FIGURES;
+    early_depth_frame();
     ++frame, watched_count = 0;
     if (used > SLOTS / 2 || wanted != active) slots_forget(), newcomers_count = 0;
     active = wanted;
     if (active) {
-        scene = figures - LIT_FIGURES;
         newcomers_take();
         look();
         choose_figures(scene + FIGURES);
@@ -236,6 +235,7 @@ GUEST Ret f_0b77d60(u64 mesh, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp
 
 GUEST Ret f_0ab33a0(u64 rdi, u64 rsi, u64 rdx, u64 pass, u64 view, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     static u64 nobody[64];
+    early_depth_pass((u32)pass, (u32)view, LS64(rsp + ARGUMENT_FIGURES) == scene + LIT_FIGURES);
     if (active && (u32)pass == EMPTY_PASS) SS64(rsp + ARGUMENT_FIGURES, (u64)nobody), SS64(rsp + ARGUMENT_PLACES, (u64)nobody);
     return f_0ab33a0_original(rdi, rsi, rdx, pass, view, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }
@@ -255,18 +255,13 @@ static void drawn(Slot *slot, u32 pass) {
     else if (pass != DEPTH_PASS) __atomic_store_n(&slot->shown, frame, __ATOMIC_RELAXED);
 }
 
-static bool ready(u64 part, u32 view, u32 pass, u64 mesh) {
-    Slot *slot = slot_at(mesh);
-    if (!slot->mesh || !LS8(part + PART_LIVE) || !(LS64(part + PART_VIEWS + (view >> 6) * 8) >> (view & 63) & 1)) return true;
+bool unseen_ready(u64 part, u32 view, u32 pass, u64 mesh) {
+    Slot *slot = active ? slot_at(mesh) : NULL;
+    if (!slot || !slot->mesh || !part_in_view(part, view)) return true;
     bool lit = pass != DEPTH_PASS && pass != SUN_PASS && pass != LAMP_PASS;
     if (slot->rests == frame || (lit && slot->dark == frame)) return refuse(slot, view == MAIN_VIEW || view == DEPTH_VIEW), false;
     drawn(slot, pass);
     return true;
-}
-
-GUEST Ret f_0b74860(u64 part, u64 rsi, u64 view, u64 pass, u64 r8, u64 mesh, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    if (active && !ready(part, (u32)view, (u32)pass, mesh - DRAW_MESH)) return (Ret){0};
-    return f_0b74860_original(part, rsi, view, pass, r8, mesh, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }
 
 static bool call(Slot *slot) {

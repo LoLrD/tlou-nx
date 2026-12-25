@@ -32,6 +32,7 @@ typedef struct GuestThread {
     i32 error;
     u32 to_wake;
     bool suspending;
+    u8 drawing;
     char name[32];
     struct Stack *own;
     struct GuestThread *next;
