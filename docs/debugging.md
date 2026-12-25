@@ -189,6 +189,10 @@ All of it has a low priority. When memory is short a script waits for it up to 2
 `tools/mac/build_lane.sh <label> <command>`. A script that already holds a queue does not wait for another. The place is freed
 when the script ends or is killed.
 
+`tools/mac/quiet.sh <command>` runs a long command beside the queues, on the efficiency cores: `quiet.sh tools/shaders/pack.sh`. It
+stands still while less than 40 % of memory is free and while a run with `TIMED=1` is on, so give `TIMED=1` to every run whose times
+matter. By hand: a file named after a living process in `../locks/still` holds it too.
+
 ## Scratch copy
 
 ```bash

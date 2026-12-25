@@ -18,6 +18,10 @@ else
   [ -z "${SHORT:-}" ] || echo "SHORT=1 is for runs with --seconds up to $SHORT_MOST, this one waits in the common order" >&2
   run_queue "run $GAME ${1:?name}"
 fi
+if [ -n "${TIMED:-}" ]; then
+  mkdir -p "$ROOT/../locks/still"
+  echo "timed run $GAME $1 (${ROOT##*/})" > "$ROOT/../locks/still/$$"
+fi
 cd "$ROOT"
 [ -d "$PACKED" ] || PACKED="$DISC_DATA"
 export GAME_DATA="${GAME_DATA:-$PACKED}" GAME_USER="${GAME_USER:-$USER_DATA}"

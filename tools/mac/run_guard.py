@@ -22,7 +22,7 @@ LIMIT_MOST = 600
 OUTLIVES_PROCESS = {"_shm_open", "_shmget", "_sem_open"}
 VIRTUAL_MACHINE = "OrbStack Helper"
 BUILD_LOCK = Path(os.environ["LOCKS"]) / "build.lock" / "owner"
-BUSY = "|".join(filter(None, (r"OrbStack Helper|clang|cc1plus", os.environ["NEIGHBOURS"])))
+BUSY = "|".join(filter(None, (r"OrbStack Helper|clang|cc1plus|tools/pack$", os.environ["NEIGHBOURS"])))
 
 
 class RUsageInfoV2(ctypes.Structure):
