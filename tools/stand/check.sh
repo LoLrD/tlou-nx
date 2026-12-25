@@ -5,7 +5,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
 cd "$ROOT"
 BUILD="${1:-out/shaders}"
 NAME="stand-$(basename "$BUILD")"
-AT_ONCE="${AT_ONCE:-2}"
+AT_ONCE="${AT_ONCE:-2}" PART="${2:-all}"
+case "$PART" in all | needed | rest) ;; *) echo "the second word is all, needed or rest"; exit 2 ;; esac
 if [ -f "$BUILD/commits.txt" ]; then
   read -r COMMIT _ < "$BUILD/commits.txt"
   git diff --quiet "$COMMIT" -- base "$GAME_FOLDER/natives" || { echo "this folder holds other code than $BUILD, check out $COMMIT first"; exit 2; }
@@ -15,8 +16,7 @@ SAVES="${SAVES:-$DATA/$CONTINUED}"
 for elf in "$BUILD"/*.elf; do
   [ ! -f "$elf" ] || python3 tools/stand/same_translator.py "$elf" "$BUILD/shaders.bin" "$BUILD/all.bin" || { echo "NO: do not put this build on the console"; exit 1; }
 done
-tools/stand/build.sh "$BUILD"
-JUDGED=()
+[ "$PART" = rest ] || tools/stand/build.sh "$BUILD"
 asked() {
   case "$1" in
     continue | slow) echo "continue 170 $BUILD/all.bin $1" ;;
@@ -49,21 +49,28 @@ play() {
   ) || echo "the run $run ended with $?"
 }
 together() {
-  local at_once="$1" run scenario seconds library settings
+  local at_once="$1"
   shift
   HEAVY_FREE_MIN=$((20 + 10 * at_once)) tools/mac/heavy.sh "run $GAME $NAME $*" xargs -n 1 -P "$at_once" bash -c 'play "$1"' play <<< "$*"
+}
+judge() {
+  local run scenario seconds library settings judged=()
   for run in "$@"; do
     read -r scenario seconds library settings <<< "$(asked "$run")"
-    JUDGED+=("$run=$scenario=$settings")
+    judged+=("$run=$scenario=$settings")
   done
+  python3 tools/stand/verdict.py "out/runs/$NAME" "$GAME_FOLDER/scenarios" "${judged[@]}"
 }
 export BUILD NAME SAVES USER_DATA ROOT GAME_FOLDER SCENARIO LONG_SCENARIO
 export -f asked play
-judge() { python3 tools/stand/verdict.py "out/runs/$NAME" "$GAME_FOLDER/scenarios" "${JUDGED[@]}"; }
-together "$AT_ONCE" continue slow town movie stop whole
-echo "the runs no build goes out without:"
-judge || true
+NEEDED="continue slow town movie stop whole"
+if [ "$PART" != rest ]; then
+  together "$AT_ONCE" $NEEDED
+  echo "the runs no build goes out without:"
+  judge $NEEDED || true
+fi
+[ "$PART" != needed ] || exit 0
 together "$AT_ONCE" long sizes small plain
 together 1 scale
 together 1 measure
-judge
+judge $NEEDED long sizes small plain scale measure
