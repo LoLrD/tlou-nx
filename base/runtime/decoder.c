@@ -1,6 +1,7 @@
 #include "runtime.h"
 
 #include "atrac9/libatrac9.h"
+#include "atrac9_fast/atrac9_fast.h"
 #include "minimp3/minimp3.h"
 
 #include <stdlib.h>
@@ -60,6 +61,14 @@ typedef struct {
     Part inputs[PARTS], outputs[PARTS], control_in, control_out;
     u32 input_count, output_count;
 } Job;
+
+typedef struct {
+    void *(*open)(void);
+    void (*close)(void *);
+    int (*start)(void *, u8 *);
+    int (*about)(void *, Atrac9CodecInfo *);
+    int (*decode)(void *, const u8 *, i16 *, int *);
+} At9;
 
 typedef struct {
     Part *parts;
@@ -132,12 +141,20 @@ static bool mp3_header(const u8 *data, u32 size, bool tags, Mp3Frame *out) {
 static void gapless_restart(Decoder *d) { d->gapless = (Gapless){d->wanted.total, d->wanted.skip, 0}; }
 static bool gapless_over(const Decoder *d) { return d->wanted.total && !d->gapless.total; }
 
+static const At9 *at9(void) {
+    static const At9 plain = {Atrac9GetHandle, Atrac9ReleaseHandle, Atrac9InitDecoder, Atrac9GetCodecInfo, Atrac9Decode};
+    static const At9 fast = {Atrac9FastGetHandle, Atrac9FastReleaseHandle, Atrac9FastInitDecoder, Atrac9FastGetCodecInfo, Atrac9FastDecode};
+    static const At9 *chosen;
+    if (!chosen) chosen = option(SET_FAST_SOUND) ? &fast : &plain;
+    return chosen;
+}
+
 static bool at9_start(Decoder *d, const u8 *config) {
     Atrac9CodecInfo about;
     memcpy(d->config, config, sizeof d->config);
-    Atrac9ReleaseHandle(d->atrac);
-    d->atrac = Atrac9GetHandle();
-    if (Atrac9InitDecoder(d->atrac, d->config) || Atrac9GetCodecInfo(d->atrac, &about)) return d->ready = false;
+    at9()->close(d->atrac);
+    d->atrac = at9()->open();
+    if (at9()->start(d->atrac, d->config) || at9()->about(d->atrac, &about)) return d->ready = false;
     d->rate = (u32)about.samplingRate;
     d->channels = (u32)about.channels;
     d->frame_samples = (u32)about.frameSamples;
@@ -188,6 +205,16 @@ static u32 frame_output(const Decoder *d) {
     return d->wanted.total && d->gapless.total < samples ? d->gapless.total : samples;
 }
 
+static const void *in_format(const Decoder *d, const i16 *from, u32 count, u32 *space) {
+    if (d->format == SAMPLE_S16) return from;
+    if (d->format == SAMPLE_S32) {
+        for (u32 k = 0; k < count; ++k) space[k] = (u32)from[k] << 16;
+    } else {
+        for (u32 k = 0; k < count; ++k) ((float *)space)[k] = (float)from[k] / 32768.0f;
+    }
+    return space;
+}
+
 static u32 frame_run(Decoder *d, const u8 **input, u64 *left, Output *out) {
     static i16 samples_in[FRAME * CHANNELS];
     static u32 samples_out[FRAME * CHANNELS];
@@ -197,17 +224,11 @@ static u32 frame_run(Decoder *d, const u8 **input, u64 *left, Output *out) {
         if (!mp3dec_decode_frame(d->mp3, *input, (int)d->block_size, samples_in, &about)) memset(samples_in, 0, sizeof samples_in);
         bytes = (int)d->block_size;
     } else {
-        if (Atrac9Decode(d->atrac, *input, samples_in, &bytes)) return CODEC_FAILED;
+        if (at9()->decode(d->atrac, *input, samples_in, &bytes)) return CODEC_FAILED;
     }
     u32 skip = d->gapless.skip < d->frame_samples ? d->gapless.skip : d->frame_samples, samples = frame_output(d), stride = d->channels * sample_size(d);
     if (samples > room(out) / stride) samples = (u32)(room(out) / stride);
-    for (u32 k = 0; k < samples * d->channels; ++k) {
-        i16 value = samples_in[skip * d->channels + k];
-        if (d->format == SAMPLE_S16) ((i16 *)samples_out)[k] = value;
-        else if (d->format == SAMPLE_S32) samples_out[k] = (u32)value << 16;
-        else ((float *)samples_out)[k] = (float)value / 32768.0f;
-    }
-    write_samples(out, samples_out, (u64)samples * stride);
+    write_samples(out, in_format(d, samples_in + skip * d->channels, samples * d->channels, samples_out), (u64)samples * stride);
     d->gapless.skip -= (u16)skip;
     d->gapless.skipped += (u16)(d->frame_samples - samples);
     if (d->wanted.total) d->gapless.total -= samples;
@@ -441,7 +462,7 @@ i32 IMPORT(sceAjmInstanceDestroy)(u32 context, u32 id) {
     lock_take(&guard);
     Decoder *d = &decoders[(id & 0x3FFF) % INSTANCES];
     i32 answer = d->used ? 0 : (i32)ERROR_INSTANCE;
-    if (d->used) Atrac9ReleaseHandle(d->atrac), free(d->mp3);
+    if (d->used) at9()->close(d->atrac), free(d->mp3);
     d->used = false;
     lock_give(&guard);
     return answer;

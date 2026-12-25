@@ -3,6 +3,7 @@
 | Part | Source | License |
 | --- | --- | --- |
 | `base/third_party/atrac9` | [LibAtrac9](https://github.com/Thealexbarney/LibAtrac9), Alex Barney, made faster on ARM by [OlympusPort](https://github.com/KaueSantosOFC/OlympusPort), KaueSantosOFC, who gives the folder as MIT too | MIT |
+| `base/third_party/atrac9_fast` | the same [LibAtrac9](https://github.com/Thealexbarney/LibAtrac9), Alex Barney, with the changes of OlympusPort; the transform, the reading of codes, the scaling and the output are rewritten here with vector instructions | MIT |
 | `base/third_party/minimp3` | [minimp3](https://github.com/lieff/minimp3) | CC0-1.0 |
 | `base/third_party/uam` | [uam](https://github.com/devkitPro/uam) by fincs with Mesa inside, a tool on the Mac only; patches from the reNut ports listed in its `PATCHES.md` | zlib; MIT |
 | `base/gpu/pm4` | after the command processor of [shadPS4](https://github.com/shadps4-emu/shadPS4) | GPL-2.0-or-later |
