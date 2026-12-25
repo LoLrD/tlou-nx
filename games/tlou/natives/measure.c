@@ -26,5 +26,6 @@ const MeasuredSetting measured_settings[] = {
     {SET_CHANGED_VOICES, "1", {"0"}, NULL, STREET},
     {SET_QUIET_EFFECTS, "1", {"0"}, NULL, STREET},
     {SET_SOUND_KEPT_MB, "16", {"0"}, NULL, STREET},
+    {SET_UPSCALER, "3", {"2", "1", "0"}, NULL, EVERYWHERE},
 };
 const u32 measured_setting_count = sizeof measured_settings / sizeof *measured_settings;

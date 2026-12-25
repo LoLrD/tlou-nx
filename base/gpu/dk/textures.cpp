@@ -643,6 +643,8 @@ u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &bi
     return view(image, wanted);
 }
 
+u32 image_whole(Image *image) { return view(image, {.format = image->format, .type = DkImageType_2D, .levels = 1, .layers = 1, .swizzle = PLAIN}); }
+
 DkImageView target_view(const Place &place, DkImageFormat format, u32 layer) {
     Image *image = place.image;
     DkImageView about;

@@ -244,6 +244,14 @@ Image *image_first(Stage &stage, bool written) {
     return nullptr;
 }
 
+bool scene_stretched(Stage &stage) {
+    if (!gpu_shader_stretches(stage.shader->info.pgm_hash)) return false;
+    Image *from = image_first(stage, false), *to = image_first(stage, true);
+    if (!from || !to || !stretch_images(from, to)) return false;
+    image_touch(to);
+    return true;
+}
+
 bool buffer_copy(Stage &stage, u32 count, Copy &copy) {
     gcn_buffer_desc ends[2] = {};
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
@@ -442,6 +450,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
         lone_check(stage.shader->info.pgm_hash, groups, stage.shader->info.workgroup_size);
         if (effect_skip(stage.shader->info.pgm_hash, stage.flat.data(), [&](bool written) { return image_first(stage, written); })) return void(++skipped[SKIP_EFFECT]);
+        if (scene_stretched(stage)) return;
         if (shared_unsized(stage, groups)) return void(++skipped[SKIP_KIND]);
         shader_running = stage.shader->number;
         u32 copies = gpu_shader_copies(stage.shader->info.pgm_hash, stage.user);
@@ -500,7 +509,7 @@ void render_present(const Screen *screen) {
         mkdir(folder.c_str(), 0755);
         char name[64];
         snprintf(name, sizeof name, "/%06llu.png", frame_number);
-        image_save(image->texture, !(screen->format & 0x2200), (folder + name).c_str(), true);
+        image_save(stretched(image), !(screen->format & 0x2200), (folder + name).c_str(), true);
         say("frame %llu saved: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, pipeline %llu, stages %llu, kind %llu, empty %llu, mode %llu, empty effects %llu", frame_number, drawn, dispatched, skipped[0], skipped[1],
             skipped[2], skipped[3], skipped[4], skipped[5], skipped[6], skipped[7]);
         say("waits: %llu of %llu calls had to wait", hazards.placed, hazards.asked);

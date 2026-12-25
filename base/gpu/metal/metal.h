@@ -127,6 +127,8 @@ id<MTLSamplerState> sampler_of(const u32 *words, bool compare, bool sharp);
 Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height);
 Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height);
 Image *image_screen(const Screen *screen);
+id<MTLTexture> stretched(Image *from);
+bool stretch_images(Image *from, Image *to);
 id<MTLTexture> target_view(const Place &place, MTLPixelFormat format, u32 layer);
 void meta_register(u64 at);
 bool meta_clear(u64 at, u64 size, u32 value);

@@ -86,6 +86,16 @@ const DkShader *code_place(const u8 *data, u64 name, u32 size) {
     return dkShaderIsValid(shader) ? shader : nullptr;
 }
 
+}
+
+const DkShader *code_own(const u8 *data, u32 size) {
+    const DkShader *shader = code_place(data, ~(u64)data, size);
+    if (!shader) stop("deko3d refuses a shader of the port itself");
+    return shader;
+}
+
+namespace {
+
 Built *build(const PackEntry *entry, const PackProgram *from, const u8 *data, u64 code) {
     Built *shader = new Built();
     char problem[256] = "";

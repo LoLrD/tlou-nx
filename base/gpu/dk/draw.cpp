@@ -5,6 +5,7 @@
 #include "../pm4/lone.h"
 #include "../pm4/shared.h"
 #include "../shader/effect.h"
+#include "stretch.h"
 
 Late<Stage> late;
 
@@ -14,11 +15,12 @@ enum { SKIP_SHADER, SKIP_TARGET, SKIP_STAGES, SKIP_KIND, SKIP_EMPTY, SKIP_MODE, 
 
 u64 skipped[SKIPS], drawn, dispatched, dispatched_fast, unaligned, programs_kept, far_away;
 
+const DkShader *programs_last[2];
+u64 programs_batch;
+
 void programs_set(const DkShader *vertex, const DkShader *fragment) {
-    static const DkShader *last[2];
-    static u64 last_batch;
-    if (last_batch == batch_number && last[0] == vertex && last[1] == fragment) return void(++programs_kept);
-    last[0] = vertex, last[1] = fragment, last_batch = batch_number;
+    if (programs_batch == batch_number && programs_last[0] == vertex && programs_last[1] == fragment) return void(++programs_kept);
+    programs_last[0] = vertex, programs_last[1] = fragment, programs_batch = batch_number;
     put([=](DkCmdBuf to) {
         const DkShader *codes[2] = {vertex, fragment};
         dkCmdBufBindShaders(to, DkStageFlag_GraphicsMask, codes, fragment ? 2 : 1);
@@ -76,6 +78,15 @@ bool buffer_copy(Stage &stage, u32 count, Copy &copy) {
     meta_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes);
     if (count * 4ull >= ends[0].size_bytes) copy = {ends[1].base_address, ends[0].base_address, ends[0].size_bytes};
     return false;
+}
+
+bool scene_stretched(Stage &stage) {
+    if (!stage.shader || !gpu_shader_stretches(stage.shader->info.pgm_hash)) return false;
+    Image *from = image_first(stage, false), *to = image_first(stage, true);
+    if (!from || !to || !stretch_images(from, to)) return false;
+    programs_batch = 0;
+    image_touch(to);
+    return true;
 }
 
 void late_launch(void);
@@ -222,7 +233,9 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     if (groups && (!groups[0] || !groups[1] || !groups[2])) return;
     static Stage stage;
     static Bound bound;
-    if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
+    bool ready = shader_prepare(state, GCN_HW_CS, &stage);
+    if (scene_stretched(stage)) return;
+    if (!ready) return void(++skipped[SKIP_SHADER]);
     lone_check(stage.shader->info.pgm_hash, groups, stage.shader->info.workgroup_size);
     if (effect_skip(stage.shader->info.pgm_hash, stage.flat.data(), [&](bool written) { return image_first(stage, written); })) return void(++skipped[SKIP_EFFECT]);
     if (shared_unsized(stage, groups)) return void(++skipped[SKIP_KIND]);

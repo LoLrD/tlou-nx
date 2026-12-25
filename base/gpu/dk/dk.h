@@ -136,6 +136,7 @@ u32 descriptor_sampler(const DkSampler &sampler);
 
 const AmdGpu::Regs &registers_of(const GpuState *state);
 void shaders_start(void);
+const DkShader *code_own(const u8 *data, u32 size);
 bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out);
 void shaders_print(void);
 void shaders_frame(void);
@@ -152,6 +153,7 @@ u32 sampler_of(const u32 *words, bool compare, bool sharp);
 Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height);
 Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height);
 Image *image_screen(const Screen *screen);
+u32 image_whole(Image *image);
 DkImageView target_view(const Place &place, DkImageFormat format, u32 layer);
 void meta_register(u64 at);
 bool meta_clear(u64 at, u64 size, u32 value);

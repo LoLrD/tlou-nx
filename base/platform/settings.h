@@ -19,6 +19,7 @@ extern "C" {
     X(PICTURE, CORNER_SHADE, NUMBER, "3", "Size of the picture with the shade of corners, for games that can change it: 3 as on the PS4, 2 two thirds of its side, 1 half") \
     X(PICTURE, CLOTH, NUMBER, "3", "Physics of hair and cloth, for games that can change it: 3 as on the PS4, 2 with longer steps, 1 with the longest") \
     X(PICTURE, FAR_DETAILS, NUMBER, "100", "How far small things are drawn in percent of the distance on the PS4, for games that can change it: 100, 75, 50") \
+    X(PICTURE, UPSCALER, NUMBER, "3", "How a scene smaller than the screen is stretched to it: 0 softly, 1 FSR without sharpening, 2 FSR, 3 MAKO") \
     X(PICTURE, MOTION_BLUR, SWITCH, "1", "Smear what moves fast, for games that can leave it out") \
     X(PICTURE, FOOT_RAYS, SWITCH, "1", "Fit the feet of people to the ground on the screen with rays as on the PS4, off is faster and takes the ground of the physics") \
     X(SYSTEM, GAME_DATA, TEXT, "", "Folder with the game's files, its usual place when empty") \

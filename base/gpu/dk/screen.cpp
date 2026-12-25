@@ -3,7 +3,9 @@
 #include <string.h>
 
 #include "../../menu/panel.h"
+#include "../stretch/stretch.h"
 #include "memory_switch.h"
+#include "stretch.h"
 #include "system.h"
 
 namespace {
@@ -47,6 +49,13 @@ void start(void) {
     if (!swapchain) stop("no swapchain");
 }
 
+DkImageView slot_view(u64 blue_first) {
+    DkImageView view;
+    dkImageViewDefaults(&view, &images[slot]);
+    if (blue_first) view.format = DkImageFormat_BGRA8_Unorm;
+    return view;
+}
+
 void cover_make(Cover &cover, const Panel *panel) {
     DkImageLayoutMaker about;
     dkImageLayoutMakerDefaults(&about, device);
@@ -88,28 +97,37 @@ void cover_place(Cover &cover, const Panel *panel) {
     }, call_add({.kind = CALL_SCREEN, .width = panel->width, .height = panel->height}));
 }
 
-}
-
-void frame_end(const Screen *screen) {
-    if (!swapchain) start();
-    Image *image = image_screen(screen);
-    if (!image) return render_submit();
-    barrier_wanted();
-    barrier_place();
+void blit(Image *image, const Screen *screen, bool blue_first) {
     DkImageView from;
     dkImageViewDefaults(&from, image->image);
     from.type = DkImageType_2D;
     from.layerCount = 1;
-    bool blue_first = !(screen->format & 0x2200);
     DkImageRect source = {0, 0, 0, image->surface.width < screen->width ? image->surface.width : screen->width, image->surface.height < screen->height ? image->surface.height : screen->height, 1};
     put([=](DkCmdBuf list) {
-        DkImageView to;
         DkImageRect target = {0, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 1};
-        slot = dkQueueAcquireImage(queue_main(), swapchain);
-        dkImageViewDefaults(&to, &images[slot]);
-        if (blue_first) to.format = DkImageFormat_BGRA8_Unorm;
+        DkImageView to = slot_view(blue_first);
         dkCmdBufBlitImage(list, &from, &source, &to, &target, DkBlitFlag_FilterLinear, 0);
     }, call_add({.kind = CALL_SCREEN, .width = SCREEN_WIDTH, .height = SCREEN_HEIGHT}));
+}
+
+bool stretches(const Image *image, const Screen *screen) {
+    return option(SET_UPSCALER) && image->surface.width == screen->width && image->surface.height == screen->height && image->surface.height < SCREEN_HEIGHT;
+}
+
+}
+
+void frame_end(const Screen *screen) {
+    if (!swapchain) start(), stretch_start();
+    Image *image = image_screen(screen);
+    if (!image) return render_submit();
+    bool stretched = stretches(image, screen);
+    u32 whole = stretched ? image_whole(image) : 0;
+    barrier_wanted();
+    barrier_place();
+    bool blue_first = !(screen->format & 0x2200);
+    put([](DkCmdBuf) { slot = dkQueueAcquireImage(queue_main(), swapchain); });
+    if (stretched) stretch((u32)option(SET_UPSCALER), whole, image->surface.width, image->surface.height, {slot_view, blue_first});
+    else blit(image, screen, blue_first);
     for (u32 k = 0; k < PANELS; ++k)
         if (const Panel *panel = panel_shown(k)) cover_place(covers[k], panel);
     render_submit();
