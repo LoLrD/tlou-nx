@@ -133,6 +133,12 @@ def last_level() -> dict:
     return mark if mark.get("boot") == boot_time() else {}
 
 
+def mark_write(mark: dict) -> None:
+    fresh = MARK.with_name(f"{MARK.name}.{os.getpid()}")
+    fresh.write_text(json.dumps(mark))
+    fresh.replace(MARK)
+
+
 def growths(last: dict, before: float, limit: float) -> int:
     return last["grown"] + 1 if last and before - last["before_mb"] > limit else 0
 
@@ -183,7 +189,7 @@ def main() -> int:
     shots.mkdir(exist_ok=True)
     for old in (*shots.glob("[0-9]*.png"), *shots.glob("frame/[0-9]*.png")):
         old.unlink()
-    MARK.write_text(json.dumps({"boot": boot_time(), "measure": MEASURE, "run": whose, "before_mb": round(before), "grown": grown}))
+    mark_write({"boot": boot_time(), "measure": MEASURE, "run": whose, "before_mb": round(before), "grown": grown})
     with (folder / "stdout.txt").open("wb") as out, (folder / "stderr.txt").open("wb") as err:
         process = subprocess.Popen(command, stdout=out, stderr=err, start_new_session=True, env={**os.environ, "SHOT_FOLDER": str(shots)})
         try:
