@@ -5595,7 +5595,7 @@ PressureHoist::visit(BasicBlock *bb)
       // Port 163: a fixed register's write is not moved up: what follows it could be given its register
       // (banjoWritesFixedGpr; fnxf_xiii's PressureHoist moved it with 32768).
       // renut-ultimate (2026-12-18): UAM_TEST_HOIST_FIXED set (the PC tool's test only) takes this guard away, as in the
-      // uam the user's report came from, so the colour-output check after allocation can be seen to catch it.
+      // uam the report came from, so the colour-output check after allocation can be seen to catch it.
       static const bool testUnguarded = getenv("UAM_TEST_HOIST_FIXED") != nullptr;
       if (banjoWritesFixedGpr(i) && !testUnguarded)
          continue;
@@ -6555,7 +6555,7 @@ Remat::run(Function *fn)
    return true;
 }
 
-// renut-ultimate (2026-12-18, the user's report: "This only happens for shaders that use more than 56 registers"): after
+// renut-ultimate (2026-12-18, the report: only shaders that use more than 56 registers): after
 // register allocation, a fragment shader's colour outputs intact. Each output is a "mov $rN" (MOV_FINAL, from EXPORT) that
 // the hardware reads at EXIT; nothing reads $rN after it as far as the allocator sees, so a register write placed after
 // one may be given $rN and overwrite the colour. The rescue compile's passes (GlobalSink put an alpha computation at the
@@ -6744,7 +6744,7 @@ banjoPressureDump(Function *fn)
       BANJO_LDG_AFTER(n)                        \
    }
 
-// Port 539, pgr3-nx (2026-12-03, the user: "25 shader optimisations go"): select arms. The translator's predicated Xenos
+// Port 539, pgr3-nx (2026-12-03): select arms. The translator's predicated Xenos
 // instructions are selects on one condition in a row (`a1 = c ? f(a0) : a0; a2 = c ? g(a1) : a1`, the world shader's
 // specular: a dozen selects a pixel). A select S on (c, cc) whose operand is another select on the same (c, cc) takes
 // that select's operand of the same side; and a value read only where (c, cc) holds (its every use is the true operand

@@ -125,7 +125,7 @@ Every change to upstream files is marked `SwitchWakerHD patch N`.
    `tools/tests/uam_mul_zero_wins_test.py <uam.exe>` compiles five shaders both ways and reads the final IR
    (`UAM_IR_DEBUG=1`): every product dnz by default, none with the flag, the same instruction count, other DKSH bytes.
 
-15. **Packed half precision** (pgr4-nx, 2026-12-11, the user: "Start on half precision uam now"; marked
+15. **Packed half precision** (pgr4-nx, 2026-12-11; marked
    `pgr4-nx patch 1`; 15 because the base's 12-14 (its ports 551, 567, 612) come with the next base sync): the GLSL built-in `uint dk_h2op(uint ctl, uint a, uint b, uint c)`, one Maxwell sm_53 HADD2 /
    HMUL2 / HFMA2 / HSET2 on two halves packed in a uint (x in the low 16 bits). `ctl` must be a constant: bits 0-1 the
    kind (0 HADD2, 1 HMUL2, 2 HFMA2, 3 HSET2), 2-3 / 4-5 the swizzles of a / b (0 both halves, 1 an f32 broadcast to both
@@ -185,7 +185,7 @@ process per shader.
    Checked: `UAM_SCHED_CHECK` (the PC tool) compares both orders' dependences: 313 shaders, 36,367 stretches, none wrong; and the 24
    shaders' pictures on the console, six inputs, both forms: no bit differs.
 
-19. **Packed halves from samples and texel loads** (renut-ultimate, 2026-12-18, the user: "yeah write the uam patch", for MAKO
+19. **Packed halves from samples and texel loads** (renut-ultimate, 2026-12-18, for MAKO
    Scaler's taps; `mesa-imported/codegen/nv50_ir_lowering_gm107.cpp`, `nv50_ir_emit_gm107.cpp`, `nv50_ir_ra.cpp`): patch 15's
    fusion for bound 2D samples and texel loads too. The PACKs of a bound 2D `textureLod` / `texture` (TEXS) or `texelFetch`
    (TLDS) result's components 0 1 (and 2 3), when they are all its uses, make it a TEXS.F16 / TLDS.F16: the first register

@@ -83,7 +83,7 @@ GM107LegalizeSSA::handleLOAD(Instruction *i)
 // 2D gather's components 0 and 1 (and 2 and 3), when they are all its results' uses, make the gather a TLD4S.F16
 // (tex.f16): it writes those pairs itself, no conversion. The others become HMUL2 (a * (1, 0)) and HFMA2
 // (b * (0, 1) + that); finite values (an infinity times 0 is a NaN in the other lane).
-// renut-ultimate patch 19 (2026-12-18, the user: "yeah write the uam patch", for MAKO's packed-half taps): a bound 2D sample
+// renut-ultimate patch 19 (2026-12-18, for MAKO's packed-half taps): a bound 2D sample
 // (TEXS: textureLod / texture) and a bound 2D texel load (TLDS: texelFetch) the same way: TEXS.F16 and TLDS.F16 write
 // components 0 1 into their first register and 2 3 into their second, as halves (Ryujinx's TexsF16 / TldsF16: opcodes
 // 1101000 and 1101001, bit 59 clear; InstEmitTexture.cs EmitTexs). Off with UAM_BANJO_FLAGS2 bit 2 (nv50_ir_get_banjo_flags2).
