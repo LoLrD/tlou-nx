@@ -57,7 +57,7 @@ struct Image {
     DkImage *image;
     Room room;
     std::vector<View> views;
-    bool on_gpu, is_depth, stale, is_target, squeezed, changes, is_screen;
+    bool on_gpu, is_depth, stale, is_target, squeezed, fresh, changes, is_screen;
     u64 stencil, twin, filled, used, htile;
     u32 blank_slices;
     float empty;

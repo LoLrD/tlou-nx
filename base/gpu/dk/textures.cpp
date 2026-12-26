@@ -171,7 +171,7 @@ void load(Image *image) {
     image->order = ++work_order;
     image->checked = frame_number;
     image->on_gpu = false;
-    image->stale = false;
+    image->stale = image->fresh = false;
     alter(image->address);
     image->blank_slices = 0;
     image->filled = 0;
@@ -337,6 +337,7 @@ void create(Image *image, bool depth) {
     about.mipLevels = surface.levels - image->skipped;
     about.flags = uses(image->format, depth);
     image->squeezed = can_squeeze(image);
+    image->fresh = false;
     if (image->squeezed) about.flags |= DkImageFlags_HwCompression;
     if (squeezing()) barrier_wanted();
     constexpr u32 GOB_ROWS = 8;
@@ -441,7 +442,7 @@ Place find(u64 address, const Surface &wanted, DkImageFormat format, bool depth,
     image->used = frame_number;
     bool array = depth && wanted.layers > 1;
     if (access == READ || (!array && touched_last(address, bytes) == 0)) load(image);
-    else image->print = fingerprint(address, bytes), image->order = work_order, image->checked = frame_number;
+    else image->fresh = image->squeezed, image->print = fingerprint(address, bytes), image->order = work_order, image->checked = frame_number;
     return {image, 0};
 }
 
@@ -763,7 +764,7 @@ void image_touch(Image *image) {
     if (image == finished.screen) screen_wanted("is drawn over");
     if (image->checked != frame_number) image->checked = frame_number, image->print = fingerprint(image->address, image->bytes);
     image->on_gpu = true;
-    image->stale = false;
+    image->stale = image->fresh = false;
     image->order = ++work_order;
     image->twin = image->filled = 0;
     u64 first = image->address >> 16, count = ((image->address + image->bytes - 1) >> 16) - first + 1, before = std::min(count, PAGES - first % PAGES);

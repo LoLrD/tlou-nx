@@ -170,7 +170,7 @@ bool pass_continues(const Pass &pass, const Bound *bounds) {
 
 void pass_begin(const Pass &pass) {
     u32 clears = pass.depth.clear;
-    for (const Target &color : pass.colors) clears += color.clear;
+    for (const Target &color : pass.colors) clears += color.clear || (color.image && color.image->fresh);
     batch_open();
     u32 call = call_add({.kind = CALL_PASS, .count = clears, .width = pass.width, .height = pass.height});
     for (const Target &color : pass.colors)
@@ -192,9 +192,10 @@ void pass_begin(const Pass &pass) {
         if (!color.image) continue;
         about.views[k] = color.view;
         about.views[k].pImage = color.image->image;
-        about.clears[k] = color.clear;
+        about.clears[k] = color.clear || color.image->fresh;
         about.whole[k] = color.whole;
-        memcpy(about.colors[k], color.color, sizeof color.color);
+        if (color.clear) memcpy(about.colors[k], color.color, sizeof color.color);
+        color.image->fresh = false;
         about.count = k + 1;
     }
     about.depth = pass.depth.image;
