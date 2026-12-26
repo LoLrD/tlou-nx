@@ -351,16 +351,17 @@ void finisher(void *unused) {
     }
 }
 
-void chunk_ready(u64 at, bool write) {
+bool chunk_ready(u64 at, bool write) {
     u64 slot = (at - space_base) / SWITCH_CHUNK;
-    if (mapped[slot]) return;
+    if (mapped[slot]) return true;
     if (write) switch_memory_commit(at);
-    if (!switch_memory_committed(at)) return;
+    if (!switch_memory_committed(at)) return false;
     u64 offset = slot * SWITCH_CHUNK;
     u32 problem = system_chunk_map(device, &maps[slot], (void *)(space_base + offset), SWITCH_CHUNK, space_gpu + offset);
     if (problem) stop("the GPU refused game memory at %#llx: %#x", space_base + offset, problem);
     mapped[slot] = 1;
     ++mapped_chunks;
+    return true;
 }
 
 u32 still_mark(void) { return (u32)(STILL | gpu_frame); }
@@ -573,8 +574,7 @@ DkGpuAddr guest_gpu(u64 at, u64 size, bool write, u64 end) {
     u64 clean_end = !write && size > end - at && ways.cache ? at + BOUNDLESS : end;
     size = size ? std::min(size, end - at) : 1;
     for (u64 chunk = at & ~(u64)(SWITCH_CHUNK - 1); chunk < at + size; chunk += SWITCH_CHUNK) {
-        chunk_ready(chunk, write);
-        if (!switch_memory_committed(chunk)) continue;
+        if (!chunk_ready(chunk, write)) continue;
         u64 low = std::max(chunk, at), high = std::min({chunk + SWITCH_CHUNK, at + size, clean_end});
         if (low < high) cache_ready(low, high - low);
     }
