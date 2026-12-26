@@ -67,6 +67,9 @@ class Image:
     def code(self) -> Segment:
         return next(s for s in self.segments if s.kind == PT_LOAD and s.flags & 1)
 
+    def read_only(self, address: int) -> bool:
+        return any(s.address <= address < s.address + s.size and not s.flags & 2 for s in self.segments if s.kind in (PT_LOAD, PT_SCE_RELRO))
+
     def segment(self, kind: int) -> Segment | None:
         return next((s for s in self.segments if s.kind == kind), None)
 

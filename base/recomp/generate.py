@@ -22,7 +22,9 @@ CALL = re.compile(r"(?<!&)\b(f_[0-9a-f]{7})\(")
 HAND = re.compile(r"\bf_([0-9a-f]{7})\b")
 REFERENCE = re.compile(r"\b(f_[0-9a-f]{7}(?:_original)?|imp_\w+|f_missing_\w+)\b")
 FIXED = re.compile(r"\b(LA|SO)(16|32|64)(\(\(u64\)\(G_[0-9a-f]+ \+ (0x[0-9a-f]+)\))")
-LOAD = re.compile(r"\bL(S?)(8|16|32|64)\(")
+LOAD = re.compile(r"\bL(8|16|32|64)\(")
+STEADY = re.compile(r"\bL(8|16|32|64)(\(\(u64\)\(G_([0-9a-f]+) \+ (0x[0-9a-f]+)\)\))")
+OWN = re.compile(r"\b(\w+) = c->fs;\n\1 = \1 \+ LS64[^\n]*\n\w+ = L(?=64\(\1\);\n)")
 HEAD = '#include "guest.h"\n#include "regions.h"\n\n'
 
 
@@ -45,6 +47,10 @@ def prepare(executable: Path, names: Path, replaced: frozenset[int], idle: froze
         WORLD.needs, WORLD.uses, WORLD.answers, WORLD.given, WORLD.small = usage
 
 
+def steady(found: re.Match) -> str:
+    return f"LS{found[1]}{found[2]}" if WORLD.image.read_only((int(found[3], 16) << REGION) + int(found[4], 16)) else found[0]
+
+
 def fixed(found: re.Match) -> str:
     whole = int(found[4], 16) % (int(found[2]) // 8) == 0
     return f"{'LC' if found[1] == 'LA' else 'SC'}{found[2]}{found[3]}" if whole else found[0]
@@ -54,7 +60,7 @@ def translate(start: int) -> str:
     world = WORLD
     world.setters = {}
     function = flow.discover(world.memory, start, start + world.functions[start], world.endless)
-    text = Emitter(function, world).run()
+    text = OWN.sub(r"\g<0>S", STEADY.sub(steady, Emitter(function, world).run()))
     if SHARED.search(text) or any(low <= start < high for low, high in world.ordered):
         text = PLAIN.sub(lambda found: f"{'SO' if found[1] == 'S' else 'LA'}{found[2]}(", text)
     return FIXED.sub(fixed, text)
@@ -77,7 +83,7 @@ def ranges(path: Path | None) -> list[tuple[int, int]]:
 
 def inline_copy(start: int) -> str:
     name = WORLD.definition(start)
-    text = LOAD.sub(lambda found: f"L{'W' if found[1] else 'I'}{found[2]}(", translate(start))
+    text = LOAD.sub(lambda found: f"LI{found[1]}(", translate(start))
     return "static inline " + text.replace(f"{name}(", f"i_{name[2:]}(", 1)
 
 
