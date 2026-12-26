@@ -1,13 +1,16 @@
 #include "stream.h"
 
 #include <algorithm>
+#include <bit>
 #include <stdlib.h>
+
+#include "settings.h"
 
 extern "C" _Noreturn void stop(const char *format, ...);
 
 namespace {
 
-constexpr u64 ROOM = 4 << 20, BATCH = 64 << 10, PART = 64 << 10, LINE = 64, AHEAD = 512, NEAR = 256;
+constexpr u64 LEAST_ROOM = 128 << 10, LINE = 64, AHEAD = 512, NEAR = 256;
 
 alignas(64) u64 written;
 alignas(64) u64 done;
@@ -15,6 +18,7 @@ alignas(64) u32 bell;
 
 struct alignas(64) {
     u8 *ring;
+    u64 room, last, batch;
     void (*after)(DkCmdBuf commands, u32 number);
     bool threaded;
 } fixed;
@@ -38,7 +42,7 @@ template <bool STEPS>
 void worker(void *unused) {
     u64 at = 0;
     for (;;) {
-        u64 last = __atomic_load_n(&written, __ATOMIC_ACQUIRE), end = std::min(last, at + PART);
+        u64 last = __atomic_load_n(&written, __ATOMIC_ACQUIRE), end = std::min(last, at + fixed.batch);
         if (at == last) {
             u32 seen = __atomic_load_n(&bell, __ATOMIC_SEQ_CST);
             __atomic_store_n(&recorder.asleep, 1, __ATOMIC_SEQ_CST);
@@ -47,8 +51,8 @@ void worker(void *unused) {
             continue;
         }
         for (u64 asked = at; at < end;) {
-            for (u64 most = std::min(end, at + NEAR); asked < most; asked += LINE) __builtin_prefetch(fixed.ring + asked % ROOM);
-            Record *record = (Record *)(fixed.ring + at % ROOM);
+            for (u64 most = std::min(end, at + NEAR); asked < most; asked += LINE) __builtin_prefetch(fixed.ring + (asked & fixed.last));
+            Record *record = (Record *)(fixed.ring + (at & fixed.last));
             u32 size = record->size;
             if (record->run) run<STEPS>(record);
             at += size;
@@ -58,8 +62,8 @@ void worker(void *unused) {
 }
 
 void wait_room(u64 end) {
-    if (end - writer.finished <= ROOM) return;
-    while (end - (writer.finished = __atomic_load_n(&done, __ATOMIC_ACQUIRE)) > ROOM) {
+    if (end - writer.finished <= fixed.room) return;
+    while (end - (writer.finished = __atomic_load_n(&done, __ATOMIC_ACQUIRE)) > fixed.room) {
         ++writer.waits;
         stream_flush();
         host_sleep(20000);
@@ -67,7 +71,7 @@ void wait_room(u64 end) {
 }
 
 void lines_take(u64 from, u32 size) {
-    for (u64 at = (from + LINE - 1) & ~(LINE - 1); at < from + size; at += LINE) __builtin_prefetch(fixed.ring + at % ROOM, 1);
+    for (u64 at = (from + LINE - 1) & ~(LINE - 1); at < from + size; at += LINE) __builtin_prefetch(fixed.ring + (at & fixed.last), 1);
 }
 
 }
@@ -82,15 +86,15 @@ void *stream_room(u32 size) {
         record->size = size;
         return record;
     }
-    u64 left = ROOM - writer.reserved % ROOM;
+    u64 left = fixed.room - (writer.reserved & fixed.last);
     if (left < size) {
         wait_room(writer.reserved + left);
-        *(Record *)(fixed.ring + writer.reserved % ROOM) = {nullptr, (u32)left, 0};
+        *(Record *)(fixed.ring + (writer.reserved & fixed.last)) = {nullptr, (u32)left, 0};
         writer.reserved += left;
     }
     wait_room(writer.reserved + size);
     lines_take(writer.reserved + AHEAD, size);
-    Record *record = (Record *)(fixed.ring + writer.reserved % ROOM);
+    Record *record = (Record *)(fixed.ring + (writer.reserved & fixed.last));
     record->size = size;
     writer.reserved += size;
     return record;
@@ -98,7 +102,7 @@ void *stream_room(u32 size) {
 
 void stream_publish(void) {
     if (!fixed.threaded) return fixed.after ? run<true>((Record *)fixed.ring) : run<false>((Record *)fixed.ring);
-    if (writer.reserved - writer.announced >= BATCH) stream_flush();
+    if (writer.reserved - writer.announced >= fixed.batch) stream_flush();
 }
 
 void stream_flush(void) {
@@ -113,7 +117,10 @@ void stream_flush(void) {
 }
 
 void stream_start(bool second_thread, void (*after_call)(DkCmdBuf commands, u32 number)) {
-    fixed.ring = (u8 *)aligned_alloc(64, ROOM);
+    fixed.room = std::max(std::bit_ceil(option(SET_RECORDER_KB) << 10), LEAST_ROOM);
+    fixed.last = fixed.room - 1;
+    fixed.batch = std::min(option(SET_RECORDER_WAKE_KB) << 10, fixed.room / 4);
+    fixed.ring = (u8 *)aligned_alloc(64, fixed.room);
     fixed.threaded = second_thread;
     fixed.after = after_call;
     if (fixed.threaded && !host_thread_start(fixed.after ? worker<true> : worker<false>, NULL, 256 << 10, "gpu recorder", HOST_PRIORITY_GPU, HOST_ANY_CORE)) stop("cannot start the GPU recorder");
