@@ -10,6 +10,7 @@ SYSROOT = ROOT.parent / "sysroot"
 COMMON = ["-std=gnu11", "-ffp-contract=off", "-fno-strict-aliasing", "-fwrapv", "-fno-stack-protector", "-fno-math-errno",
           "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-fno-common", "-Xclang", "-no-enable-noundef-analysis"]
 QUIET = ["-Wno-everything"]
+JOINED, FILE_BITS = "-ffp-contract=fast", 15
 SDK = max((Path.home() / "VulkanSDK").glob("*/macOS"), default=Path())
 LIBRARY = ROOT / "base" / "third_party" / "gcn-recompiler"
 FRAMES = ROOT / "base" / "third_party" / "lsfg-deko3d"
@@ -46,6 +47,11 @@ def sources(target: str, game: Game, renderer: str) -> tuple[list[Path], list[Pa
     return own, generated, sorted((ROOT / "base" / "third_party").glob("*/*.c"))
 
 
+def joined_sources(game: Game) -> frozenset[str]:
+    ranges = [[int(word, 16) for word in line.split()[:2]] for line in (game.folder / "config" / "joined.txt").read_text().splitlines()]
+    return frozenset(f"code_{number:03x}.c" for start, end in ranges for number in range(start >> FILE_BITS, (end - 1 >> FILE_BITS) + 1))
+
+
 def translator_sources() -> list[Path]:
     sirit = LIBRARY / "externals" / "sirit" / "src"
     found = [*sorted((LIBRARY / "src" / "shader_recompiler").rglob("*.cpp")), *sorted(sirit.glob("*.cpp")), *sorted((sirit / "instructions").glob("*.cpp"))]
@@ -70,7 +76,7 @@ def main() -> int:
              *(f"-I{ROOT / path}" for path in ("base/recomp", "base/runtime", "base/platform", "base/third_party", "generated"))]
     cache = "ccache " if shutil.which("ccache") else ""
     lines = ["ninja_required_version = 1.10", f"flags = {' '.join(flags)}", "",
-             "rule quiet", f"  command = {cache}clang $flags {' '.join(QUIET)} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
+             "rule quiet", f"  command = {cache}clang $flags $joined {' '.join(QUIET)} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
              "rule strict", f"  command = {cache}clang $flags {' '.join(strict)}{' -Wno-format ' + SAMPLED + ' -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} $guided -DGAME_NAME='\"{game.app}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
@@ -80,7 +86,7 @@ def main() -> int:
              "  depfile = $out.d", "  deps = gcc", "  description = $in",
              "rule link", "  command = clang++ -target arm64-apple-macos15 -o $out @$out.rsp $libraries", "  rspfile = $out.rsp",
              "  rspfile_content = $in", "  description = link $out", ""]
-    objects = []
+    objects, joined = [], joined_sources(game)
     if args.target == "switch":
         borrowed += translator_sources() + sorted((FRAMES / "src").glob("*.cpp"))
     for rule, group in (("quiet", generated), ("quiet", borrowed), ("strict", own)):
@@ -90,6 +96,8 @@ def main() -> int:
             lines.append(f"build {escape(target)}: {'metal' if source.suffix == '.mm' else 'cpp' if source.suffix in ('.cpp', '.cc') else rule} {escape(source)}{f' | {escape(PROFILE)}' if guided else ''}")
             if guided:
                 lines.append(f"  guided = -fprofile-sample-use={escape(PROFILE)}")
+            if source.parent == ROOT / "generated" and source.name in joined:
+                lines.append(f"  joined = {JOINED}")
             objects.append(target)
     (folder / "objects.txt").write_text("\n".join(str(o.relative_to(folder)) for o in objects) + "\n")
     lines.append(f"build code: phony {' '.join(escape(o) for o in objects[:len(generated)])}")

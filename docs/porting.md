@@ -49,6 +49,7 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 | `replaced.txt` | address of a function you write yourself |
 | `patches.txt` | address, old bytes, new bytes |
 | `ordered.txt` | start and end of code that needs the memory order of the PS4 |
+| `joined.txt` | start and end of code whose multiplications and additions may be joined into one instruction: its last bits differ from the PS4, so only what nothing depends on, such as the mixing of sound |
 | `order.txt` | names of the functions to put side by side at the start of the Switch program, the busiest first. `tools/switch/order.py` makes it from a profile of the console |
 | `idle.txt` | address of a `pause` in a loop that waits for work; `natives` calls `guest_work` when work comes |
 
