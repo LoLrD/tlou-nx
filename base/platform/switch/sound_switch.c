@@ -1,4 +1,5 @@
 #include "host.h"
+#include "memory_switch.h"
 
 #include <malloc.h>
 #include <switch.h>
@@ -25,6 +26,7 @@ static int16_t level(float value) { return (int16_t)(value > 1 ? 32767 : value <
 
 bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool real) {
     if (count * 4 > ROOM || !begin()) return false;
+    switch_movies_wait();
     if (queued == BUFFERS) {
         AudioOutBuffer *released = NULL;
         u32 number = 0;

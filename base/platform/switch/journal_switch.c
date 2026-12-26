@@ -83,9 +83,13 @@ void switch_journal_background(void) {
     if (journal_open && host_thread_start(writer, NULL, 0, "journal", HOST_PRIORITY_NORMAL, HOST_ANY_CORE)) __atomic_store_n(&direct, false, __ATOMIC_RELEASE);
 }
 
+void switch_journal_write(void) {
+    if (journal_open) drain();
+}
+
 void switch_journal_finish(void) {
     __atomic_store_n(&direct, true, __ATOMIC_RELEASE);
-    if (journal_open) drain();
+    switch_journal_write();
 }
 
 void host_log(const char *text, size_t size) {

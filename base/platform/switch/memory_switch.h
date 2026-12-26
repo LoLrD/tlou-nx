@@ -16,8 +16,13 @@ typedef struct {
 
 void switch_applet_start(void);
 uint64_t switch_pad_pressed(void);
+void switch_movie_counted(bool opened);
+bool switch_movies_hold(void);
+void switch_movies_go(void);
+void switch_movies_wait(void);
 void switch_journal_start(void);
 void switch_journal_background(void);
+void switch_journal_write(void);
 void switch_journal_finish(void);
 void switch_memory_start(void);
 void switch_memory_thread(void);
