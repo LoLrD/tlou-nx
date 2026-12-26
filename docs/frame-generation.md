@@ -29,7 +29,7 @@ be on: nothing is stretched there, and the port takes the scene from the pass th
 | --- | --- |
 | `frames between: ready from …` | the files are read, how much memory the shaders took for themselves |
 | `frames between: off, …` | why it does not work |
-| `frames between: 300 of the game and 280 of its own in 12.0 s` | how many pictures the screen got |
+| `frames between: 300 of the game and 280 of its own in 12.0 s, signs cover 4% of them` | how many pictures the screen got, and how much of a made one is taken from the picture of the game because of its signs; near 100% the made ones are lost and nothing gets smoother |
 | `GPU frame`, shader `0000000000000007` | what the making costs; `0000000000000008` are the signs over it |
 
 ## The code

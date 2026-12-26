@@ -14,6 +14,7 @@
 namespace {
 
 constexpr u32 SLOTS = GENERATOR_PICTURES, SWAPS = 4, LIST_ROOM = 64 << 10, SMOOTH = 8, TOLD = 300, CUT_FRAMES = 3;
+constexpr u32 PIXELS = SCREEN_WIDTH * SCREEN_HEIGHT;
 constexpr u64 USUAL_NS = 33333333, SLOW_NS = 66000000, QUICK_NS = 55000000, BREAK_NS = 200000000, EARLY_NS = 2000000, HUNG_NS = 4000000000;
 
 struct Pictures {
@@ -23,6 +24,10 @@ struct Pictures {
 struct Job {
     bool made;
     u64 step;
+};
+
+struct Counted {
+    u64 pixels, time;
 };
 
 struct Slot {
@@ -37,6 +42,8 @@ Swap swap;
 DkQueue queue;
 const DkShader *signs;
 std::array<DkResHandle, SLOTS> scene_handles, whole_handles;
+const volatile Counted (*counts)[2];
+DkGpuAddr counts_at;
 Job next;
 bool on, scene_known;
 u32 cut_left;
@@ -79,13 +86,24 @@ DkImageView view_of(const DkImage *image) {
 
 DkResHandle handle_of(const DkImage *image) { return dkMakeTextureHandle(descriptor_image(view_of(image), false), paint_sampler()); }
 
-void lists_make(void) {
+DkMemBlock room_make(u32 size, MemoryKind kind) {
     DkMemBlockMaker memory;
-    dkMemBlockMakerDefaults(&memory, device, LIST_ROOM);
+    dkMemBlockMakerDefaults(&memory, device, size);
     memory.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
     DkMemBlock room = dkMemBlockCreate(&memory);
     if (!room) stop("no memory for the commands of the screen");
-    memory_add(room, LIST_ROOM, MEMORY_COMMANDS);
+    memory_add(room, size, kind);
+    return room;
+}
+
+void counts_make(void) {
+    DkMemBlock room = room_make(DK_MEMBLOCK_ALIGNMENT, MEMORY_OTHER);
+    counts = (const volatile Counted(*)[2])dkMemBlockGetCpuAddr(room);
+    counts_at = dkMemBlockGetGpuAddr(room);
+}
+
+void lists_make(void) {
+    DkMemBlock room = room_make(LIST_ROOM, MEMORY_COMMANDS);
     DkCmdBufMaker about;
     dkCmdBufMakerDefaults(&about, device);
     DkCmdBuf list = dkCmdBufCreate(&about);
@@ -114,15 +132,16 @@ void show(const std::array<DkCmdList, SWAPS> &lists) {
     dkQueuePresentImage(queue, swap.chain, target);
 }
 
-void tell(bool made_one, u64 since) {
-    static u64 before = since;
+void tell(bool made_one, u64 signs, u64 since) {
+    static u64 before = since, covered;
     static u32 frames, made, late;
     u64 now = host_now();
-    ++frames, made += made_one, late += now - since > BREAK_NS;
+    ++frames, made += made_one, covered += signs, late += now - since > BREAK_NS;
     if (frames < TOLD) return;
-    say("frames between: %u of the game and %u of its own in %.1f s, %u waited long for the screen", frames, made, (double)(now - before) / 1e9, late);
+    say("frames between: %u of the game and %u of its own in %.1f s, signs cover %llu%% of them, %u waited long for the screen", frames, made, (double)(now - before) / 1e9, made ? covered * 100 / made / PIXELS : 0, late);
     before = now;
     frames = made = late = 0;
+    covered = 0;
 }
 
 void ready_wait(DkFence *fence) {
@@ -151,7 +170,8 @@ void worker(void *unused) {
         dkQueueSignalFence(queue, &slot.done, false);
         dkQueueFlush(queue);
         health_check();
-        tell(slot.job.made, since);
+        const volatile Counted *count = counts[turn % SLOTS];
+        tell(slot.job.made, slot.job.made ? count[1].pixels - count[0].pixels : 0, since);
         __atomic_store_n(&shown, turn + 1, __ATOMIC_SEQ_CST);
         host_wake(&shown, true);
     }
@@ -182,8 +202,15 @@ bool cut(void) {
     return left;
 }
 
+void pixels_count(DkGpuAddr at) {
+    put([=](DkCmdBuf list) { dkCmdBufReportCounter(list, DkCounter_SamplesPassed, at); });
+}
+
 void signs_draw(u32 slot) {
+    DkGpuAddr count = counts_at + slot * sizeof *counts;
+    pixels_count(count);
     paint({.name = PAINT_SIGNS, .shader = signs, .width = SCREEN_WIDTH, .height = SCREEN_HEIGHT, .pictures = 2, .from = {whole_handles[slot], scene_handles[slot]}, .to = {paint_image(&pictures.made[slot])}});
+    pixels_count(count + sizeof(Counted));
     paint_end();
 }
 
@@ -203,6 +230,7 @@ void between_start(const Swap &from) {
     signs = code_own(signs_code, sizeof signs_code);
     for (u32 slot = 0; slot < SLOTS; ++slot) scene_handles[slot] = handle_of(&pictures.scenes[slot]), whole_handles[slot] = handle_of(&pictures.whole[slot]);
     lists_make();
+    counts_make();
     queue_make();
     if (!host_thread_start(worker, NULL, 64 << 10, "screen", HOST_PRIORITY_GPU, HOST_ANY_CORE)) stop("cannot start the thread of the screen");
     on = true;

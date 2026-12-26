@@ -134,7 +134,7 @@ void method_run(u32 value) {
     if (subchannel == TO_CHANNEL && method == REFERENCE) waits_wait(true);
     if (subchannel == TO_3D && method == REACH && value >> 16 & 1) finished_jobs = jobs;
     bool pixels = (value & 3) == COUNTER && (value >> 23 & 31) == SAMPLES_PASSED;
-    if (subchannel == TO_3D && method == REPORT + 3) report(address_of(TO_3D, REPORT), pixels ? samples_count(draws) : registers[TO_3D][REPORT + 2], value >> 28 & 1);
+    if (subchannel == TO_3D && method == REPORT + 3) report(address_of(TO_3D, REPORT), pixels ? samples_count(cpu_of(address_of(TO_3D, REPORT), 16), draws) : registers[TO_3D][REPORT + 2], value >> 28 & 1);
     if (subchannel <= TO_INLINE && method == LAUNCH) inline_begin();
     if (subchannel <= TO_INLINE && method == DATA) inline_word(value);
     if (subchannel == TO_COMPUTE && method == SEND_JOB) job_begin(value);
