@@ -17,8 +17,10 @@ done
 for elf in "$BUILD"/*.elf; do
   [ ! -f "$elf" ] || python3 tools/stand/same_translator.py "$elf" "$BUILD/shaders.bin" "$BUILD/all.bin" || { echo "NO: do not put this build on the console"; exit 1; }
 done
-NEEDED="continue slow town movie stop whole boston" REST="turn long sizes small plain scale measure"
+NEEDED="continue slow town movie stop whole boston" REST="turn long sizes own-sizes small plain scale measure"
+BATCH="stay turn long ride sizes own-sizes flips city town measure movie slow whole small plain boston stop"
 case "$PART" in
+  batch) RUNS="$BATCH" ;;
   all) RUNS="$NEEDED $REST" ;;
   needed) RUNS="$NEEDED" ;;
   rest) RUNS="$REST" ;;
@@ -43,7 +45,10 @@ fi
 asked() {
   case "$1" in
     continue | slow) echo "continue 170 $BUILD/all.bin $1" ;;
+    stay) echo "continue 330 $BUILD/all.bin continue" ;;
     town | movie | sizes) echo "$1 200 $BUILD/all.bin $1" ;;
+    flips) echo "town 200 $BUILD/all.bin flips" ;;
+    own-sizes) echo "sizes 200 $BUILD/all.bin sizes-own" ;;
     turn) echo "turn 330 $BUILD/all.bin turn" ;;
     boston) echo "boston 120 $BUILD/all.bin boston" ;;
     stop) echo "stop 60 $BUILD/all.bin stop" ;;
@@ -53,6 +58,7 @@ asked() {
     long) echo "$LONG_SCENARIO 300 $BUILD/all.bin $LONG_SCENARIO" ;;
     scale) echo "measure 230 $BUILD/all.bin measure-sizes" ;;
     measure) echo "measure 330 $BUILD/all.bin measure" ;;
+    city | ride) echo "measure 400 $BUILD/all.bin measure-$1" ;;
   esac
 }
 play() {
@@ -64,7 +70,7 @@ play() {
   rm -rf "$folder" "out/runs/$NAME-$run"
   mkdir -p "$folder/player"
   case "$run" in
-    continue | slow) cp -R "$SAVES" "$folder/player/save" ;;
+    continue | slow | stay) cp -R "$SAVES" "$folder/player/save" ;;
     whole | small | plain | stop) cp -R "$ROOM" "$folder/player/save" ;;
   esac
   (
@@ -87,6 +93,10 @@ judge() {
   done
   python3 tools/stand/verdict.py "out/runs/$NAME" "$GAME_FOLDER/scenarios" "${judged[@]}"
 }
+tidy() {
+  local run
+  for run in "$@"; do rm -rf "out/stand/runs/$run" "out/runs/$NAME-$run/shots"; done
+}
 export BUILD NAME SAVES ROOM ROOT GAME_FOLDER SCENARIO LONG_SCENARIO
 export -f asked play
 play_all() {
@@ -99,6 +109,7 @@ play_all() {
   done
   [ "${#pair[@]}" -eq 0 ] || together "${#pair[@]}" "${pair[@]}"
 }
+SECONDS=0
 if [ "$PART" = all ]; then
   play_all $NEEDED
   echo "the runs no build goes out without:"
@@ -107,5 +118,7 @@ if [ "$PART" = all ]; then
 else
   play_all $RUNS
 fi
+echo "played in $((SECONDS / 60)) minutes with the waiting in the queue"
 [ "$PART" != rest ] || RUNS="$NEEDED $RUNS"
-judge $RUNS
+judge $RUNS || { echo "the players and pictures of these runs are kept in out/stand/runs and out/runs to look for the reason"; exit 1; }
+tidy $RUNS

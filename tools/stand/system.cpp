@@ -8,6 +8,7 @@
 #include <map>
 #include <pthread.h>
 #include <set>
+#include <sstream>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +16,7 @@
 #include <string>
 #include <sys/mman.h>
 #include <time.h>
+#include <vector>
 
 extern "C" {
 _Noreturn void stop(const char *format, ...);
@@ -396,8 +398,61 @@ void stand_code_start(void) __asm__("__start");
 void stand_code_start(void) {}
 
 
+static std::vector<Setting> settings_named(const char *names) {
+    std::vector<Setting> found;
+    std::stringstream list(names);
+    for (std::string name; std::getline(list, name, ',');) {
+        u32 at = 0;
+        while (at < SETTING_COUNT && name != setting_name((Setting)at)) ++at;
+        if (at < SETTING_COUNT) found.push_back((Setting)at);
+        else trouble("stand", "there is no setting %s to change on the way", name.c_str());
+    }
+    return found;
+}
+
+static void settings_flip(const char *names) {
+    static const std::vector<Setting> flipped = settings_named(names);
+    static const u32 periods[] = {3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37};
+    static u64 changes;
+    for (size_t k = 0; k < flipped.size(); ++k)
+        if (frames_shown % periods[k % std::size(periods)] == 0) setting_try(flipped[k], option(flipped[k]) ? "0" : "1"), ++changes;
+    if (frames_shown % 100 == 0) say("STAND: %zu settings were changed %llu times on the way", flipped.size(), changes);
+}
+
+struct Change {
+    double second;
+    Setting setting;
+    std::string value;
+};
+
+static std::vector<Change> changes_planned(const char *plan) {
+    std::vector<Change> changes;
+    std::stringstream list(plan);
+    for (std::string step; std::getline(list, step, ',');) {
+        size_t colon = step.find(':'), equals = step.find('=');
+        std::vector<Setting> found = equals == step.npos ? std::vector<Setting>() : settings_named(step.substr(colon + 1, equals - colon - 1).c_str());
+        if (!found.empty()) changes.push_back({atof(step.c_str()), found[0], step.substr(equals + 1)});
+    }
+    return changes;
+}
+
+static void settings_change(const char *plan) {
+    static const std::vector<Change> changes = changes_planned(plan);
+    static const u64 began = host_now();
+    static size_t next;
+    for (; next < changes.size() && (double)(host_now() - began) / 1e9 >= changes[next].second; ++next) {
+        const Change &now = changes[next];
+        say("STAND: %s = %s on the way", setting_name(now.setting), now.value.c_str());
+        setting_try(now.setting, now.value.c_str());
+    }
+}
+
 void switch_monitor_frame(uint32_t width, uint32_t height) {
     static const u64 every = knob("STAND_PRINT_EVERY", 50);
+    static const char *flips = getenv("STAND_FLIP");
+    if (flips) settings_flip(flips);
+    static const char *plan = getenv("STAND_SET");
+    if (plan) settings_change(plan);
     if (++frames_shown % every == 0) stand_print();
 }
 

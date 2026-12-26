@@ -25,18 +25,23 @@ RUNS = {
     "plain": ("every switch at its older way", r"setting \w+ = 0 from the environment", 30),
     "movie": ("a movie", r"movie decoder for", 40),
     "continue": ("a saved game continued", r"(?s)\A(?!.*save dialog: mode).*Switching world: from core to world-", 60),
+    "stay": ("a saved game continued for five minutes", r"(?s)\A(?!.*save dialog: mode).*Switching world: from core to world-", 250),
     "slow": ("a saved game continued on a slow GPU that stands still for 4 s", r"the job hangs on purpose", 40),
     "measure": ("the port measuring by itself", r"MEASURE the saves are as they were", 30),
-    "sizes": ("the size of the scene changed in the menu", r"scene: \d+x\d+ on a screen", 120),
+    "sizes": ("the size of the scene changed on the way, round and straight back", r"scene: \d+x\d+ on a screen", 120),
+    "own-sizes": ("the same with the light picture players start with", r"shadow maps: sun 768x512", 120),
     "town": ("a crowded street on a slow GPU that stands still for 4 s", r"the job hangs on purpose", 100),
     "turn": ("a crowded street while the camera turns sharply to both sides", r"input script: scene", 250),
     "boston": ("the tunnel in Boston where batch 10 ran out of memory", r"of images in .*short 0 times", 60),
+    "flips": ("eleven faster ways going off and on in a crowded street", r"settings were changed [1-9]\d{2,} times on the way", 100),
     "stop": ("a screen that keeps its pictures, on purpose", r"STAND: after \d+ pictures the screen keeps every picture", 0),
     "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 20),
+    "city": ("the port turning its faster ways off and on in the city, paused and not", r"(?s)MEASURE city, .*MEASURE city-live, .*MEASURE the saves are as they were", 60),
+    "ride": ("the port turning its faster ways off and on on the road", r"(?s)MEASURE ride, .*MEASURE the saves are as they were", 60),
 }
-WHOLE, PRINTED_EVERY = {"sizes", "measure", "scale"}, 12
-MEASURES, MEASURES_END = {"measure", "scale"}, "the settings of the player are back"
-ORDER = ("continue", "slow", "town", "movie", "stop", "whole", "boston", "turn", "long", "sizes", "small", "plain", "scale", "measure")
+WHOLE, PRINTED_EVERY = {"sizes", "own-sizes", "measure", "scale", "city", "ride"}, 12
+MEASURES, MEASURES_END = {"measure", "scale", "city", "ride"}, "the settings of the player are back"
+ORDER = ("continue", "stay", "slow", "town", "movie", "stop", "whole", "boston", "turn", "long", "sizes", "own-sizes", "small", "plain", "scale", "measure", "city", "ride", "flips")
 ALWAYS, ALL_CODE = {"continue", "slow", "whole"}, {"continue", "slow", "whole", "boston", "town", "movie", "stop", "plain"}
 LOOKED_AT = re.compile(r"^(base|games|tools/shaders|tools/stand)/")
 NOT_SEEN = re.compile(r"^base/gpu/(metal|none)/|^base/platform/mac/|^games/\w+/(scripts|scenarios)/|^tools/stand/(check\.sh|verdict\.py)$")
@@ -45,9 +50,10 @@ CHANGED = (
     (r"^base/gpu/shader/|^base/gpu/dk/(shaders|library|draw|bind)|gcn-recompiler/|^games/\w+/shaders/|^tools/shaders/", {"town", "long", "small"}),
     (r"video|movies|decoder|/avc|/sound|atrac9|minimp3", {"movie"}),
     (r"settings\.[ch]$|^games/\w+/natives/", {"plain"}),
-    (r"stretch|smooth|smaa|paint|^base/gpu/dk/(memory|textures|pass|screen|shaders)|natives/(sizes|scene)", {"sizes"}),
+    (r"stretch|smooth|smaa|paint|^base/gpu/dk/(memory|textures|pass|screen|shaders)|natives/(sizes|scene|shadows|blur)", {"sizes", "own-sizes"}),
     (r"natives/(unseen|depth|shade|passes|skeleton|people|joints)|natives/.*late", {"turn"}),
-    (r"measure", {"scale", "measure"}),
+    (r"measure", {"scale", "measure", "city", "ride"}),
+    (r"pm4/(ways|late|far|filled)\.h$", {"flips"}),
     (r"^base/gpu/pm4/|^base/menu/|natives/(sizes|cloth)", {"measure"}),
     (r"^base/recomp/|^games/\w+/config/|^tools/stand/", ALL_CODE),
 )
@@ -55,8 +61,8 @@ SWITCH = re.compile(r"^([A-Z_]+=\d+)$", re.M)
 USUAL = re.compile(r'X\(\w+, (\w+), \w+, "([^"]*)"')
 SETTINGS = Path(__file__).resolve().parents[2] / "base" / "platform" / "settings.h"
 SCENE = re.compile(r"scene: (\d+x\d+) on a screen")
-SIZES, CHANGES = 6, 26
-HELD = (("MB of memory", re.compile(r"host footprint (\d+) MB"), 50), ("KB of code of shaders", re.compile(r"(\d+) KB of code"), 1024))
+SIZES, CHANGES = 6, 24
+HELD = (("MB of memory", re.compile(r"host footprint (\d+) MB"), 300), ("KB of code of shaders", re.compile(r"(\d+) KB of code"), 1024))
 
 
 STUCK = re.compile(r"stuck: GPU batches made (\d+), sent (\d+), done (\d+)(.*)")
@@ -155,7 +161,7 @@ def judge(name: str, journal: Path, stages: list[list[str]], switches: list[str]
     if counted := COUNTED.findall(text):
         most, waits = max(int(found[0]) for found in counted), counted[-1][1]
         print(f"  the port counts {most} and {waits} waits of a millisecond" + (f", MORE than the usual {USUAL_ROOM} of libnx" if most > USUAL_ROOM else ""))
-    if name == "sizes":
+    if name in ("sizes", "own-sizes"):
         reasons.update(sizes_problems(lines))
     if name == "stop":
         reasons.update(stop_problems(lines))

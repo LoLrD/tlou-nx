@@ -58,7 +58,7 @@ Switch with the video unit of the Mac behind it, when there is an ffmpeg. Twelve
 | `measure`, `scale` | the port measuring by itself the settings and every size of the scene |
 | `city`, `ride` | the port turning its faster ways off and on, only after a change of the measuring |
 | `flips` | eleven faster ways of the renderer going off and on every few frames, only after a change of `base/gpu/pm4/ways.h` |
-| `sizes`, `own-sizes` | the size of the scene changed by the stand, all of them, straight back and then in a hurry; the second with small shadows and without motion blur |
+| `sizes`, `own-sizes` | the size of the scene changed by the stand, all of them, straight back and then in a hurry: with the picture of the PS4 and SMAA, then with the light picture players start with |
 | `continue` | a saved game: `CONTINUED` in `game.env` is its folder of saves under the data. To make one, start a place without the word that keeps the saves, start the game once more with the same user folder and copy `save` out of it |
 
 The stand
