@@ -97,6 +97,7 @@ bool scene_painted(Stage &stage) {
     Image *from = image_first(stage, false), *to = image_first(stage, true);
     if (!from || !to || !(smooths ? smooth_images(from, to) : stretch_images(from, to))) return false;
     programs_batch = 0;
+    image_painted(to, 0, 0, 1);
     image_touch(to);
     scene_finished(to);
     return true;

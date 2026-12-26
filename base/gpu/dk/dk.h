@@ -10,6 +10,7 @@
 #include "../pm4/filled.h"
 #include "../pm4/hazards.h"
 #include "../pm4/held.h"
+#include "../pm4/painted.h"
 #include "../pm4/render.h"
 #include "../pm4/tiling.h"
 #include "../pm4/ways.h"
@@ -69,6 +70,7 @@ struct alignas(64) Image {
     u32 blank_slices, fill;
     float empty;
     Level levels[MAX_LEVELS];
+    Painted painted;
 };
 static_assert(offsetof(Image, last) == 64 && offsetof(Image, surface) == 128);
 
@@ -190,6 +192,7 @@ void meta_copy(u64 to, u64 from, u64 size);
 bool meta_take(u64 at, u32 slice);
 u32 meta_waiting(u64 at, u32 slices);
 void image_touch(Image *image);
+void image_painted(Image *image, u32 level, u32 layer, u32 layers);
 void layers_empty(Image *image);
 void pass_forget(void);
 DkImageFormat color_format(AmdGpu::DataFormat data, AmdGpu::NumberFormat number);

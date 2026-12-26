@@ -6,6 +6,7 @@
 
 #include "filled.h"
 #include "host.h"
+#include "painted.h"
 #include "render.h"
 #include "tiling.h"
 
@@ -24,6 +25,7 @@ class Leaving {
     struct Copy {
         Surface surface;
         Level levels[MAX_LEVELS];
+        Painted painted;
         u64 address, bytes, order, print, batch, size;
         Lent lent;
         u32 level, slice, row;
@@ -52,6 +54,7 @@ class Leaving {
             u64 line = line_of(copy.surface, level);
             u32 most = std::max<u32>((u32)(PIECE / (line * ROWS)), 1) * ROWS;
             for (; copy.slice < level.slices; ++copy.slice, copy.row = 0) {
+                if (!copy.painted.has(copy.level, copy.slice)) continue;
                 const u8 *from = lent_data(copy.lent) + start_of(copy.surface, copy.levels, copy.level) + line * level.rows * copy.slice;
                 for (u32 rows; copy.row < level.rows; copy.row += rows) {
                     if (host_now() >= until) return false;
@@ -99,7 +102,7 @@ public:
     bool add(const Image *image, Lent *lent) {
         u64 size = start_of(image->surface, image->levels, image->surface.levels);
         if (copies.size() == TOGETHER || (held && held + size > MOST) || !memory_lend(size, lent)) return false;
-        Copy copy = {.surface = image->surface, .address = image->address, .bytes = image->bytes, .order = image->order, .print = fingerprint(image->address, image->bytes), .batch = batch_number, .size = size, .lent = *lent};
+        Copy copy = {.surface = image->surface, .painted = image->painted, .address = image->address, .bytes = image->bytes, .order = image->order, .print = fingerprint(image->address, image->bytes), .batch = batch_number, .size = size, .lent = *lent};
         std::copy(std::begin(image->levels), std::end(image->levels), copy.levels);
         copies.push_back(copy);
         held += size;

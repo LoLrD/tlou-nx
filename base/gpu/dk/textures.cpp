@@ -169,6 +169,7 @@ void load(Image *image) {
         barrier_wanted();
         movie_picture_loaded(image->address);
     }
+    image->painted.all();
     image->print = print;
     image->order = ++work_order;
     image->checked = frame_number;
@@ -201,6 +202,7 @@ void copy_out(const Image *image, u32 k, DkGpuAddr to) {
     const Level &level = image->levels[k];
     u64 row = (u64)level.columns * surface.bits / 8, slice = row * level.rows;
     for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s) {
+        if (!image->painted.has(k, s)) continue;
         DkImageView view = part(image, k, s);
         DkImageRect rect = {0, 0, 0, shrink(surface.width, k), shrink(surface.height, k), surface.volume ? level.slices : 1};
         DkCopyBuf target = {to + slice * s, (u32)row, (u32)slice};
@@ -246,7 +248,8 @@ void store(Image *image, const std::string &reader) {
         const Level &level = image->levels[k];
         u64 row = (u64)level.columns * surface.bits / 8, slice = row * level.rows;
         plain.assign(spans[k].cpu, spans[k].cpu + slice * level.slices);
-        for (u32 s = 0; s < level.slices; ++s) surface_write(&surface, &level, (u8 *)image->address, s, plain.data() + slice * s, row);
+        for (u32 s = 0; s < level.slices; ++s)
+            if (image->painted.has(k, s)) surface_write(&surface, &level, (u8 *)image->address, s, plain.data() + slice * s, row);
     }
     overlapping(image->address, image->bytes, [](Image *other) { other->print = fingerprint(other->address, other->bytes); });
     image->stored = image->order;
@@ -657,6 +660,8 @@ Place image_kept(const u32 *words, u32 at) {
     return place;
 }
 
+void image_painted(Image *image, u32 level, u32 layer, u32 layers) { image->surface.volume ? image->painted.add(level) : image->painted.add(level, layer, layers); }
+
 u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &binding, u32 level) {
     Image *image = place.image;
     AmdGpu::Image about;
@@ -680,6 +685,7 @@ u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &bi
         for (u32 k = 0; k < 4; ++k) only |= ((wanted.swizzle >> 4 * k & 7) == 1 ? 1 : (wanted.swizzle >> 4 * k & 7) == 0 ? 0 : 4) << 4 * k;
         wanted.swizzle = only;
     }
+    if (wanted.storage) image_painted(image, wanted.level + image->skipped, wanted.layer, wanted.layers);
     if (image->surface.volume) wanted.type = DkImageType_3D;
     if (!image->surface.volume && wanted.type == DkImageType_3D) wanted.type = DkImageType_2D;
     return view(image, wanted);
@@ -689,6 +695,7 @@ u32 image_whole(Image *image) { return view(image, {.format = image->format, .ty
 
 DkImageView target_view(const Place &place, DkImageFormat format, u32 layer) {
     Image *image = place.image;
+    image_painted(image, place.level, std::min(layer, image->surface.layers - 1), 1);
     DkImageView about;
     dkImageViewDefaults(&about, image->image);
     about.format = format;
@@ -820,6 +827,7 @@ bool images_copy(u64 to, u64 from, u64 size) {
     target->used = frame_number;
     image_touch(target);
     target->twin = source->order;
+    target->painted = source->painted;
     return true;
 }
 

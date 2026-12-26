@@ -124,6 +124,7 @@ void load(Image *image) {
                                  toTexture:image->texture destinationSlice:s destinationLevel:k destinationOrigin:MTLOriginMake(0, 0, 0) options:how];
     }
     movie_picture_loaded(image->address);
+    image->painted.all();
     image->print = image->filled ? 0 : fingerprint(image->address, image->bytes);
     image->order = ++work_order;
     image->checked = frame_number;
@@ -157,9 +158,11 @@ void copy_out(const Image *image, u32 k, id<MTLBuffer> buffer, u64 offset) {
     u64 row = (u64)level.columns * surface.bits / 8, slice = row * level.rows;
     u32 width = surface.width >> k ? surface.width >> k : 1, height = surface.height >> k ? surface.height >> k : 1;
     MTLBlitOption how = image->format == MTLPixelFormatDepth32Float_Stencil8 ? MTLBlitOptionDepthFromDepthStencil : MTLBlitOptionNone;
-    for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s)
+    for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s) {
+        if (!image->painted.has(k, s)) continue;
         [blit_encoder() copyFromTexture:image->texture sourceSlice:s sourceLevel:k sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(width, height, surface.volume ? level.slices : 1)
                                toBuffer:buffer destinationOffset:offset + slice * s destinationBytesPerRow:row destinationBytesPerImage:slice options:how];
+    }
 }
 
 bool leave(const Image *image) {
@@ -187,7 +190,8 @@ void store(Image *image) {
         const Level &level = image->levels[k];
         u64 row = (u64)level.columns * surface.bits / 8, slice = row * level.rows;
         const u8 *data = (const u8 *)spans[k].buffer.contents + spans[k].offset;
-        for (u32 s = 0; s < level.slices; ++s) surface_write(&surface, &level, (u8 *)image->address, s, data + slice * s, row);
+        for (u32 s = 0; s < level.slices; ++s)
+            if (image->painted.has(k, s)) surface_write(&surface, &level, (u8 *)image->address, s, data + slice * s, row);
     }
     overlapping(image->address, image->bytes, [](Image *other) { other->print = fingerprint(other->address, other->bytes); });
     image->stored = image->order;
@@ -521,6 +525,8 @@ Place image_of(const u32 *words, bool written) {
     return place;
 }
 
+static void image_painted(Image *image, u32 level, u32 layer, u32 layers) { image->surface.volume ? image->painted.add(level) : image->painted.add(level, layer, layers); }
+
 id<MTLTexture> image_view(const Place &place, const u32 *words, const gcn_image_binding &binding, u32 level) {
     Image *image = place.image;
     AmdGpu::Image about;
@@ -541,12 +547,14 @@ id<MTLTexture> image_view(const Place &place, const u32 *words, const gcn_image_
         for (u32 k = 0; k < 4; ++k) only |= ((wanted.swizzle >> 4 * k & 7) == 1 ? 1 : (wanted.swizzle >> 4 * k & 7) == 0 ? 0 : 4) << 4 * k;
         wanted.swizzle = only;
     }
+    if (binding.is_storage) image_painted(image, wanted.level, wanted.layer, wanted.layers);
     if (image->surface.volume && wanted.type != MTLTextureType3D) wanted.type = MTLTextureType3D;
     return view(image, wanted);
 }
 
 id<MTLTexture> target_view(const Place &place, MTLPixelFormat format, u32 layer) {
     Image *image = place.image;
+    image_painted(image, place.level, MIN(layer, image->surface.layers - 1), 1);
     if (image->surface.volume) return image->texture;
     return view(image, {format, MTLTextureType2D, place.level, 1, MIN(layer, image->surface.layers - 1), 1, 0x7654, nil});
 }
@@ -641,6 +649,7 @@ bool images_copy(u64 to, u64 from, u64 size) {
     target->used = frame_number;
     image_touch(target);
     target->twin = source->order;
+    target->painted = source->painted;
     return true;
 }
 
