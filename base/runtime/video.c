@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-enum { BUFFERS = 16, WAITERS = 8, FLIP_EVENT = 6, REFRESH_NS = 16683350, REFRESH_RATE = 60 };
+enum { BUFFERS = 16, WAITERS = 8, FLIP_EVENT = 6, REFRESH_NS = 16683350, REFRESH_RATE = 60, SECOND_NS = 1000000000 };
 
 typedef struct {
     u32 format, tiling, aspect, width, height, pitch;
@@ -44,8 +44,27 @@ static u64 next_due(u64 due, u64 tick) {
     return (tick - due < gap ? due : tick) + gap;
 }
 
+static void rate_tell(u64 now) {
+    static const u64 told[] = {10 * REFRESH_RATE, 60 * REFRESH_RATE};
+    static u64 first, before, refreshes;
+    u64 gap = now - before, had = refreshes;
+    before = now;
+    if (!first || gap > SECOND_NS) {
+        first = now;
+        refreshes = 0;
+        return;
+    }
+    refreshes += (gap + REFRESH_NS / 2) / REFRESH_NS;
+    for (u32 k = 0; k < sizeof told / sizeof *told; ++k)
+        if (had < told[k] && refreshes >= told[k]) say("screen: %.3f refreshes a second, counted over %llu", (double)refreshes * SECOND_NS / (double)(now - first), refreshes);
+}
+
 static u64 refresh_next(u64 before) {
-    if (option(SET_SCREEN_LEADS) && host_refresh_wait()) return host_now();
+    if (option(SET_SCREEN_LEADS) && host_refresh_wait()) {
+        u64 now = host_now();
+        rate_tell(now);
+        return now;
+    }
     u64 next = before + REFRESH_NS, now = host_now();
     if (next <= now) return now;
     host_sleep(next - now);
