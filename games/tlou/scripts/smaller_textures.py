@@ -13,6 +13,7 @@ from psarc import Archive, Entry, unpack
 
 DICTIONARY = re.compile(r"texturedict1/.*-tstrm(-\d+)?\.pak$")
 NAME = re.compile(rb"z:/t1ps4[ -~]*?/[0-9A-F]{16}\.ndb")
+EYE, LEAST_EYE = re.compile(rb"/(?:[a-z0-9-]+-)?eyes?(?:-(?!piece)[a-z]+)*-color\.tga/"), 16
 DICTIONARY_MARK, DESCRIPTION, MARKS, FLAT = 68217, 0x50, (0x12345,) * 3, 1
 SKIP_FROM = 4
 OFFSET, SIZE, LEVELS, WIDTH, HEIGHT = 0x18, 0x20, 0x34, 0x38, 0x3C
@@ -26,6 +27,10 @@ def level_bytes(width: int, height: int, block: int) -> int:
 
 def chain_bytes(width: int, height: int, levels: int, block: int) -> int:
     return sum(level_bytes(max(width >> k, 1), max(height >> k, 1), block) for k in range(levels))
+
+
+def levels_kept(name: bytes, side: int, levels: int) -> int:
+    return min(levels, (side // LEAST_EYE).bit_length()) if EYE.search(name) and side > LEAST_EYE else levels
 
 
 def head_of(archive: Archive, entry: Entry) -> bytes:
@@ -46,23 +51,29 @@ def head_of(archive: Archive, entry: Entry) -> bytes:
     return b"".join(parts)[:need]
 
 
-def edits_of(head: bytes, start: int, smallest: int) -> tuple[list[tuple[int, int, int]], int, int]:
-    edits, freed, left = [], 0, 0
+def edits_of(head: bytes, start: int, smallest: int) -> tuple[list[tuple[int, int, int]], int, int, int]:
+    edits, freed, left, eyes = [], 0, 0, 0
     for match in NAME.finditer(head):
         at = match.start() - DESCRIPTION
         if at < 0 or at % 4 or struct.unpack_from("<3I", head, at + 4) != MARKS:
             continue
         offset, size, _, kind, form, _, levels, width, height = struct.unpack_from("<Q8I", head, at + OFFSET)
-        if kind != FLAT or form not in BLOCK_BYTES or levels < 2 or not smallest <= max(width, height) < 2 * SKIP_FROM * smallest:
+        if kind != FLAT or form not in BLOCK_BYTES or levels < 2:
+            continue
+        kept = levels_kept(match.group(), max(width, height), levels)
+        eyes += kept < levels
+        if not smallest <= max(width, height) < 2 * SKIP_FROM * smallest:
+            if kept < levels:
+                edits.append(((start + at + LEVELS) // 4, levels, kept))
             continue
         if chain_bytes(width, height, levels, BLOCK_BYTES[form]) != size:
             left += 1
             continue
         top = level_bytes(width, height, BLOCK_BYTES[form])
-        for place, value in ((OFFSET, offset + top), (SIZE, size - top), (LEVELS, levels - 1), (WIDTH, max(width // 2, 1)), (HEIGHT, max(height // 2, 1))):
+        for place, value in ((OFFSET, offset + top), (SIZE, size - top), (LEVELS, kept - 1), (WIDTH, max(width // 2, 1)), (HEIGHT, max(height // 2, 1))):
             edits.append(((start + at + place) // 4, struct.unpack_from("<I", head, at + place)[0], value))
         freed += top
-    return edits, freed, left
+    return edits, freed, left, eyes
 
 
 def main() -> int:
@@ -81,9 +92,9 @@ def main() -> int:
                 continue
             if entry.offset % 4:
                 raise ValueError(f"{entry.name} is not aligned")
-            found, freed, left = edits_of(head_of(archive, entry), entry.offset, args.smallest)
+            found, freed, left, eyes = edits_of(head_of(archive, entry), entry.offset, args.smallest)
             here += found
-            print(f"{path.name}: {entry.name}, {len(found) // 5} textures, {freed >> 20} MB of {entry.size >> 20} MB left out, {left} of another layout")
+            print(f"{path.name}: {entry.name}, {len(found) // 5} textures, {freed >> 20} MB of {entry.size >> 20} MB left out, {left} of another layout, {eyes} eyes without their red levels")
         if here:
             name = path.relative_to(args.packed).as_posix().removesuffix(".lz4b").encode()
             archives.append(struct.pack("<112sQII", name, archive.file.size, len(edits), len(here)))

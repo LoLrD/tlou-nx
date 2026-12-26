@@ -125,8 +125,8 @@ tools/shaders/pack.sh
 tools/mac/build.sh switch && tools/switch/link.sh
 ```
 
-`generated/edits.bin` is optional. It lists words to replace while the packed archives are read, so a game can load less without
-packing it again; `base/platform/packed.h` has its layout. A script in `games/<name>/scripts` makes it from the packed data, once
+`generated/edits.bin` is optional. It lists words to replace while the packed archives are read, so a game can load less, or do
+without a level of a picture that looks wrong from afar, without packing it again; `base/platform/packed.h` has its layout. A script in `games/<name>/scripts` makes it from the packed data, once
 and before `link.sh`, for example `../venv/bin/python games/tlou/scripts/smaller_textures.py`. Without the file `link.sh` says so
 and the journal shows `edits: off`.
 
