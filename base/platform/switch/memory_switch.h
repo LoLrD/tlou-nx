@@ -30,6 +30,7 @@ void switch_memory_borrowed(uint64_t from, uint64_t size);
 void switch_code_move(void);
 const char *switch_shader_file(void);
 const char *switch_library_file(void);
+const char *switch_frames_folder(void);
 const char *switch_trace_file(void);
 const char *switch_record_file(bool before);
 void switch_monitor_frame(uint32_t width, uint32_t height);

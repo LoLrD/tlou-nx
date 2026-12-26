@@ -9,7 +9,7 @@ struct PaintTarget {
     u64 detail;
 };
 
-enum PaintName : u64 { PAINT_NONE, PAINT_EASU, PAINT_RCAS, PAINT_MAKO, PAINT_EDGES, PAINT_WEIGHTS, PAINT_BLEND };
+enum PaintName : u64 { PAINT_NONE, PAINT_EASU, PAINT_RCAS, PAINT_MAKO, PAINT_EDGES, PAINT_WEIGHTS, PAINT_BLEND, PAINT_BETWEEN, PAINT_SIGNS };
 
 struct Paint {
     PaintName name;

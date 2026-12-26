@@ -16,6 +16,8 @@ void render_stuck(void) {}
 void render_scene(void) {}
 void render_job(void) {}
 void render_pace(void) {}
+bool render_makes_frames(void) { return false; }
+void render_cut(void) {}
 void render_present(const Screen *screen) {}
 void render_print(void) {}
 u64 render_busy(void) { return 0; }

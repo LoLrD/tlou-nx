@@ -63,6 +63,8 @@ void render_store_get(u64 to, u32 place);
 void render_samples(u64 to);
 void render_submit(void);
 void screen_refreshed(void);
+bool render_makes_frames(void);
+void render_cut(void);
 void render_job(void);
 void render_pace(void);
 void render_drain(void);

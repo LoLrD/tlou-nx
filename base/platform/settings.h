@@ -24,6 +24,7 @@ extern "C" {
     X(PICTURE, DETAILS, NUMBER, "3", "Hair, cloth, feet and textures at an angle, for games that gather them into steps: 3 as on the PS4, 2, 1 the lightest") \
     X(PICTURE, UPSCALER, NUMBER, "3", "How a scene smaller than the screen is stretched to it: 0 softly, 1 FSR without sharpening, 2 FSR, 3 MAKO") \
     X(PICTURE, ANTIALIASING, NUMBER, "1", "How the edges of the scene are smoothed, for games that can change it: 0 not at all, 1 as on the PS4, 2 SMAA") \
+    X(PICTURE, FRAME_GENERATION, NUMBER, "0", "Switch: put a made picture between every two of the game with the shaders in config/lsfg on the card, for games stretched under their signs: 0 off, 1 performance, 2 quality, heavier for the GPU; needs a restart") \
     X(PICTURE, MOTION_BLUR, SWITCH, "1", "Smear what moves fast, for games that can leave it out") \
     X(SYSTEM, GAME_DATA, TEXT, "", "Folder with the game's files, its usual place when empty") \
     X(SYSTEM, GAME_USER, TEXT, "", "Folder for saves and caches, its usual place when empty") \
