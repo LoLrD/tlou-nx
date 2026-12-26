@@ -18,6 +18,7 @@ BLOCK = re.compile(r"layout\(binding = (\d+), std(?:140|430)\) (uniform|(?:\w+ )
 PICTURE = re.compile(r"layout\([^)]*binding = (\d+)[^)]*\) uniform (?:(?:writeonly|readonly|coherent|restrict) )*\w+ (\w+)(\[\d+\])?;\n")
 OUTPUT = re.compile(r"layout\([^)]*\) uniform [^\n;]*\b[iu]?image[123]D[^\n;]*;")
 SIDES = re.compile(r"layout\(local_size_x = (\d+), local_size_y = (\d+), local_size_z = (\d+)\) in;\n")
+FUNCTION = re.compile(r"^(\w+) (\w+)\(([^\n]*)\)\n\{\n(.*?)^\}\n", re.S | re.M)
 SHARED = re.compile(r"shared (\w+) (\w+)\[(\d+)\];\n")
 WAVES = {"subgroupAny": "STOP_ANY", "subgroupAll": "STOP_ALL", "subgroupBallot": "STOP_BALLOT", "subgroupBroadcast": "STOP_SHOUT", "subgroupBroadcastFirst": "STOP_SHOUT"}
 FLAGS = ["-std=c++20", "-target", "arm64-apple-macos15", "-O1", "-w", "-fno-math-errno", "-ffp-contract=off", "-fPIC"]
@@ -64,16 +65,24 @@ def body(text: str) -> str:
     return "\n".join(out)
 
 
+def functions_inside(head: str, buffers: list[str]) -> tuple[str, str]:
+    functions = FUNCTION.findall(head)
+    if not any(re.search(rf"\b{name}\.data\b", inner) for *_, inner in functions for name in buffers):
+        return head, ""
+    return FUNCTION.sub("", head), "\n".join(f"    auto {name} = [&]({taken}) -> {kind} {{\n{inner}    }};" for kind, name, taken, inner in functions)
+
+
 def translate(path: Path, code: str, variant: int) -> str:
     text = re.sub(r"#extension[^\n]*\n|#version[^\n]*\n|#define (?:gl_Subgroup|subgroup)[^\n]*\n|\bprecise |\bhighp ", "", path.read_text())
     sides = SIDES.search(text).groups()
-    views, blocks = [], []
+    views, blocks, buffers = [], [], []
 
     def block(found: re.Match) -> str:
         slot, kind, inner, name = found.groups()
         if kind == "uniform":
             blocks.append((slot, name))
             return f"struct Block_{name} {{\n{inner}\n}};\nstatic Block_{name} {name};\n"
+        buffers.append(name)
         views.append(f"    Buffer<{inner.split()[0]}> {name}{{{{J, {slot}}}}};")
         return ""
 
@@ -84,11 +93,12 @@ def translate(path: Path, code: str, variant: int) -> str:
     head, main = text.split("void main()\n{", 1)
     names = {"gl_LocalInvocationID": "L.local", "gl_WorkGroupID": "L.group", "gl_LocalInvocationIndex": "L.index", "gl_SubgroupInvocationID": "(L.index & 31u)", "gl_SubgroupSize": "32u"}
     head, main = body(head), body(main[:main.rindex("}")])
+    head, inside = functions_inside(head, buffers)
     for name, value in names.items():
         main = re.sub(rf"\b{name}\b", value, main)
     main = re.sub(r"\breturn;", "co_return;", main)
     fill = "\n".join(f"    if (J.uniforms[{slot}]) memcpy(&{name}, J.uniforms[{slot}], sizeof {name});" for slot, name in blocks)
-    views_text = "\n".join(views)
+    views_text = "\n".join([*views, inside] if inside else views)
     return f"""#include "shader.h"
 namespace glsl {{
 namespace {{
