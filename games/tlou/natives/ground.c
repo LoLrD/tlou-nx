@@ -3,7 +3,7 @@
 #include <math.h>
 
 enum { EVERY = 3, REPORT_LOOKS = 30000 };
-enum { CLOCK = 0x1524A70, CLOCK_TIME = 0x18, TIME_FRAME = 0x28, TURN_NUMBER = 0xD0, PERSON_TURNS = 0x9B8 };
+enum { CLOCK = 0x1524A70, CLOCK_TIME = 0x18, TIME_FRAME = 0x28, TURN_NUMBER = 0xD0 };
 enum { UPDATE_PERSON = 0x08, CASTER = 0x860, RAYS = 0x10, RAY_FLAGS = 0x5A, ASK = 1, ANSWERED = 2 };
 enum { PLACE = 0x110, FLAGS = 0x3B8, NO_RAYS = 0x100, STOOD = 0x200, SURFACE = 0x758, BODY = 0x760, BODY_NUMBER = 0x768, GROUND = 0x770, SLOPE = 0x780, LAST_GROUND = 0x7A0 };
 
@@ -21,18 +21,17 @@ static bool near_the_ground(u64 person) {
 
 static bool held(u64 person) { return stands(person) && !(*ray_flags(person) & (ASK | ANSWERED)); }
 
-static bool decides(u64 person, u64 rsp, Thread *c) {
+static bool looks_now(u64 person, u64 rsp, Thread *c) {
     V none = {0};
-    u32 turns = LS32(person + PERSON_TURNS) < EVERY ? LS32(person + PERSON_TURNS) : EVERY;
     u64 frame = LS64(LS64((u64)game_image() + CLOCK + CLOCK_TIME) + TIME_FRAME);
     u32 number = (u32)((GuestFn *)LS64(LS64(person) + TURN_NUMBER))(person, 0, 0, 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none).rax;
-    return frame % turns == number % turns;
+    return frame % EVERY == number % EVERY;
 }
 
 static bool rests(u64 person, u64 rsp, Thread *c) {
     static u64 looks, left_out;
     if (!option(SET_LATE_GROUND)) return false;
-    bool rest = stands(person) && near_the_ground(person) && !decides(person, rsp, c);
+    bool rest = stands(person) && near_the_ground(person) && !looks_now(person, rsp, c);
     u64 left = __atomic_add_fetch(&left_out, rest, __ATOMIC_RELAXED), all = __atomic_add_fetch(&looks, 1, __ATOMIC_RELAXED);
     if (all % REPORT_LOOKS == 0) say("late ground: %llu of %llu looks for the ground under passers-by left out", left, all);
     return rest;

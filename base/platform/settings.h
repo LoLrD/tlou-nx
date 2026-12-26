@@ -73,7 +73,7 @@ extern "C" {
     X(SYSTEM, FAST_JOINTS, SWITCH, "1", "Turn the joints of people into places with a function of our own, the numbers are the same") \
     X(SYSTEM, STEADY_CLOTH, SWITCH, "1", "Move cloth and hair by an even time so that they do not tremble while the length of a frame wavers, for games that split it into steps") \
     X(SYSTEM, LATE_DUST, SWITCH, "1", "Move the smoke and sparks nobody sees in every fourth frame only") \
-    X(SYSTEM, LATE_GROUND, SWITCH, "1", "Let a passer-by look for the ground under the feet only in the frames of its decisions, one of three, for games that ask in every frame") \
+    X(SYSTEM, LATE_GROUND, SWITCH, "1", "Let a passer-by look for the ground under the feet in every third frame only, for games that ask in every one") \
     X(SYSTEM, QUIET_CROWD, SWITCH, "1", "Start no sound for the steps of passers-by further than 20 metres and for their clothes further than 10, for games that start all of them") \
     X(SYSTEM, LATE_MUFFLING, SWITCH, "1", "Ask in every second frame only which walls muffle the sounds, for games that ask in every one") \
     X(SYSTEM, LATE_UNSEEN, SWITCH, "1", "Give the passers-by nobody sees a new pose in every second frame only, for games that can wait") \
