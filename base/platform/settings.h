@@ -50,6 +50,7 @@ extern "C" {
     X(SYSTEM, LOCK_LOOKS_NS, NUMBER, "3000", "How long a thread looks at a busy lock before it sleeps, for the locks the game asks to look first, 0 sleeps at once") \
     X(SYSTEM, IDLE_SLEEP, SWITCH, "1", "Let the threads of the game sleep until there is work instead of looking for it again and again, for games that say when it comes") \
     X(SYSTEM, SOUND_KEPT_MB, NUMBER, "32", "Decoded sound kept for the next time the game plays the same, 0 decodes everything again") \
+    X(SYSTEM, READY_SOUNDS, SWITCH, "1", "Take the background of a place already decoded from ready-sounds.bin in the folder of the game, when it is there") \
     X(SYSTEM, KEEP_OWNERS, SWITCH, "1", "Keep whom a job works for beside the job instead of in a table all threads lock, for games that keep such a table") \
     X(SYSTEM, FAST_MOVIES, SWITCH, "1", "Switch: the video unit plays the movies, off leaves them to the processor") \
     X(SYSTEM, MOVIE_SUMS, SWITCH, "1", "Write a sum of every picture of a movie to the journal and compare it with what goes to the screen") \

@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -162,6 +163,16 @@ void host_memory_ready(const void *at, uint64_t size) {
 
 int64_t host_read_at(int file, void *out, uint64_t size, int64_t at) { return pread(file, out, size, at); }
 int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at) { return pwrite(file, data, size, at); }
+
+static int aside = -1;
+
+int64_t host_aside_open(const char *path) {
+    struct stat about;
+    aside = open(path, O_RDONLY);
+    return aside < 0 || fstat(aside, &about) ? -1 : about.st_size;
+}
+int64_t host_aside_read(void *out, uint64_t size, int64_t at) { return pread(aside, out, size, at); }
+void host_aside_last(void) {}
 
 void host_release(void *at, uint64_t size) { mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)at, size); }
 

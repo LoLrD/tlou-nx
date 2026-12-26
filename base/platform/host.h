@@ -73,6 +73,9 @@ void host_memory_describe(char *out, size_t size);
 
 int64_t host_read_at(int file, void *out, uint64_t size, int64_t at);
 int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at);
+int64_t host_aside_open(const char *path);
+int64_t host_aside_read(void *out, uint64_t size, int64_t at);
+void host_aside_last(void);
 bool host_pad(HostPad *out);
 bool host_motion(HostMotion *out);
 bool host_turning(float *left, float *up);

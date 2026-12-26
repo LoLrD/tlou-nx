@@ -1,4 +1,5 @@
 #include "heard.h"
+#include "ready.h"
 #include "stacks.h"
 
 #include <stdio.h>
@@ -177,6 +178,7 @@ static void *heartbeat(u64 seconds) {
         gpu_print();
         clocks_print();
         heard_print();
+        ready_print();
         late_waits_print();
         flips_watch();
     }

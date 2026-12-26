@@ -320,6 +320,23 @@ int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at) {
     return done;
 }
 
+static FsFile aside;
+
+int64_t host_aside_open(const char *path) {
+    FsFileSystem *card;
+    char inside[FS_MAX_PATH];
+    s64 size;
+    if (fsdevTranslatePath(path, &card, inside) < 0 || R_FAILED(fsFsOpenFile(card, inside, FsOpenMode_Read, &aside))) return -1;
+    return R_SUCCEEDED(fsFileGetSize(&aside, &size)) ? size : -1;
+}
+
+int64_t host_aside_read(void *out, uint64_t size, int64_t at) {
+    u64 done = 0;
+    return R_SUCCEEDED(fsFileRead(&aside, at, out, size, FsReadOption_None, &done)) ? (int64_t)done : -1;
+}
+
+void host_aside_last(void) { fsSetPriority(FsPriority_Low); }
+
 _Noreturn void host_abort(void) {
     char text[512];
     host_rumble(&(HostRumble){0}, &(HostRumble){0});

@@ -1,4 +1,4 @@
-#include "heard.h"
+#include "ready.h"
 
 #include "atrac9/libatrac9.h"
 #include "atrac9_fast/atrac9_fast.h"
@@ -54,6 +54,7 @@ typedef struct {
     u64 decoded;
     void *atrac;
     Heard *heard, *hearing;
+    Ready *ahead;
     u8 *before;
     u32 past;
     bool behind, whole;
@@ -164,6 +165,7 @@ static void heard_forget(Decoder *d) {
 static bool at9_start(Decoder *d, const u8 *config) {
     Atrac9CodecInfo about;
     heard_forget(d);
+    ready_leave(&d->ahead);
     memcpy(d->config, config, sizeof d->config);
     at9()->close(d->atrac);
     d->atrac = at9()->open();
@@ -245,10 +247,11 @@ static void block_begin(Decoder *d, const u8 *input) {
     HeardKey key = {d->past == PAST_KNOWN ? d->before : NULL, input, d->block_size, config};
     heard_forget(d);
     d->whole = true;
-    if (d->past != PAST_LOST) d->heard = heard_find(&key);
+    if (d->past == PAST_LOST) ready_leave(&d->ahead);
+    else if (!(d->heard = ready_find(&d->ahead, &key)) && !d->ahead) d->heard = heard_find(&key);
     if (!d->heard) {
         if (d->behind) decode_unheard(d, d->before, d->frames_in_block);
-        if (d->past != PAST_LOST) d->hearing = heard_new(&key, sound);
+        if (d->past != PAST_LOST && !d->ahead) d->hearing = heard_new(&key, sound);
     }
     d->behind = d->heard;
     memcpy(d->before, input, d->block_size);
@@ -535,7 +538,7 @@ i32 IMPORT(sceAjmInstanceDestroy)(u32 context, u32 id) {
     lock_take(&guard);
     Decoder *d = &decoders[(id & 0x3FFF) % INSTANCES];
     i32 answer = d->used ? 0 : (i32)ERROR_INSTANCE;
-    if (d->used) heard_forget(d), at9()->close(d->atrac), free(d->before), free(d->mp3);
+    if (d->used) heard_forget(d), ready_leave(&d->ahead), at9()->close(d->atrac), free(d->before), free(d->mp3);
     d->used = false;
     lock_give(&guard);
     return answer;
