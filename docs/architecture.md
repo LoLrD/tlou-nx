@@ -112,7 +112,7 @@ game in `games/<name>/natives/menu.c`:
 
 A choice goes to the file at once and changes one value there. Switches of risky changes are for the file only, not for the menu.
 
-The menu and the frame counter are drawn by the processor into panels (`base/menu/panel.h`), only when something changes. A
+The menu and the progress of a measuring are drawn by the processor into panels (`base/menu/panel.h`), only when something changes. A
 renderer copies the shown panels over the finished picture and knows nothing else about them.
 
 ## Border

@@ -33,5 +33,5 @@ void menu_frame(void);
 void icons_changed(void);
 bool menu_takes(u32 buttons, const u8 *stick);
 void panel_drawn(Panel *panel, u64 began);
-const Panel *counter_panel(void);
-void counter_frame(void);
+const Panel *progress_panel(void);
+void progress_frame(void);

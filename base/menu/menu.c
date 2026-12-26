@@ -166,7 +166,7 @@ static void pressed(u32 fresh) {
 }
 
 void menu_frame(void) {
-    counter_frame();
+    progress_frame();
     if (__atomic_load_n(&state, __ATOMIC_ACQUIRE) != OPEN) return (void)(before = ~0u);
     if (!panel.version) first_open();
     u32 now = __atomic_load_n(&held, __ATOMIC_RELAXED), fresh = (__atomic_exchange_n(&seen, 0, __ATOMIC_RELAXED) | now) & ~before;
@@ -190,6 +190,6 @@ bool menu_takes(u32 buttons, const u8 *stick) {
 }
 
 const Panel *panel_shown(uint32_t which) {
-    if (which == PANEL_COUNTER) return counter_panel();
+    if (which == PANEL_PROGRESS) return progress_panel();
     return panel.version && __atomic_load_n(&state, __ATOMIC_ACQUIRE) == OPEN ? &panel : NULL;
 }

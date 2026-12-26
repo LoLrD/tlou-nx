@@ -11,8 +11,5 @@ const MenuItem base_items[] = {
     {PAGE_PICTURE, SET_ANISOTROPY, {"Textures at an angle", "Текстуры под углом"},
      {"How sharp floors and walls stay in the distance. More is slower.", "Насколько чёткими остаются пол и стены вдали. Чем больше, тем медленнее."},
      CHOICES({"1", {0}}, {"2", {0}}, {"4", {0}}, {"8", {0}}), false, NULL},
-    {PAGE_PICTURE, SET_FRAME_COUNTER, {"Frame counter", "Счётчик кадров"},
-     {"Frames a second in the corner of the screen.", "Кадры в секунду в углу экрана."},
-     OFF_ON, false, NULL},
 };
 const u32 base_item_count = sizeof base_items / sizeof *base_items;

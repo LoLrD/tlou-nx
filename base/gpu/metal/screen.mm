@@ -3,7 +3,7 @@
 #include "../../menu/panel.h"
 
 CGImageRef panels_over(CGImageRef picture, CGColorSpaceRef space) {
-    if (!panel_shown(PANEL_MENU) && !panel_shown(PANEL_COUNTER)) return picture;
+    if (!panel_shown(PANEL_MENU) && !panel_shown(PANEL_PROGRESS)) return picture;
     CGContextRef screen = CGBitmapContextCreate(NULL, SCREEN_WIDTH, SCREEN_HEIGHT, 8, SCREEN_WIDTH * 4, space, kCGImageAlphaNoneSkipLast);
     CGContextDrawImage(screen, CGRectMake(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT), picture);
     CGImageRelease(picture);
