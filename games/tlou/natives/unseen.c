@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-enum { SLOT_BITS = 13, SLOTS = 1 << SLOT_BITS, KEEP = 4, KEEP_RAY = 16, KEEP_SHADOW = 32, OWED = 240, FIGURES_MOST = 2048, NEWCOMERS = 512, REPORT_FRAMES = 600 };
+enum { SLOT_BITS = 13, SLOTS = 1 << SLOT_BITS, KEEP = 4, KEEP_RAY = 16, KEEP_SHADOW = 32, OWED = 240, BORDERS_MOST = 16, AWAY = 2, FIGURES_MOST = 2048, NEWCOMERS = 512, REPORT_FRAMES = 600 };
 enum { SCENE_VIEW = 0x40, FIGURES = 0x98, LIT_FIGURES = 0x40A0, VIEW_SHOT = 0x30, VIEW_BORDERS = 0x48, SHOT_EYE = 0x240, BORDER = 16 };
 enum { RAY_AXES = 0x10, AXES = 0x50, PLACE = 0x30, WHOLE_BOX = 0x90, CLOTH = 0xD8, FACES = 0xE0, BONES = 0xE8, PARTS = 0x150, PART_ROW = 0x158 };
 enum { PART_BOX = 0x300 };
@@ -93,9 +93,30 @@ static bool jumped(V eye, V border) {
     return far;
 }
 
+static struct {
+    V eye, borders[BORDERS_MOST];
+    u32 count;
+} edges;
+
+static void edges_keep(u64 borders, V eye) {
+    u32 count = LS32(borders) < BORDERS_MOST ? LS32(borders) : BORDERS_MOST;
+    for (u32 k = 0; k < count; ++k) edges.borders[k] = LSV(borders + BORDER * (1 + (u64)k));
+    edges.eye = eye, edges.count = count;
+}
+
+bool unseen_away(V place) {
+    V way = place - edges.eye;
+    float near = AWAY + sqrtf(dot3(way, way)) / 2;
+    for (u32 k = 0; k < edges.count; ++k)
+        if (dot3(place, edges.borders[k]) + edges.borders[k][3] < -near) return true;
+    return false;
+}
+
 static void look(void) {
     u64 view = LS64(scene + SCENE_VIEW), borders = LS64(view + VIEW_BORDERS);
-    sight = (Sight){.borders = borders, .count = LS32(borders), .cut = jumped(LSV(LS64(view + VIEW_SHOT) + SHOT_EYE), LSV(borders + BORDER))};
+    V eye = LSV(LS64(view + VIEW_SHOT) + SHOT_EYE);
+    edges_keep(borders, eye);
+    sight = (Sight){.borders = borders, .count = LS32(borders), .cut = jumped(eye, LSV(borders + BORDER))};
 }
 
 static bool recent(const u32 *when, u32 most) { return frame - __atomic_load_n(when, __ATOMIC_RELAXED) <= most; }
