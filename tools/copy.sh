@@ -17,11 +17,12 @@ cp -cp "$ROOT/out/shader/libgcn_recompiler.a" "$ROOT/out/shader/gcn_build_id.h" 
 cp -cRp "$USER_DATA" "$COPY/out/user"
 
 cd "$COPY"
+git remote remove origin 2> /dev/null || true
+git remote add origin "$ROOT"
+git remote set-url --push origin "copies-give-patches-only"
 git update-index -q --refresh || true
 git reset -q --hard
 git clean -fdq
 git checkout -q -b "$NAME"
-git remote add origin "$ROOT"
-git remote set-url --push origin "copies-give-patches-only"
 git fetch -q origin
 echo "$COPY is on the branch $NAME at $(git log --oneline -1)"
