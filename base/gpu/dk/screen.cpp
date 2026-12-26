@@ -152,14 +152,13 @@ void present(u32 width, u32 height) {
 
 void frame_end(const Screen *screen) {
     if (!swapchain) start(), stretch_start();
-    Image *image = image_screen(screen);
+    auto [image, blue_first] = image_screen(screen);
     if (!image) return render_submit();
     bool stretched = stretches(image, screen);
     u32 whole = stretched ? image_whole(image) : 0;
     if (between_on()) render_submit();
     barrier_wanted();
     barrier_place();
-    bool blue_first = !(screen->format & 0x2200);
     put([](DkCmdBuf) { onto = between_on() ? between_open() : image_next(); });
     if (stretched) stretch((u32)option(SET_UPSCALER), whole, image->surface.width, image->surface.height, {slot_view, blue_first});
     else blit(image, screen, blue_first);

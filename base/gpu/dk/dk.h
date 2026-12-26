@@ -57,7 +57,7 @@ struct Image {
     DkImage *image;
     Room room;
     std::vector<View> views;
-    bool on_gpu, is_depth, stale, is_target, squeezed, changes;
+    bool on_gpu, is_depth, stale, is_target, squeezed, changes, is_screen;
     u64 stencil, twin, filled, used, htile;
     u32 blank_slices;
     float empty;
@@ -68,6 +68,11 @@ struct Image {
 struct Place {
     Image *image;
     u32 level;
+};
+
+struct Shown {
+    Image *image;
+    bool blue_first;
 };
 
 struct Meta {
@@ -162,7 +167,8 @@ bool images_copy(u64 to, u64 from, u64 size);
 u32 sampler_of(const u32 *words, bool compare, bool sharp);
 Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height);
 Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height);
-Image *image_screen(const Screen *screen);
+Shown image_screen(const Screen *screen);
+bool image_shows(Image *screen, const u32 *words, DkImageFormat format);
 u32 image_whole(Image *image);
 DkImageView target_view(const Place &place, DkImageFormat format, u32 layer);
 void meta_register(u64 at);

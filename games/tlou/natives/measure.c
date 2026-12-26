@@ -62,6 +62,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_LIGHT_WAITS, "1", {"0"}, NULL, .places = STILL | NO_PICTURE},
     {SET_SKIP_FAR, "1", {"0"}, NULL, .places = STILL | NO_PICTURE, .group = "passes"},
     {SET_SKIP_FILLS, "1", {"0"}, NULL, .places = STILL | NO_PICTURE, .group = "passes"},
+    {SET_SKIP_LAST_COPY, "1", {"0"}, NULL, .places = STILL | NO_PICTURE, .group = "passes"},
     {SET_SKIP_EMPTY_EFFECTS, "1", {"0"}, NULL, .places = STILL | NO_PICTURE, .group = "passes"},
     {SET_PLAIN_SHADOWS, "1", {"0"}, NULL, .places = STILL | NO_PICTURE},
     {SET_FAST_COMPUTE, "1", {"0"}, NULL, .places = STILL | NO_PICTURE},

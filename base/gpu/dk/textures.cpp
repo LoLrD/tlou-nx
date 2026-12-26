@@ -94,7 +94,21 @@ void views_release(Image *image) {
     image->views.clear();
 }
 
+struct {
+    const Image *screen;
+    Shown shown;
+    u64 order;
+} finished;
+bool screen_needed;
+
+void screen_wanted(const char *what) {
+    if (!screen_needed) say("screen: the last copy of the game is made again, its picture %s", what);
+    screen_needed = true;
+    finished = {};
+}
+
 void retire(Image *image) {
+    if (image == finished.screen || image == finished.shown.image) finished = {};
     alter(image->address);
     if (image->stencil) std::erase(stencilled, image);
     for (u32 k = 1; k < image->surface.levels; ++k) {
@@ -617,6 +631,7 @@ Place image_of(const u32 *words, bool written) {
         }
     }
     Place place = image_search(words, false, &kept);
+    if (place.image && place.image->is_screen) screen_wanted("is read");
     if (!place.image || !kept) return place;
     AmdGpu::Image about;
     memcpy(&about, words, 32);
@@ -716,16 +731,36 @@ Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height) {
     return image;
 }
 
-Image *image_screen(const Screen *screen) {
+bool image_shows(Image *screen, const u32 *words, DkImageFormat format) {
+    if (!screen || !screen->is_screen || screen_needed || (finished.screen && finished.screen != screen)) return false;
+    AmdGpu::Image about;
+    memcpy(&about, words, 32);
+    Image *image = image_of(words, false).image;
+    bool plain = image && image->format == color_format(about.GetDataFmt(), about.GetNumberFmt()) && screen->format == format;
+    if (!plain || image->surface.width != screen->surface.width || image->surface.height != screen->surface.height) return false;
+    finished = {screen, {image, about.DstSelect().r == AmdGpu::CompSwizzle::Blue}, image->order};
+    static bool told;
+    if (!told) told = true, say("screen: the finished picture is shown itself, without the last copy of the game");
+    return true;
+}
+
+Shown image_screen(const Screen *screen) {
     Image *newest = nullptr;
     clean();
     auto range = images.equal_range(screen->address);
     for (auto at = range.first; at != range.second; ++at)
         if (at->second->surface.pitch == screen->pitch && (!newest || at->second->order > newest->order)) newest = at->second;
-    return newest;
+    if (!newest) return {};
+    newest->is_screen = true;
+    if (newest != finished.screen) return {newest, !(screen->format & 0x2200)};
+    Shown shown = finished.shown;
+    if (shown.image->order != finished.order) screen_wanted("is late, the next one is drawn already");
+    finished = {};
+    return shown;
 }
 
 void image_touch(Image *image) {
+    if (image == finished.screen) screen_wanted("is drawn over");
     if (image->checked != frame_number) image->checked = frame_number, image->print = fingerprint(image->address, image->bytes);
     image->on_gpu = true;
     image->stale = false;

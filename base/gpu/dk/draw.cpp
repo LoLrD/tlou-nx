@@ -102,6 +102,11 @@ bool scene_painted(Stage &stage) {
     return true;
 }
 
+bool last_copy(Stage &stage, const Pass &pass) {
+    u32 words[8];
+    return ways.direct && stage.shader && gpu_shader_last(stage.shader->info.pgm_hash) && gcn_shader_fetch_image_sharp(stage.shader->shader, 0, stage.flat.data(), words) && image_shows(pass.colors[0].image, words, pass.colors[0].format);
+}
+
 void late_launch(void);
 
 void dispatch_send(const GpuState *state, Stage &stage, const Bound &bound, const u32 *groups, u64 arguments, DkGpuAddr indirect) {
@@ -169,6 +174,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
         if (stages[k].shader) textures_prepare(stages[k], bounds[k]);
     }
     if (pass.only_depth() && !stages[1].shader && far_draw(registers, stages[0])) return clears_only(pass), void(++far_away);
+    if (last_copy(stages[1], pass)) return clears_only(pass);
     u32 draws = draw->draws, width = draw->index_type ? 4 : 2;
     DkGpuAddr indices = 0, arguments = 0;
     u64 index_at = 0, index_size = 0;

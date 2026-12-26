@@ -88,6 +88,7 @@ const FarShader *gpu_shader_far(u64 hash);
 bool gpu_shader_lone(u64 hash);
 bool gpu_shader_stretches(u64 hash);
 bool gpu_shader_smooths(u64 hash);
+bool gpu_shader_last(u64 hash);
 
 typedef enum { EFFECT_NONE, EFFECT_FIRST, EFFECT_INSIDE, EFFECT_SOURCE, EFFECT_LAST } EffectStep;
 
