@@ -23,7 +23,7 @@ namespace {
 
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
 constexpr u32 PAUSE = 7, QUEUE_ROOM = 2 << 20, QUEUE_JOBS = 2048;
-constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, STILL = 1u << 31, AGAIN_AREA = 64 << 20, AGAIN_SHOWN = 6, BOUNDLESS = 1 << 20;
+constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, STILL = 1u << 31, LEAST_ROOM = 16, AGAIN_AREA = 64 << 20, AGAIN_SHOWN = 6, BOUNDLESS = 1 << 20;
 
 struct Label {
     u64 at, value, event;
@@ -574,10 +574,23 @@ void guest_written(u64 at, u64 size) {
     filled.wrote(at, size);
 }
 
+static Range bent_join(u64 at, u64 end) {
+    static std::map<u64, u64> bent;
+    static u64 frame;
+    if (frame != gpu_frame) frame = gpu_frame, bent.clear();
+    auto next = bent.lower_bound(at);
+    if (next != bent.begin() && at < std::prev(next)->second + LEAST_ROOM) --next;
+    while (next != bent.end() && next->first < end + LEAST_ROOM) at = std::min(at, next->first), end = std::max(end, next->second), next = bent.erase(next);
+    bent.emplace(at, end);
+    return {at, end - at};
+}
+
 void guest_bent(u64 at, u64 size) {
     guest_written(at, size);
     if (!option(SET_CLEAN_ONCE)) return;
-    for (u64 slot = (at - space_base + CACHE_PAGE - 1) / CACHE_PAGE, end = (at + size - space_base) / CACHE_PAGE; slot < end; ++slot) flushed[slot] = still_mark();
+    Range whole = bent_join(at, at + size);
+    u64 first = std::max(whole.at, at - std::min<u64>(at, CACHE_PAGE)), last = std::min(whole.at + whole.size, at + size + CACHE_PAGE);
+    for (u64 slot = (first - space_base + CACHE_PAGE - 1) / CACHE_PAGE, end = (last - space_base) / CACHE_PAGE; slot < end; ++slot) flushed[slot] = still_mark();
 }
 
 const void *guest_latest(u64 at, u64 size) { return pending.latest(at, size, batch_done()); }
