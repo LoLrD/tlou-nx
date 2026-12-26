@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -817,21 +818,23 @@ void gather(const std::filesystem::path &from, const Levels &levels, bool record
     }
 }
 
-std::unordered_map<uint64_t, std::string> own_texts;
+std::unordered_map<uint64_t, std::string> own_texts, own_fast_texts;
 
 void read_own_texts(const std::filesystem::path &folder) {
     if (!std::filesystem::exists(folder)) return;
     for (const auto &entry : std::filesystem::directory_iterator(folder)) {
-        if (entry.path().extension() != ".glsl") continue;
+        bool fast = entry.path().extension() == ".fast";
+        if (!fast && entry.path().extension() != ".glsl") continue;
         std::ifstream file(entry.path());
-        own_texts[std::stoull(entry.path().stem().string(), nullptr, 16)] = std::string(std::istreambuf_iterator<char>(file), {});
+        (fast ? own_fast_texts : own_texts)[std::stoull(entry.path().stem().string(), nullptr, 16)] = std::string(std::istreambuf_iterator<char>(file), {});
     }
 }
 
 void find_lost_texts(const std::set<uint64_t> &names) {
     bool lost = false;
-    for (const auto &[name, text] : own_texts)
-        if (!names.contains(name)) lost = true, fprintf(stderr, "no shader has the name %016llx, its own text would be lost\n", (unsigned long long)name);
+    for (const auto *texts : {&own_texts, &own_fast_texts})
+        for (const auto &[name, text] : *texts)
+            if (!names.contains(name)) lost = true, fprintf(stderr, "no shader has the name %016llx, its own text would be lost\n", (unsigned long long)name);
     if (lost) _exit(1);
 }
 
@@ -840,6 +843,14 @@ const std::string &same_places(const std::string &own, const std::string &transl
     for (std::sregex_iterator found(own.begin(), own.end(), place), last; found != last; ++found)
         if (translated.find(found->str()) == std::string::npos) fprintf(stderr, "an own text has a place the translation lacks: %s\n", found->str().c_str()), _exit(1);
     return own;
+}
+
+bool colors_turned(const std::string &translated) {
+    size_t at = translated.find("imageStore(");
+    if (at == std::string::npos || (at = translated.find(", vec4(", at)) == std::string::npos) return false;
+    int depth = 0;
+    for (at += strlen(", vec4("); translated[at] != ',' || depth; ++at) depth += (translated[at] == '(') - (translated[at] == ')');
+    return translated[at - 2] == '.' && translated[at - 1] != 'x';
 }
 
 const char *format_of(const uint32_t *image) {
@@ -956,8 +967,9 @@ uint64_t dish_name(Input &input, const gcn_shader *shader, const gcn_shader *qui
     static const uint64_t maker = mix(0, std::string(TEXT_MAKER) + uam_version + wide_version + bare_version + rest_version + shared_version + ordered_version + uam_flags());
     uint64_t name = mix_shader(maker, shader, input);
     if (quick) name = mix_shader(name, quick, input);
-    auto own = own_texts.find(input.name.name);
-    return own == own_texts.end() ? name : mix(name, own->second);
+    for (const auto *texts : {&own_texts, &own_fast_texts})
+        if (auto own = texts->find(input.name.name); own != texts->end()) name = mix(name, own->second);
+    return name;
 }
 
 std::optional<Dish> dish_read(const std::filesystem::path &folder, uint64_t name, bool shown) {
@@ -1005,7 +1017,8 @@ Dish cook(Input &input, const gcn_shader *shader, const gcn_shader *quick, uint3
     std::string name = input.path.stem().string();
     try {
         made = text_of(shader, input);
-        const Made other = quick || !unfit.empty() ? fast_text(input, quick, made, unfit) : made;
+        Made other = quick || !unfit.empty() ? fast_text(input, quick, made, unfit) : made;
+        if (auto own = own_fast_texts.find(input.name.name); own != own_fast_texts.end() && !colors_turned(made.glsl)) other.glsl = same_places(own->second, made.glsl);
         if (!unfit.empty()) fprintf(log, "%s has no fast text: %.400s\n", name.c_str(), unfit.c_str());
         dish.glsl = made.glsl;
         if (other.glsl != made.glsl) dish.quick = other.glsl;

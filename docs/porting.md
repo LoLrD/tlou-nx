@@ -172,6 +172,10 @@ turns into thousands of comparisons. The log of `pack.sh` then says `scratch: â€
 shader can be written by hand: `games/<name>/shaders/<hash>.glsl` is compiled instead of the translation, with the same bindings,
 which `pack.sh` checks. Compare it with the original on made-up inputs before trusting it.
 
+`<hash>.fast` in the same folder replaces only the fast code of a shader, and `fast_compute` off brings the translation back. It is
+worth writing for a shader that emulates a group of 64 lanes with barriers inside its loops. The text writes red, green, blue and
+alpha as they are: for a picture that keeps them in another order the packer takes the translation.
+
 One run writes two files. `all.bin` has everything and lies on the card beside the NRO as `<APP>-shaders.bin`; `shaders.bin` goes
 into the NRO and has the recorded shaders and the levels `SHADER_LEVELS` in `game.env` names, by the names of their archives. The
 console takes the file on the card if the same translator and packer made it, else the one in the NRO, and says which in the journal.
