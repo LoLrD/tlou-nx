@@ -7,7 +7,7 @@
 
 #define FOLDER "sdmc:/switch/" GAME_NAME
 
-enum { THREADS = 96, SAMPLES = 1 << 14, PRIORITY = 0x2B, STACK = 0x8000, BUSY_PERCENT = 1, TRIES = 3, FINISH_TRIES = 100 };
+enum { THREADS = 96, SAMPLES = 1 << 14, PRIORITY = 0x2B, STACK = 0x8000, BUSY_PERCENT = 1, TRIES = 3, FINISH_TRIES = 100, COST_TURNS = 1000, COST_TRIES = 5, COST_EACH = 8 };
 
 typedef struct {
     uint32_t thread, pc, link, caller;
@@ -90,7 +90,45 @@ static void report(uint64_t passed) {
     samples_count = 0;
 }
 
+#define COST(name, text) \
+    static void name(uint64_t *word) { \
+        uint64_t at = (uint64_t)word, kept = 0, failed = 0; \
+        for (uint32_t k = 0; k < COST_TURNS; ++k) __asm__ volatile(".rept 8\n" text ".endr" : "+r"(at), "+&r"(kept), "+&r"(failed) : "r"(word) : "memory"); \
+    }
+
+COST(cost_nothing, "")
+COST(cost_read, "ldr %0, [%0]\n")
+COST(cost_ordered_read, "ldar %0, [%0]\n")
+COST(cost_write, "str %3, [%3]\n")
+COST(cost_ordered_write, "stlr %3, [%3]\n")
+COST(cost_change, "1: ldxr %1, [%3]\nstxr %w2, %1, [%3]\ncbnz %w2, 1b\n")
+COST(cost_ordered_change, "1: ldaxr %1, [%3]\nstlxr %w2, %1, [%3]\ncbnz %w2, 1b\n")
+COST(cost_barrier, "dmb ish\n")
+
+static double cost_of(void (*commands)(uint64_t *word)) {
+    static alignas(64) uint64_t word;
+    word = (uint64_t)&word;
+    uint64_t least = UINT64_MAX;
+    for (uint32_t k = 0; k < COST_TRIES; ++k) {
+        uint64_t began = armGetSystemTick();
+        commands(&word);
+        uint64_t spent = armGetSystemTick() - began;
+        least = spent < least ? spent : least;
+    }
+    return (double)armTicksToNs(least * 1000) / 1000 / (COST_TURNS * COST_EACH);
+}
+
+static void costs_tell(void) {
+    char text[256];
+    double nothing = cost_of(cost_nothing);
+    HostClocks clocks = {0};
+    host_clocks(&clocks);
+    host_log(text, (size_t)snprintf(text, sizeof text, "commands at %u MHz, ns each: read %.1f, ordered %.1f; write %.1f, ordered %.1f; change %.1f, ordered %.1f; barrier %.1f\n", clocks.processor, cost_of(cost_read) - nothing,
+                                    cost_of(cost_ordered_read) - nothing, cost_of(cost_write) - nothing, cost_of(cost_ordered_write) - nothing, cost_of(cost_change) - nothing, cost_of(cost_ordered_change) - nothing, cost_of(cost_barrier) - nothing));
+}
+
 static void run(void *unused) {
+    costs_tell();
     const uint64_t frequency = armGetSystemTickFreq();
     uint64_t second = armGetSystemTick(), began = second;
     for (;;) {
