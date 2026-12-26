@@ -27,6 +27,19 @@ RGBA8, BRIGHT_RGBA8, RGBA16F = (10, 0, (4, 5, 6, 7)), (10, 9, (4, 5, 6, 7)), (12
 RG16F, RG8, R8, RGB11F = (5, 7, (4, 5, 0, 0)), (3, 0, (4, 5, 0, 0)), (1, 0, (4, 0, 0, 0)), (6, 7, (4, 5, 6, 0))
 MAIN, SURFACES, NOTHING = ((RGBA16F,),), ((RGBA8, RGBA8),), ((),)
 PASSES = {
+    "Standard": MAIN,
+    "StandardFadeout": MAIN,
+    "OdtStandardTwoSided": MAIN,
+    "HairPass2": MAIN,
+    "Reflection": MAIN,
+    "NoFogZoneThickness": MAIN,
+    "SkyFogColorHack": MAIN,
+    "Debug0": MAIN,
+    "Debug1": MAIN,
+    "DebugNormal": MAIN,
+    "DebugTangent": MAIN,
+    "DebugBinormal": MAIN,
+    "DebugWireframe": MAIN,
     "DepthNormal": SURFACES,
     "DepthOnly": NOTHING,
     "DepthOnlyFadeout": NOTHING,
@@ -48,6 +61,12 @@ PLAIN, CUBE, DEPTH, DEPTHS, STENCIL = (10 << 20, 0x90000FAC), (10 << 20, 0xB0000
 KINDS = {1: PLAIN, 2: CUBE}
 HELD, HELD_BY, OVER_THE_SCREEN = re.compile(r"(firefly-pendant-\d[^/]*|[^/]*-hud)-tstrm\.pak$"), "Standard", ((RGB11F,),)
 ENGINE = {"g_tShadow0": DEPTHS, "g_tFlashlightShadowTexture": DEPTHS, "g_tRainOccluderShadow": DEPTH, "g_tSnowOrRainDepthMap": DEPTH, "g_tCurrentStencil": STENCIL, "g_tPrimaryStencilMap": STENCIL}
+ENGINE |= dict.fromkeys(("g_tBloodMask", "g_tBloomBufferCopy", "g_tCharBumpMap", "g_tCloudShadow", "g_tCurrentDepthMap", "g_tDynamicAo", "g_tFlashlightAnimatedMask"), PLAIN)
+ENGINE |= dict.fromkeys(("g_tFullScreenAmbientShadows", "g_tFullScreenDiffuseLight", "g_tFullScreenDownSampledDepth", "g_tFullScreenRefraction", "g_tFullScreenSpecularLight"), PLAIN)
+ENGINE |= dict.fromkeys(("g_tGBuffer1", "g_tGBuffer2", "g_tHaloBrightnessMap", "g_tInstanceOverlayMap", "g_tLightFalloffTexture", "g_tNdFetchCaustics1Map", "g_tNdFetchCaustics2Map"), PLAIN)
+ENGINE |= dict.fromkeys(("g_tObjectHighlightsFinalBuffer", "g_tObjectHighlightsMaskBuffer", "g_tPerlinNoiseTexture", "g_tPrimaryColorMap", "g_tPrimaryDepthMap", "g_tReflectionBuffer"), PLAIN)
+ENGINE |= dict.fromkeys(("g_tReflectionBufferSampler", "g_tResolvedDepthInfoBuffer", "g_tRippleBump", "g_tShadowInfo", "g_tSubSurfaceTextureMap", "g_tWaterDepthMap", "g_tWetMask"), PLAIN)
+ENGINE |= dict.fromkeys(("g_tWordSpacePos", "sourceRefractionTexture"), PLAIN)
 
 Target = tuple[int, int, tuple[int, ...]]
 Targets = tuple[Target | None, ...]
@@ -55,7 +74,7 @@ Images = tuple[Stream, ...]
 
 
 def targets_of(technique: Technique, held: bool) -> Iterator[Targets]:
-    several = SURFACES if technique.name in PARTICLES and technique.pixel.header[COLOR_OUT] & SECOND else PASSES.get(technique.name, MAIN)
+    several = SURFACES if technique.name in PARTICLES and technique.pixel.header[COLOR_OUT] & SECOND else PASSES[technique.name]
     for targets in several + OVER_THE_SCREEN * (held and technique.name == HELD_BY):
         kept = [target if technique.written >> 4 * k & 15 else None for k, target in enumerate(targets)]
         while kept and kept[-1] is None:
@@ -122,7 +141,9 @@ class Pixels:
     def kinds_of(self, code: bytes, name: str) -> list[tuple[int, int]]:
         if name in ENGINE:
             return [ENGINE[name]]
-        kinds = {kind for own, kind in self.bound[code] if own == name} or self.usual[name] or {1}
+        kinds = {kind for own, kind in self.bound[code] if own == name} or self.usual[name]
+        if not kinds:
+            raise ValueError(f"{name} is an image of an unknown kind")
         return [KINDS[kind] for kind in sorted(kinds)]
 
     def images(self, code: bytes) -> Iterator[Images]:

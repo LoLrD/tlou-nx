@@ -99,6 +99,11 @@ gcn_shader *translate(const RecordHead &head, Memory &memory, std::string &why) 
     return nullptr;
 }
 
+void tell(uint64_t shader, const std::string &what) {
+    static std::set<std::string> told;
+    if (told.insert(std::to_string(shader) + what).second) fprintf(stderr, "%016llx: %s\n", (unsigned long long)shader, what.c_str());
+}
+
 struct Values {
     Words stack;
 
@@ -162,7 +167,8 @@ void restore(const Words &program, const RecordHead &head, const Words &flat, Me
         case SrtOp::LoadFlat: values.stack.push_back(rest[0] < flat.size() ? flat[rest[0]] : 0), at += 1; break;
         case SrtOp::Imm: values.stack.push_back(rest[0]), at += 1; break;
         case SrtOp::StorePtr: at += 1; break;
-        default: return;
+        case SrtOp::ClearUnless: case SrtOp::End: return;
+        default: return tell(head.hash, "the tables take an unknown step, " + std::to_string((uint32_t)op));
         }
     }
 }
@@ -222,9 +228,9 @@ struct Given {
 
 struct Tables {
     std::map<uint32_t, std::string> paths;
-    std::set<uint32_t> flags;
+    std::set<uint32_t> flags, built;
 
-    explicit Tables(const Words &program) {
+    Tables(uint64_t shader, const Words &program) {
         std::vector<std::string> kept;
         std::vector<uint32_t> asked;
         std::string now;
@@ -240,9 +246,14 @@ struct Tables {
             case SrtOp::PopPtr: now = kept.back(), kept.pop_back(); break;
             case SrtOp::CopyImm: paths[rest[1]] = now + "." + std::to_string(rest[0]), at += 2; break;
             case SrtOp::ClearUnless: at += 2; break;
+            case SrtOp::StorePtr: built.insert(rest[0]), at += 1; break;
             case SrtOp::LoadFlat: case SrtOp::Imm: at += 1; break;
+            case SrtOp::End: return;
             default:
-                if ((op < SrtOp::Add || op > SrtOp::BfeU) && op != SrtOp::ULt && op != SrtOp::SLt) return;
+                if ((op < SrtOp::Add || op > SrtOp::BfeU) && op != SrtOp::ULt && op != SrtOp::SLt) {
+                    tell(shader, "the places of its resources end at an unknown step, " + std::to_string((uint32_t)op));
+                    return;
+                }
             }
         }
     }
@@ -300,12 +311,17 @@ std::string place_of(uint32_t place) {
     return path;
 }
 
+bool comes_with_code(const Job &job, const std::string &path) {
+    uint32_t table = (uint32_t)std::stoul(path.substr(1));
+    return path.contains('.') && table + 1 < std::size(job.head.user) && job.head.user[table + 1];
+}
+
 State invented(const gcn_shader *shader, const Job &job, const uint8_t *code, const Words &program, const Words &streams) {
     gcn_shader_info info;
     gcn_shader_get_info(shader, &info);
     State state = {job.head, Words(std::max<uint32_t>(info.flatbuf_size_dw, 16))};
     point_tables(program, state);
-    Tables tables(program);
+    Tables tables(job.head.hash, program);
     std::map<std::string, Given> given;
     for (size_t at = 0; at + 2 < streams.size(); at += 3) given[place_of(streams[at])] = {streams[at + 1], streams[at + 2]};
     for (uint32_t k = 0; k < info.num_buffers; ++k) {
@@ -313,6 +329,7 @@ State invented(const gcn_shader *shader, const Job &job, const uint8_t *code, co
         gcn_shader_get_buffer(shader, k, &binding);
         if (binding.type != GCN_BUFFER_GUEST) continue;
         auto known = given.find(tables.path(binding.sharp));
+        if (known == given.end() && !tables.built.contains(binding.sharp.offsets[0]) && !comes_with_code(job, tables.path(binding.sharp))) tell(job.head.hash, "nothing says what the buffer at " + tables.path(binding.sharp) + " is");
         Given words = known == given.end() ? Given() : known->second;
         state.change(binding.sharp, 0, SOME_PLACE), state.change(binding.sharp, 1, words.second), state.change(binding.sharp, 2, SOME_RECORDS), state.change(binding.sharp, 3, words.fourth);
     }
@@ -331,6 +348,7 @@ State invented(const gcn_shader *shader, const Job &job, const uint8_t *code, co
         gcn_shader_get_image(shader, k, &binding);
         std::string path = tables.path(binding.sharp);
         if (cubes.contains(path)) state.change(binding.sharp, 3, CUBE_IMAGE);
+        if (!given.contains(path) && binding.is_storage) tell(job.head.hash, "nothing says what the image to write at " + path + " is");
         if (!given.contains(path)) continue;
         state.change(binding.sharp, 0, SOME_PLACE), state.change(binding.sharp, 1, given[path].second), state.change(binding.sharp, 2, 0), state.change(binding.sharp, 3, given[path].fourth);
     }
@@ -393,7 +411,7 @@ int work(const std::vector<uint8_t> &data, const std::filesystem::path &folder, 
     }
     uint32_t mine = (count + parts - 1 - part) / parts;
     if (good != mine) fprintf(stderr, "%u of %u states were not foreseen\n", mine - good, mine);
-    return 0;
+    return good != mine;
 }
 
 }

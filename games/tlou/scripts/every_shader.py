@@ -65,6 +65,7 @@ def level_programs(game: Path, paths: list[Path]) -> Iterator[Program]:
         states = pixel_states(shader, pixels) if stage == PIXEL else vertex_states(shader, formats.get(shader.hash, set()))
         levels = sorted(worlds.get(shader.hash, ()))
         if not states:
+            print(f"{shader.hash:016x} of {archive} is left out: no mesh draws with it")
             continue
         program = Program(shader.hash, archive, entry, shader.at, len(code), shader.tail, loaded(code, stage == PIXEL), levels, states, rare=not levels)
         if stage == VERTEX and shader.fetched:

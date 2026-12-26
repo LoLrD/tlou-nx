@@ -9,12 +9,12 @@ from psarc import Archive
 from shader_files import COLOR_OUT, COMPUTE, FOOTER, FOOTER_SIZE, LABEL_LIST, LABELS, PIXEL, RG16F, RGBA8, RGBA16F, RSRC1, RSRC2, STAGES, VERTEX, common_runtime, pixel_runtime, vertex_runtime
 from states import Program, State, Stream, place
 
-SUFFIXES, HEADER, HEADER_SKIP, HEADER_SIZE, ABOUT, DIRECT = (".cxo", ".pxo", ".vxo"), b"Shdr", 8, 4, struct.Struct("<7sBIBB2xQI"), 16
+SUFFIXES, ANY_STAGE, HEADER, HEADER_SKIP, HEADER_SIZE, ABOUT, DIRECT = (".cxo", ".pxo", ".vxo"), "xo", b"Shdr", 8, 4, struct.Struct("<7sBIBB2xQI"), 16
 TITLE, ENTRY, MEMBER, SLOT = struct.Struct("<7I"), struct.Struct("<6I"), struct.Struct("<9I"), struct.Struct("<4B")
 MOST_ENTRIES, MOST_MEMBERS, SPARE, INTERFACE, MOST_ORDERS = 128, 2000, 64, 40, 2
 READ, SAMPLER, CONSTANTS, WRITTEN, TABLE, FETCH, REST, REST_AT = 0, 1, 2, 4, 10, 18, 27, 12
 WAYS = {0x0C: WRITTEN, 0x0E: WRITTEN, 0x0F: WRITTEN, 0x11: WRITTEN, 0x12: WRITTEN, 0x13: WRITTEN, 0x16: CONSTANTS}
-ANY_WAY, NOT_BOUND, NEVER_DRAWN = (READ, WRITTEN, SAMPLER), {0x08, 0x1B}, {0x3EC8819A}
+ANY_WAY, SEVERAL_SAMPLES, NOT_BOUND, NEVER_DRAWN = (READ, WRITTEN, SAMPLER), 0x08, {0x08, 0x1B}, {0x3EC8819A}
 TYPED, STRUCTURED, RAW, CONSTANT = {0x00, 0x0C}, {0x0A, 0x12}, {0x0B, 0x13}, 0x16
 VIEWS = {0x02: 9, 0x03: 10, 0x04: 11, 0x06: 13, 0x07: 11, 0x0E: 9, 0x0F: 10, 0x11: 13}
 ELEMENTS = {0: (4, 0x20027204), 1: (8, 0x2005F22C), 2: (12, 0x2006F3AC), 3: (16, 0x20077FAC), 12: (4, 0x20024004), 13: (8, 0x2005C02C), 14: (12, 0x2006C3AC), 15: (16, 0x20074FAC)}
@@ -150,7 +150,10 @@ class Service:
 
     @cached_property
     def description(self) -> Description:
-        return Description(self.data[self.footer + FOOTER_SIZE:])
+        result = Description(self.data[self.footer + FOOTER_SIZE:])
+        if not result.entries and any(slot.way in (READ, SAMPLER, WRITTEN, TABLE) for slot in self.slots):
+            raise ValueError(f"the description of {self.hash:016x} is not read")
+        return result
 
     def rest(self) -> int:
         return next((slot.register for slot in self.slots if slot.way == REST), REST_AT)
@@ -196,7 +199,7 @@ class Service:
         return [(words[k // 2] >> 16 * (k % 2) & 0xFFFF) - FIRST_LABEL & 31 for k in range(count)]
 
 
-def bound(entry: Entry, channels: int, sizes: dict[str, int]) -> tuple[int, int] | None:
+def bound(entry: Entry, channels: int, sizes: dict[str, int]) -> tuple[int, int]:
     if entry.kind in STRUCTURED:
         return sizes.get(entry.name, entry.size) << 16, STRUCTURED_WORD
     if entry.kind in RAW:
@@ -209,7 +212,7 @@ def bound(entry: Entry, channels: int, sizes: dict[str, int]) -> tuple[int, int]
     if entry.kind in VIEWS:
         form, order = IMAGES[entry.element]
         return form << 20, VIEWS[entry.kind] << 28 | (channels if WAYS.get(entry.kind) == WRITTEN else order)
-    return None
+    raise ValueError(f"{entry.name} is a resource of an unknown kind {entry.kind:#x}")
 
 
 def blended(service: Service) -> list[dict[int, tuple[int, int]]]:
@@ -226,7 +229,7 @@ def bindings(service: Service) -> list[tuple[Stream, ...]]:
     for orders, streams, passes in product(product(CHANNELS, repeat=min(len(written), MOST_ORDERS)), product(*meshes.values()), blended(service)):
         order = dict(zip(written, orders + orders[-1:] * len(written)))
         words = constants | {at: bound(entry, order.get(at, 0), sizes) for at, entry in service.places} | dict(zip(meshes, streams)) | passes
-        several.append(tuple(Stream(at, *pair) for at, pair in words.items() if pair))
+        several.append(tuple(Stream(at, *pair) for at, pair in words.items()))
     return several
 
 
@@ -280,11 +283,17 @@ def runtimes(service: Service) -> list[bytes]:
 def service_shaders(name: str, archive: Archive, known: set[int]) -> Iterable[Program]:
     for number, entry in enumerate(archive.entries):
         if not entry.name.endswith(SUFFIXES):
+            if entry.name.endswith(ANY_STAGE):
+                print(f"{entry.name} is left out: it is of another stage")
             continue
         data = archive.read(entry)
         service = Service(data, data.index(FOOTER))
-        if service.stage not in (COMPUTE, PIXEL, VERTEX) or service.hash in known | NEVER_DRAWN:
+        if service.stage is None:
+            raise ValueError(f"{entry.name} is of an unknown stage")
+        if service.hash in known | NEVER_DRAWN:
             continue
+        if any(entry.kind == SEVERAL_SAMPLES for entry in service.description.entries):
+            print(f"{service.hash:016x} reads an image of several samples, taken for a plain one: {entry.name}")
         known.add(service.hash)
         states = [State(service.stage, bytes(64), b"", runtime, streams) for streams in bindings(service) for runtime in runtimes(service)]
         program = Program(service.hash, name, number, service.start, service.size, service.footer + FOOTER_SIZE - service.start, [], [], states)
