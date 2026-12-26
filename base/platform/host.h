@@ -16,6 +16,14 @@ typedef struct {
     uint8_t left[2], right[2], triggers[2];
 } HostPad;
 
+typedef struct {
+    float acceleration[3], rotation[3];
+} HostMotion;
+
+typedef struct {
+    float low, high;
+} HostRumble;
+
 enum { HOST_PRIORITY_GPU = 256, HOST_PRIORITY_NORMAL = 700, HOST_PRIORITY_WORKER = 767, HOST_FRAMES = 20 };
 
 typedef struct {
@@ -60,6 +68,9 @@ void host_memory_describe(char *out, size_t size);
 int64_t host_read_at(int file, void *out, uint64_t size, int64_t at);
 int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at);
 bool host_pad(HostPad *out);
+bool host_motion(HostMotion *out);
+void host_rumble(HostRumble wanted);
+bool host_focused(void);
 int32_t host_language(void);
 bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool real);
 const char *host_data_folder(void);

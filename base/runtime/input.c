@@ -1,6 +1,7 @@
 #include "../gpu/pm4/pm4.h"
 #include "../menu/menu.h"
 #include "measure.h"
+#include "rumble.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +33,7 @@ static Step steps[STEPS];
 static u32 step_count;
 static char event[12] = "boot";
 static u64 event_at;
+static bool away;
 
 static const struct {
     const char *name;
@@ -125,7 +127,9 @@ static void pad_read(PadState *out) {
         memcpy(out->triggers, pad.triggers, sizeof pad.triggers);
     }
     scripted(out);
-    if (menu_takes(laid(out->buttons, by_letter), out->left)) released(out);
+    away = menu_takes(laid(out->buttons, by_letter), out->left);
+    if (away) released(out);
+    away |= measuring();
 }
 
 i32 IMPORT(scePadInit)(void) { return 0; }
@@ -145,4 +149,4 @@ i32 IMPORT(scePadGetControllerInformation)(i32 handle, u8 *out) {
     return 0;
 }
 i32 IMPORT(scePadSetLightBar)(i32 handle, const u8 *colour) { return 0; }
-i32 IMPORT(scePadSetVibration)(i32 handle, const u8 *strength) { return 0; }
+i32 IMPORT(scePadSetVibration)(i32 handle, const u8 *strength) { return rumble_set(away ? 0 : strength[0], away ? 0 : strength[1]), 0; }

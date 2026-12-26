@@ -175,6 +175,12 @@ bool host_pad(HostPad *out) {
     (void)out;
     return false;
 }
+bool host_motion(HostMotion *out) {
+    (void)out;
+    return false;
+}
+void host_rumble(HostRumble wanted) { (void)wanted; }
+bool host_focused(void) { return true; }
 int32_t host_language(void) { return 1; }
 bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool real) {
     static FILE *file;
