@@ -22,7 +22,7 @@ std::unordered_multimap<u64, Place> smaller;
 std::unordered_map<u64, Meta> metas;
 std::unordered_map<u64, id<MTLSamplerState>> samplers;
 id<MTLTexture> nothing[4];
-u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned;
+u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, cubes_torn, cube_torn;
 u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
@@ -534,11 +534,14 @@ id<MTLTexture> image_view(const Place &place, const u32 *words, const gcn_image_
     View wanted = {};
     wanted.type = type_of(binding.view_type);
     bool cube = wanted.type == MTLTextureTypeCube;
-    if (cube && (image->surface.layers < FACES || image->surface.width != image->surface.height)) return image_null(binding);
+    if (cube && ((u32)about.base_array + FACES > image->surface.layers || image->surface.width != image->surface.height)) {
+        ++cubes_torn, cube_torn = about.Address();
+        return image_null(binding);
+    }
     wanted.format = color_format(about.GetDataFmt(), about.GetNumberFmt());
     wanted.level = MIN(place.level + about.base_level + level, image->surface.levels - 1);
     wanted.levels = binding.is_storage || binding.num_bindings > 1 ? 1 : MIN(about.NumViewLevels(binding.is_array), image->surface.levels - wanted.level);
-    wanted.layer = image->surface.volume ? 0 : MIN((u32)about.base_array, image->surface.layers - (cube ? FACES : 1));
+    wanted.layer = image->surface.volume ? 0 : MIN((u32)about.base_array, image->surface.layers - 1);
     wanted.layers = cube ? FACES : wanted.type == MTLTextureType2DArray ? MIN(about.NumViewLayers(binding.is_array), image->surface.layers - wanted.layer) : 1;
     auto select = about.DstSelect();
     wanted.swizzle = binding.is_storage ? 0x7654 : (u32)select.r | (u32)select.g << 4 | (u32)select.b << 8 | (u32)select.a << 12;
@@ -766,6 +769,7 @@ void images_filled(u64 at, u64 size, u32 value) {
 
 void images_print(void) {
     say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown);
+    if (cubes_torn) say("  a cube without six square faces was read as black %llu times, the last one at %llx", cubes_torn, cube_torn);
     u64 kinds[3] = {}, top = 0;
     for (auto &[at, image] : images) {
         kinds[image->on_gpu ? 0 : compressed(image->format) ? 1 : 2] += image->bytes;

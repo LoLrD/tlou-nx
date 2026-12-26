@@ -30,7 +30,7 @@ std::unordered_map<u64, u32> samplers;
 std::unordered_set<u64> loose;
 u32 nothing[4][2];
 DkImage empty[4];
-u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, scene_began;
+u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, scene_began, cubes_torn, cube_torn;
 u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
@@ -745,12 +745,15 @@ u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &bi
     View wanted = {};
     wanted.type = type_of(binding.view_type);
     bool cube = wanted.type == DkImageType_Cubemap;
-    if (cube && (image->surface.layers < FACES || image->surface.width != image->surface.height)) return image_null(binding.view_type, false);
+    if (cube && ((u32)about.base_array + FACES > image->surface.layers || image->surface.width != image->surface.height)) {
+        ++cubes_torn, cube_torn = about.Address();
+        return image_null(binding.view_type, false);
+    }
     wanted.format = color_format(about.GetDataFmt(), about.GetNumberFmt());
     u32 levels = image->surface.levels - image->skipped, first = place.level + about.base_level + level;
     wanted.level = std::min(first > image->skipped ? first - image->skipped : 0, levels - 1);
     wanted.levels = binding.is_storage || binding.num_bindings > 1 ? 1 : std::min<u32>(about.NumViewLevels(binding.is_array), levels - wanted.level);
-    wanted.layer = image->surface.volume ? 0 : std::min((u32)about.base_array, image->surface.layers - (cube ? FACES : 1));
+    wanted.layer = image->surface.volume ? 0 : std::min((u32)about.base_array, image->surface.layers - 1);
     wanted.layers = cube ? FACES : wanted.type == DkImageType_2DArray ? std::min<u32>(about.NumViewLayers(binding.is_array), image->surface.layers - wanted.layer) : 1;
     wanted.storage = binding.is_storage;
     if (wanted.storage && wanted.format == DkImageFormat_RGBA8_Unorm_sRGB) wanted.format = DkImageFormat_RGBA8_Unorm;
@@ -1023,6 +1026,7 @@ void images_print(void) {
     if (squeezing()) squeezed_print();
     say("copies: %llu pictures handed over instead, %llu of them copied back, %llu depths lent, %llu of them copied after all, %llu read too late", swaps, returns, loan.given, loan.returned, loan.missed);
     say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown);
+    if (cubes_torn) say("  a cube without six square faces was read as black %llu times, the last one at %llx", cubes_torn, cube_torn);
     std::vector<std::pair<u32, std::string>> list;
     for (const auto &[text, count] : stops) list.push_back({count, text});
     std::sort(list.rbegin(), list.rend());
