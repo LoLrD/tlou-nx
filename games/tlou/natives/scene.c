@@ -57,6 +57,7 @@ GUEST Ret f_0ab0600(u64 screen, u64 mode, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 
     u64 image = (u64)game_image();
     u64 whole_width, whole_height;
     u32 height = scene_height(), width = width_of(height);
+    blur_return();
     shown.height = height;
     shown.sharp = option(SET_SHARP_SIGNS);
     scene_screen(&whole_width, &whole_height);
