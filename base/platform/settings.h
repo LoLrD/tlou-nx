@@ -11,6 +11,7 @@ extern "C" {
     X(GAME, LOADING_MS, NUMBER, "0", "Milliseconds a frame may spend on loading behind a loading screen, for games that can use it; 0 one step a frame") \
     X(GAME, BUTTONS, TEXT, "nintendo", "nintendo: A confirms, B goes back, the game shows the buttons of the console; ps4: every button by its place, the signs of the PS4") \
     X(GAME, RUMBLE, NUMBER, "2", "Strength of the vibration: 0 off, 1 weak, 2 medium, 3 strong") \
+    X(GAME, SHAKE_BUTTON, TEXT, "none", "Button that shakes the controller as well, for games that ask for a shake: r3, l3, touch, none") \
     X(GAME, MENU, SWITCH, "1", "Settings over the game on L + R + Minus") \
     X(PICTURE, FRAME_LIMIT, NUMBER, "60", "Most frames a second on the screen: 60, 30, 20") \
     X(PICTURE, SCENE_HEIGHT, NUMBER, "504", "Lines of the scene under signs and menus of 720 lines, for games that can change it: 720, 648, 576, 540, 504, 432") \

@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { HANDLE = 1, STEPS = 256, CIRCLE = 0x2000, CROSS = 0x4000 };
+enum { HANDLE = 1, STEPS = 256, CIRCLE = 0x2000, CROSS = 0x4000, SWING_NS = 125000000, SWINGS = 6 };
 
 typedef struct {
     u32 buttons;
@@ -44,6 +44,12 @@ static const struct {
 };
 static const char *const sticks[] = {"lx", "ly", "rx", "ry"};
 
+static u32 button_of(const char *name) {
+    for (size_t k = 0; k < sizeof names / sizeof *names; ++k)
+        if (!strcmp(name, names[k].name)) return names[k].button;
+    return 0;
+}
+
 void input_event(const char *name) {
     if (!measure_event(name) || !step_count) return;
     bool known = false;
@@ -74,8 +80,7 @@ void input_start(void) {
         size_t size = strcspn(++next, "=, ");
         snprintf(name, sizeof name, "%.*s", (int)size, next);
         next += size;
-        for (size_t k = 0; k < sizeof names / sizeof *names; ++k)
-            if (!strcmp(name, names[k].name)) step.buttons = names[k].button;
+        step.buttons = button_of(name);
         for (i32 k = 0; k < 4; ++k)
             if (!strcmp(name, sticks[k])) step.stick = k;
         if (!step.buttons && step.stick < 0) stop("input script: %s is not a button", name);
@@ -110,11 +115,27 @@ static u32 laid(u32 buttons, bool by_letter) {
     return (buttons & ~(u32)(CIRCLE | CROSS)) | (buttons & CIRCLE ? CROSS : 0) | (buttons & CROSS ? CIRCLE : 0);
 }
 
+static float swing(u32 buttons) {
+    static u32 before;
+    static u64 shaken_at;
+    u64 now = host_now();
+    if (buttons & ~before & button_of(option_text(SET_SHAKE_BUTTON))) shaken_at = now;
+    before = buttons;
+    u64 part = (now - shaken_at) / SWING_NS;
+    return !shaken_at || part >= SWINGS ? 1 : part & 1 ? 0.1f : 1.9f;
+}
+
+static void motion_read(PadState *out) {
+    HostMotion motion;
+    if (away || !host_motion(&motion)) motion = (HostMotion){.acceleration = {0, 1, 0}};
+    float force = swing(out->buttons);
+    for (u32 k = 0; k < 3; ++k) out->acceleration[k] = motion.acceleration[k] * force, out->rotation[k] = motion.rotation[k];
+}
+
 static void pad_read(PadState *out) {
     memset(out, 0, sizeof *out);
     released(out);
     out->orientation[3] = 1;
-    out->acceleration[1] = 1;
     out->connected = 1;
     out->connections = 1;
     out->time = host_now() / 1000;
@@ -130,6 +151,7 @@ static void pad_read(PadState *out) {
     away = menu_takes(laid(out->buttons, by_letter), out->left);
     if (away) released(out);
     away |= measuring();
+    motion_read(out);
 }
 
 i32 IMPORT(scePadInit)(void) { return 0; }
