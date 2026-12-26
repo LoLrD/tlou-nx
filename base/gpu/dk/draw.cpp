@@ -2,10 +2,12 @@
 
 #include <algorithm>
 
+#include "../../menu/panel.h"
 #include "../pm4/lone.h"
 #include "../pm4/shared.h"
 #include "../shader/effect.h"
 #include "../smooth/smooth.h"
+#include "between.h"
 #include "smooth.h"
 #include "stretch.h"
 
@@ -83,6 +85,10 @@ bool buffer_copy(Stage &stage, u32 count, Copy &copy) {
     return false;
 }
 
+void scene_finished(const Image *image) {
+    if (image->surface.width == SCREEN_WIDTH && image->surface.height == SCREEN_HEIGHT) between_scene(image);
+}
+
 bool scene_painted(Stage &stage) {
     if (!stage.shader) return false;
     u64 hash = stage.shader->info.pgm_hash;
@@ -92,6 +98,7 @@ bool scene_painted(Stage &stage) {
     if (!from || !to || !(smooths ? smooth_images(from, to) : stretch_images(from, to))) return false;
     programs_batch = 0;
     image_touch(to);
+    scene_finished(to);
     return true;
 }
 
@@ -276,6 +283,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     dispatch_send(state, stage, bound, groups, arguments, indirect);
     if (tables) filled.add(fill.at, fill.size, fill.value);
     for (Image *image : bound.written) image_touch(image);
+    if (gpu_shader_smooths(stage.shader->info.pgm_hash)) std::for_each(bound.written.begin(), bound.written.end(), scene_finished);
 }
 
 void render_present(const Screen *screen) {

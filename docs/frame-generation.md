@@ -1,8 +1,8 @@
 # Frame generation
 
 Off by default. On, the port puts a made picture between every two pictures of the game, so 25 a second look like 50. The motion is
-smoother, the buttons answer half a picture later. `performance` takes about 9 ms of the GPU a picture and 23 MB of memory, `quality` is
-twice as heavy or more and takes 27 MB. Off, it takes nothing.
+smoother, the buttons answer half a picture later. `performance` takes about 9 ms of the GPU a picture and 26 MB of memory, `quality` is
+twice as heavy or more and takes 32 MB. Off, it takes nothing.
 
 ## Files
 
@@ -20,7 +20,8 @@ The files are read once, when the game starts.
 ## When it rests
 
 There is no made picture in movies and loading screens, for three pictures after the camera jumps to another place, after a picture
-twice as long as usual, and while the game is slower than 15 pictures a second.
+twice as long as usual, and while the game is slower than 15 pictures a second. With the scene in 720 lines antialiasing has to
+be on: nothing is stretched there, and the port takes the scene from the pass that smooths it, before the signs are drawn over it.
 
 ## In the journal
 

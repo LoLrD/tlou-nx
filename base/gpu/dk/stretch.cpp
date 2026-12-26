@@ -3,7 +3,6 @@
 #include "../stretch/generated/switch.h"
 #include "../stretch/stretch.h"
 #include "../../menu/panel.h"
-#include "between.h"
 #include "draw.h"
 
 namespace {
@@ -71,6 +70,5 @@ bool stretch_images(Image *from, Image *to) {
     barrier_place();
     hazards.image(to->marks, Use::Draw);
     stretch((u32)option(SET_UPSCALER), whole, from->surface.width, from->surface.height, paint_image(to->image));
-    between_scene(to);
     return true;
 }
