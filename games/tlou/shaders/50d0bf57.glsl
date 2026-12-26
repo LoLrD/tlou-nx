@@ -105,15 +105,19 @@ void main()
     uint last = first + min(spans.data[vertex * 2u], MOST_BONES);
     vec3 point = vec3(points.data[vertex * 3u], points.data[vertex * 3u + 1u], points.data[vertex * 3u + 2u]);
     vec3 normal = vec3(normals.data[vertex * 3u], normals.data[vertex * 3u + 1u], normals.data[vertex * 3u + 2u]);
-    vec4 x = vec4(0.0), y = vec4(0.0), z = vec4(0.0);
-    vec4 before = vec4(0.0);
-    for (uint at = first; at < last; ++at)
+    uint word = weights.data[min(first, last - 1u)];
+    uint row = (word >> 22u) * 12u;
+    float weight = first < last ? float(word & 4194303u) * WEIGHT : 0.0;
+    vec4 x_bone_before = bone_before(row), y_bone_before = bone_before(row + 4u), z_bone_before = bone_before(row + 8u);
+    vec4 x = bone(row) * weight, y = bone(row + 4u) * weight, z = bone(row + 8u) * weight;
+    vec4 before = vec4(moved(x_bone_before, point), moved(y_bone_before, point), moved(z_bone_before, point), 1.0) * weight;
+    for (uint at = first + 1u; at < last; ++at)
     {
         uint word = weights.data[at];
         uint row = (word >> 22u) * 12u;
         float weight = float(word & 4194303u) * WEIGHT;
-        vec4 x_bone = bone(row), y_bone = bone(row + 4u), z_bone = bone(row + 8u);
         vec4 x_bone_before = bone_before(row), y_bone_before = bone_before(row + 4u), z_bone_before = bone_before(row + 8u);
+        vec4 x_bone = bone(row), y_bone = bone(row + 4u), z_bone = bone(row + 8u);
         x = x_bone * weight + x;
         y = y_bone * weight + y;
         z = z_bone * weight + z;

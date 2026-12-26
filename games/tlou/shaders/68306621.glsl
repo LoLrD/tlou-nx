@@ -96,8 +96,11 @@ void main()
     vec3 point = vec3(points.data[vertex * 3u], points.data[vertex * 3u + 1u], points.data[vertex * 3u + 2u]);
     vec3 normal = vec3(normals.data[vertex * 3u], normals.data[vertex * 3u + 1u], normals.data[vertex * 3u + 2u]);
     vec4 tangent = vec4(tangents.data[vertex * 4u], tangents.data[vertex * 4u + 1u], tangents.data[vertex * 4u + 2u], tangents.data[vertex * 4u + 3u]);
-    vec4 x = vec4(0.0), y = vec4(0.0), z = vec4(0.0);
-    for (uint at = first; at < last; ++at)
+    uint word = weights.data[min(first, last - 1u)];
+    uint row = (word >> 22u) * 12u;
+    float weight = first < last ? float(word & 4194303u) * WEIGHT : 0.0;
+    vec4 x = bone(row) * weight, y = bone(row + 4u) * weight, z = bone(row + 8u) * weight;
+    for (uint at = first + 1u; at < last; ++at)
     {
         uint word = weights.data[at];
         uint row = (word >> 22u) * 12u;
@@ -112,6 +115,6 @@ void main()
     vec3 up = unit(vec3(across(x, normal), across(y, normal), across(z, normal)));
     keep(to + 3u, up);
     vec3 side = vec3(across(x, tangent.xyz), across(y, tangent.xyz), across(z, tangent.xyz));
-    keep(to + 6u, unit(cross(cross(up, side), up)));
+    keep(to + 6u, unit(side - up * (up.z * side.z + (up.y * side.y + up.x * side.x))));
     skinned.data[to + 9u] = floatBitsToUint(tangent.w);
 }
