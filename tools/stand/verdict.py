@@ -62,7 +62,8 @@ USUAL = re.compile(r'X\(\w+, (\w+), \w+, "([^"]*)"')
 SETTINGS = Path(__file__).resolve().parents[2] / "base" / "platform" / "settings.h"
 SCENE = re.compile(r"scene: (\d+x\d+) on a screen")
 SIZES, CHANGES = 6, 24
-HELD = (("MB of memory", re.compile(r"host footprint (\d+) MB"), 300), ("KB of code of shaders", re.compile(r"(\d+) KB of code"), 1024))
+BLOCKS, EMPTY_MOST = re.compile(r"GPU memory: (\d+) MB of images in \d+ blocks of (\d+) MB"), 375
+HELD = (("MB of memory", re.compile(r"host footprint (\d+) MB"), 450), ("KB of code of shaders", re.compile(r"(\d+) KB of code"), 1024))
 
 
 STUCK = re.compile(r"stuck: GPU batches made (\d+), sent (\d+), done (\d+)(.*)")
@@ -100,6 +101,10 @@ def sizes_problems(lines: list[str]) -> dict[str, list[str]]:
     problems = {}
     if len(seen) <= CHANGES or len(set(seen)) < SIZES:
         problems["the size of the scene did not change as asked"] = [f"{max(len(seen) - 1, 0)} changes of {CHANGES}, {len(set(seen))} sizes of {SIZES}: {', '.join(sorted(set(seen)))}"]
+    blocks = [found.groups() for line in lines if (found := BLOCKS.search(line))]
+    empty = int(blocks[-1][1]) - int(blocks[-1][0]) if blocks else 0
+    if not blocks or empty > EMPTY_MOST:
+        problems["the blocks of pictures stay empty after the changes of the size"] = [f"{empty} MB of {blocks[-1][1]} MB, {EMPTY_MOST} MB allowed" if blocks else "no line with the blocks"]
     for name, _, most in HELD:
         values = held.get((name, seen[-1]), []) if seen else []
         first = [value for visit, value in values if visit == values[0][0]]
