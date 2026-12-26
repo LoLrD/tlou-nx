@@ -253,3 +253,8 @@ compiler keeps their order, two at a time. Each one was a `MEMBAR.CTA` with the 
 moves instructions such a `MEMBAR.CTA` goes away when every pair of accesses it stands between has another `MEMBAR` between them, or
 is a read whose result the code waits for before the write. It stays between a write and any later access of shared memory, of a
 storage buffer or of an image, on any path. `MEMBAR.GL`, what `groupMemoryBarrier()` before every `barrier()` is, always stays.
+
+tlou: **Rows of shared memory** (`mesa-imported/codegen/nv50_ir_peephole.cpp`, `AddressMasks::foldShared`, `sharedRow`). Only in
+`uam::compileWide`. A constant added to the address of a word of shared memory goes into the offset of the instruction, so the words
+of one row share an address, and `MemoryOpt` joins two or four of them where the address is a proven multiple of 8 or 16. Loads never
+join across a barrier. The shadows people cast around their feet: 82 loads became 25, 54 stores 16, 576 instructions 395.

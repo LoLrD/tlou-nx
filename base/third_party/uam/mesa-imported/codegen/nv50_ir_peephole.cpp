@@ -3498,6 +3498,7 @@ class AddressMasks : public Pass
 private:
    virtual bool visit(BasicBlock *);
    void joinShifts(Instruction *shl, uint32_t outer);
+   void foldShared(Instruction *);
 
    BuildUtil bld;
 };
@@ -3523,6 +3524,22 @@ AddressMasks::joinShifts(Instruction *shl, uint32_t outer)
    shl->setSrc(1, bld.mkImm(shift));
 }
 
+void
+AddressMasks::foldShared(Instruction *i)
+{
+   const Instruction *add = i->getIndirect(0, 0) ? i->getIndirect(0, 0)->getUniqueInsn() : NULL;
+   ImmediateValue imm;
+   if (!add || (add->op != OP_ADD && add->op != OP_SHLADD) || add->getPredicate() || add->flagsDef >= 0 || add->saturate ||
+       typeSizeof(add->dType) != 4 || isFloatType(add->dType) || add->src(0).mod || add->src(0).getFile() != FILE_GPR ||
+       !add->src(add->op == OP_ADD ? 1 : 2).getImmediate(imm))
+      return;
+   bld.setPosition(i, false);
+   i->setIndirect(0, 0, add->op == OP_ADD ? add->getSrc(0) :
+                  bld.mkOp2v(OP_SHL, TYPE_U32, bld.getSSA(), add->getSrc(0), add->getSrc(1)));
+   i->setSrc(0, cloneShallow(func, i->getSrc(0)));
+   i->getSrc(0)->reg.data.offset += imm.reg.data.s32;
+}
+
 bool
 AddressMasks::visit(BasicBlock *bb)
 {
@@ -3530,6 +3547,8 @@ AddressMasks::visit(BasicBlock *bb)
    for (Instruction *i = bb->getEntry(); i; i = next) {
       next = i->next;
       ImmediateValue imm, back;
+      if ((i->op == OP_LOAD || i->op == OP_STORE) && i->src(0).getFile() == FILE_MEMORY_SHARED)
+         foldShared(i);
       if ((i->op != OP_AND && i->op != OP_SHL) || i->getPredicate() || i->defCount() != 1 || i->flagsDef >= 0 ||
           typeSizeof(i->dType) != 4 || i->src(0).getFile() != FILE_GPR || i->src(0).mod || i->src(1).mod ||
           !i->src(1).getImmediate(imm))
@@ -3578,6 +3597,13 @@ wideAllowed(const Program *prog, const Value *address, int bytes)
    return true;
 }
 
+static bool
+sharedRow(const Instruction *i, const ValueRef &address, int bytes)
+{
+   return (g_banjo_flags2 & WIDE_READS) && i->src(0).getFile() == FILE_MEMORY_SHARED &&
+      (1 << MIN2(lowZeros(address, 0), 30)) >= bytes;
+}
+
 bool
 MemoryOpt::combineLd(Record *rec, Instruction *ld)
 {
@@ -3601,7 +3627,7 @@ MemoryOpt::combineLd(Record *rec, Instruction *ld)
    const bool wide = (g_banjo_flags2 & WIDE_READS) && ld->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL && rec->rel[0] &&
       !rec->rel[1] && ld->cache == rec->insn->cache && ld->cache != CACHE_CV && wideAllowed(prog, rec->rel[0], size);
    // for compute indirect loads are not guaranteed to be aligned
-   if (prog->getType() == Program::TYPE_COMPUTE && rec->rel[0] && !wide)
+   if (prog->getType() == Program::TYPE_COMPUTE && rec->rel[0] && !wide && (rec->rel[1] || !sharedRow(ld, ld->src(ld->src(0).indirect[0]), size)))
       return false;
    // banjo-nx (2026-10-18): nor are global ones in any stage (GlobalOffsetFold: a storage buffer's words at
    // address + 4k, the address 4-byte aligned only)
@@ -3671,7 +3697,7 @@ MemoryOpt::combineSt(Record *rec, Instruction *st)
    if (size == 8 && MIN2(offRc, offSt) & 0x7)
       return false;
    // for compute indirect stores are not guaranteed to be aligned
-   if (prog->getType() == Program::TYPE_COMPUTE && rec->rel[0])
+   if (prog->getType() == Program::TYPE_COMPUTE && rec->rel[0] && (rec->rel[1] || !sharedRow(st, st->src(st->src(0).indirect[0]), size)))
       return false;
    // banjo-nx (2026-10-18): nor are global ones in any stage once GlobalOffsetFold runs (see combineLd)
    if ((banjoFlags & 2) && st->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL && rec->rel[0])

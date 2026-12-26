@@ -69,7 +69,7 @@ uint16_t find(const gcn_shader *shader, uint32_t count, uint32_t wanted) {
     return UINT16_MAX;
 }
 
-constexpr char uam_version[] = "uam sw8 bnx 3", wide_version[] = " wide 3", bare_version[] = " wide 3 branches", rest_version[] = " rest 2", shared_version[] = " shared 1", ordered_version[] = " ordered 1";
+constexpr char uam_version[] = "uam sw8 bnx 3", wide_version[] = " wide 3", bare_version[] = " wide 3 branches", rest_version[] = " rest 2", shared_version[] = " shared 1", ordered_version[] = " ordered 2";
 
 constexpr char SUBGROUPS[] = R"(
 #extension GL_ARB_shader_ballot : require
@@ -726,7 +726,7 @@ Code compile_cached(const std::filesystem::path &folder, uint32_t stage, const s
     bool wide = way != Way::Plain;
     bool rest = wide && glsl.find("layout(binding = " + std::to_string(PACK_BOUND) + ", std430)") != std::string::npos;
     bool shared = wide && glsl.find("std430) coherent buffer ") != std::string::npos;
-    bool ordered = wide && glsl.find("BarrierShared();") != std::string::npos;
+    bool ordered = wide && glsl.find("\nshared ") != std::string::npos;
     for (char letter : glsl + uam_version + (way == Way::Wide ? wide_version : wide ? bare_version : "") + (rest ? rest_version : "") + (shared ? shared_version : "") + (ordered ? ordered_version : "") + uam_flags()) name = (name ^ (uint8_t)letter) * 0x100000001B3ull;
     std::filesystem::path path = place_in(folder / "cache", name, "dksh");
     if (std::filesystem::exists(path)) return code_named(folder, name, wide);
