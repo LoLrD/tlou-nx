@@ -14,7 +14,7 @@ TITLE, ENTRY, MEMBER, SLOT = struct.Struct("<7I"), struct.Struct("<6I"), struct.
 MOST_ENTRIES, MOST_MEMBERS, SPARE, INTERFACE, MOST_ORDERS = 128, 2000, 64, 40, 2
 READ, SAMPLER, CONSTANTS, WRITTEN, TABLE, FETCH, REST, REST_AT = 0, 1, 2, 4, 10, 18, 27, 12
 WAYS = {0x0C: WRITTEN, 0x0E: WRITTEN, 0x0F: WRITTEN, 0x11: WRITTEN, 0x12: WRITTEN, 0x13: WRITTEN, 0x16: CONSTANTS}
-ANY_WAY, NOT_BOUND = (READ, WRITTEN, SAMPLER), {0x08, 0x1B}
+ANY_WAY, NOT_BOUND, NEVER_DRAWN = (READ, WRITTEN, SAMPLER), {0x08, 0x1B}, {0x3EC8819A}
 TYPED, STRUCTURED, RAW, CONSTANT = {0x00, 0x0C}, {0x0A, 0x12}, {0x0B, 0x13}, 0x16
 VIEWS = {0x02: 9, 0x03: 10, 0x04: 11, 0x06: 13, 0x07: 11, 0x0E: 9, 0x0F: 10, 0x11: 13}
 ELEMENTS = {0: (4, 0x20027204), 1: (8, 0x2005F22C), 2: (12, 0x2006F3AC), 3: (16, 0x20077FAC), 12: (4, 0x20024004), 13: (8, 0x2005C02C), 14: (12, 0x2006C3AC), 15: (16, 0x20074FAC)}
@@ -283,7 +283,7 @@ def service_shaders(name: str, archive: Archive, known: set[int]) -> Iterable[Pr
             continue
         data = archive.read(entry)
         service = Service(data, data.index(FOOTER))
-        if service.stage not in (COMPUTE, PIXEL, VERTEX) or service.hash in known:
+        if service.stage not in (COMPUTE, PIXEL, VERTEX) or service.hash in known | NEVER_DRAWN:
             continue
         known.add(service.hash)
         states = [State(service.stage, bytes(64), b"", runtime, streams) for streams in bindings(service) for runtime in runtimes(service)]
