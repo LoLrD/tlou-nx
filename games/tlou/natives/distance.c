@@ -2,7 +2,7 @@
 #include "sizes.h"
 
 enum { OPTIONS = 0x181A770, DETAILS = 0x38C, DETAILS_OF_THE_GAME = 0x398 };
-enum { CROWD_MOST = 0x1575E50, NO_LIMIT = -1, REPORT_FRAMES = 600 };
+enum { REPORT_FRAMES = 600 };
 enum { FRAME_SETTINGS = 0xE0, SUN_SHADOWS = 0xF0, SUN_NEAR = 0x3A8, SUN_FAR = 0x3AC };
 
 GuestFn f_0007830_original, f_000ef90_original, f_00fd1b0;
@@ -10,11 +10,6 @@ GuestFn f_0007830_original, f_000ef90_original, f_00fd1b0;
 static float part(Setting setting, u64 most) {
     u64 percent = option(setting);
     return (float)(percent < 25 ? 25 : percent > most ? most : percent) / 100;
-}
-
-static void crowd_limit(void) {
-    u64 most = option(SET_CROWD);
-    *(i32 *)((u64)game_image() + CROWD_MOST) = most ? (i32)most : NO_LIMIT;
 }
 
 static void crowd_report(u64 rsp, Thread *c) {
@@ -29,7 +24,6 @@ GUEST Ret f_0007830(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp,
     Ret done = f_0007830_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     u64 options = (u64)game_image() + OPTIONS;
     *(float *)(options + DETAILS) = *(const float *)(options + DETAILS_OF_THE_GAME) * part(SET_FAR_DETAILS, 100);
-    crowd_limit();
     crowd_report(rsp, c);
     return done;
 }
