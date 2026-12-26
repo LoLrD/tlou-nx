@@ -211,7 +211,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
             if (binding.is_read || !binding.is_written) hazards.range(about.base_address, size, false);
             break;
         }
-        case GCN_BUFFER_GDS: extents[slot] = {global_store.gpu, GLOBAL_STORE}, hazards.image(global_marks, Use::Store); break;
+        case GCN_BUFFER_GDS: extents[slot] = {global_store.gpu, GLOBAL_STORE}, hazards.counters(global_marks); break;
         case GCN_BUFFER_BDA_PAGETABLE:
             if (!pointed) guest_window_ready(), hazards.everything(where == DkStage_Compute), extents[slot] = {guest_window(0), ~0u};
             break;

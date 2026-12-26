@@ -10,6 +10,10 @@ struct Marks {
 
 enum class Use { Sample, Store, Draw };
 
+struct Written {
+    bool data, images;
+};
+
 class Hazards {
     static constexpr u32 PAGE = 16, PAGES = 1u << 20, MOST = 96;
 
@@ -22,6 +26,7 @@ class Hazards {
     std::vector<u32> reads = std::vector<u32>(PAGES);
     u32 epoch = 1;
     bool needed = false, reads_all = false, writes_all = false, fresh_all = false, fresh_all_written = false, unfetched_all = false;
+    Written written_now = {}, written_before = {};
 
     static bool meets(const std::vector<Range> &ranges, u64 start, u64 end) {
         for (const Range &range : ranges)
@@ -40,11 +45,13 @@ class Hazards {
 
 public:
     u64 asked = 0, placed = 0;
+    Written behind = {};
 
     void range(u64 at, u64 size, bool write) {
         if (!size) return;
         needed = needed || written(at, at + size) || (write && read(at, at + size));
         (write ? fresh_writes : fresh_reads).push_back({at, at + size});
+        written_now.data |= write;
     }
 
     void arguments(u64 at, u64 size) {
@@ -56,11 +63,18 @@ public:
         needed = needed || write || writes_all || !writes.empty();
         fresh_all = true;
         fresh_all_written |= write;
+        written_now.data |= write;
     }
 
     void image(Marks &marks, Use use) {
         needed = needed || marks.stored == epoch || (use != Use::Draw && marks.drawn == epoch) || (use != Use::Sample && marks.sampled == epoch);
         fresh_marks.push_back(use == Use::Sample ? &marks.sampled : use == Use::Store ? &marks.stored : &marks.drawn);
+        written_now.images |= use != Use::Sample;
+    }
+
+    void counters(Marks &marks) {
+        image(marks, Use::Store);
+        written_now.data = true;
     }
 
     void forget(void) {
@@ -68,6 +82,7 @@ public:
         fresh_writes.clear();
         fresh_marks.clear();
         needed = fresh_all = fresh_all_written = false;
+        written_now = {};
     }
 
     void passed(bool whole = true) {
@@ -76,6 +91,8 @@ public:
         unfetched_all = !whole && (unfetched_all || writes_all);
         writes.clear();
         reads_all = writes_all = false;
+        behind = written_before;
+        written_before = {};
         ++epoch;
         ++placed;
     }
@@ -90,6 +107,7 @@ public:
         for (u32 *mark : fresh_marks) *mark = epoch;
         reads_all |= fresh_all;
         writes_all |= fresh_all_written;
+        written_before = {written_before.data || written_now.data, written_before.images || written_now.images};
         forget();
         return now;
     }

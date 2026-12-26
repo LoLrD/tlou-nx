@@ -4,6 +4,7 @@
 
 struct Ways {
     bool far, fills, shadows, waits, cache, images, compute, pixels, skins, sooner, cloth, direct, ahead;
+    u32 narrow;
 };
 
 inline Ways ways;
@@ -23,5 +24,6 @@ inline void ways_read(void) {
         .cloth = option(SET_LATE_CLOTH) != 0,
         .direct = option(SET_SKIP_LAST_COPY) != 0,
         .ahead = option(SET_FETCH_AHEAD) != 0,
+        .narrow = (u32)option(SET_NARROW_WAITS),
     };
 }
