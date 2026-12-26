@@ -81,12 +81,12 @@ struct Meta {
 
 struct Built {
     gcn_shader *shader;
-    gcn_shader_info info;
+    const PackEntry *pack;
+    const DkShader *code, *quick;
     std::vector<gcn_buffer_binding> buffers;
     std::vector<gcn_image_binding> images;
     std::vector<gcn_sampler_binding> samplers;
-    const PackEntry *pack;
-    const DkShader *code, *quick;
+    gcn_shader_info info;
 
     const DkShader *fast(void) const { return (pack->stage == GCN_HW_CS ? ways.compute : ways.pixels) ? quick : nullptr; }
 };
