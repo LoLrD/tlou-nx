@@ -35,7 +35,7 @@ extern "C" {
     X(SYSTEM, MAIN_STACK_KB, NUMBER, "2048", "Stack of the game's main thread") \
     X(SYSTEM, THREAD_STACK_KB, NUMBER, "256", "Second stack of every thread of the game, for the translated code itself") \
     X(SYSTEM, FIBER_STACK_KB, NUMBER, "128", "The same stack of every fiber") \
-    X(SYSTEM, LARGE_PAGES, SWITCH, "0", "Switch: move the program itself to pages of 2 MB when it starts") \
+    X(SYSTEM, LARGE_PAGES, SWITCH, "1", "Switch: move the program itself to pages of 2 MB when it starts") \
     X(SYSTEM, CORES, NUMBER, "0", "Switch: cores for the game, 0 takes every core the process has") \
     X(SYSTEM, BATCH_MS, NUMBER, "1", "Switch: how many milliseconds of commands gather before they leave for the GPU") \
     X(SYSTEM, BATCHES_AHEAD, NUMBER, "3", "Switch: commands leave before the end of a frame only while the GPU has fewer batches than this, 0 always") \

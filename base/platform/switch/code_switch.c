@@ -2,10 +2,14 @@
 #include "memory_switch.h"
 #include "settings.h"
 
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <switch.h>
+#include <unistd.h>
+
+#define UNFINISHED "sdmc:/switch/" GAME_NAME "/pages-unfinished"
 
 enum { PAGE = 0x1000, PARTS = 8 };
 
@@ -88,6 +92,7 @@ static void NX_NORETURN leave(int result) {
 void switch_code_move(void) {
     Handle process = envGetOwnProcessHandle();
     if (!option(SET_LARGE_PAGES) || process == INVALID_HANDLE) return tell("pages of 2 MB for the program: off\n");
+    if (!access(UNFINISHED, F_OK)) return tell("pages of 2 MB for the program: off, a start before did not get over it. Remove " UNFINISHED " to try again\n");
     uint64_t start = (uint64_t)_start, began = armGetSystemTick(), size = program_size(), from = 0, sizes[2] = {0}, moved = 0;
     svcGetInfo(&from, InfoType_HeapRegionAddress, CUR_PROCESS_HANDLE, 0);
     uint64_t area = switch_memory_borrow((start & (SWITCH_CHUNK - 1)) + size + PAGE);
@@ -97,6 +102,7 @@ void switch_code_move(void) {
     uint64_t to = area + (start & (SWITCH_CHUNK - 1));
     uint32_t count = parts_find(parts, from, to, size), blocks = 0, whole = 0;
     for (uint32_t k = 0; k < count; ++k) blocks_count(&parts[k], &blocks, &whole);
+    close(open(UNFINISHED, O_CREAT | O_WRONLY, 0644));
     Swapped swapped = count ? parts_swap(parts, count, to + size, process) : (Swapped){0, 0};
     uint32_t done = count - (uint32_t)swapped.left;
     for (uint32_t k = 0; k < done; ++k) {
@@ -105,6 +111,7 @@ void switch_code_move(void) {
     }
     switch_memory_borrowed(moved ? from : 0, moved);
     if (moved) envSetExitFuncPtr(leave);
+    remove(UNFINISHED);
     tell("pages of 2 MB for the program: %llu KB of code and %llu KB of data moved, %u of %u blocks whole, %u of %u parts, result %#llx, %llu ms\n", (unsigned long long)sizes[1] >> 10, (unsigned long long)sizes[0] >> 10, whole,
          blocks, done, count, (unsigned long long)swapped.result, (unsigned long long)armTicksToNs(armGetSystemTick() - began) / 1000000);
 }

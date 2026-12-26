@@ -32,9 +32,10 @@ archives of the game ───► tools/shaders/pack ─┬─► shaders.bin, i
 
 One pool holds the direct and flexible memory of the PS4 and is mapped where the game expects it. On the Switch it is
 committed on first touch, 2 MB at a time. The GPU sees the same memory without copies.
-With `large_pages` the program itself moves to pages of 2 MB when it starts on the Switch: the loader puts it where only pages
+The program itself moves to pages of 2 MB when it starts on the Switch: the loader puts it where only pages
 of 4 KB fit. The place it leaves goes to the game, so the process ends without a return to the loader, which would look for the
-program there. After any refusal the program stays where it was. See `code_switch.c`.
+program there. After any refusal the program stays where it was, and a start that dies on the way leaves a file next to the
+program, so the next one does not try. `large_pages = false` in `[system]` turns it off. See `code_switch.c`.
 
 ## Saves
 
