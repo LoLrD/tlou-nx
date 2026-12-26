@@ -65,6 +65,7 @@ static Part parts[PARTS];
 static u32 part_count, part, frames, blocks, long_frames;
 static double samples[CLOCKS][BLOCKS], lengths[FRAMES];
 static u64 asked, since, block_since, frame_since, before[CLOCKS], saves_before;
+static u32 stops;
 static bool there, docked;
 static const char *broken;
 
@@ -540,6 +541,7 @@ bool measure_event(const char *name) {
 
 static void place_ready(void) {
     docked = host_docked();
+    stops = host_stops();
     say("MEASURE %s: %u parts, %llu seconds, %s", place->name, part_count, part_count * (skipped_time() + measured_time()) / SECOND, docked ? "docked" : "in hands");
     state_set(CHANGING);
 }
@@ -559,6 +561,7 @@ void measure_turn(void) {
     if (state_now() != CHANGING) return;
     gpu_wait_idle();
     if (!broken && host_docked() != docked) broken = docked ? "the console was taken from the dock" : "the console was put into the dock";
+    if (!broken && host_stops() != stops) broken = "the game was left for the HOME menu or the console slept";
     if (!broken && part == part_count && by_rounds() && place->next) return place_next();
     if (broken || part == part_count) return finish();
     part_apply(&parts[part]);

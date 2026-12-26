@@ -66,8 +66,6 @@ void host_rumble(const HostRumble *left, const HostRumble *right) {
     memcpy(sent, values, sizeof sent);
 }
 
-bool host_focused(void) { return appletGetFocusState() == AppletFocusState_InFocus; }
-
 static float shaken(const HidVector *force) { return fabsf(sqrtf(force->x * force->x + force->y * force->y + force->z * force->z) - 1); }
 
 static bool sensors_start(HidSixAxisSensorHandle *sensors, const Controller *controller, s32 count) {

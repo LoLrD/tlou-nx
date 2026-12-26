@@ -72,6 +72,7 @@ void host_start(void) {
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad);
     appletSetAutoSleepDisabled(true);
+    switch_applet_start();
 }
 
 uint64_t host_now(void) { return armTicksToNs(armGetSystemTick()); }
@@ -110,8 +111,6 @@ bool host_refresh_wait(void) {
 }
 
 uint64_t host_refresh_length(void) { return REFRESH_AHEAD; }
-
-bool host_docked(void) { return appletGetOperationMode() == AppletOperationMode_Console; }
 
 static uint32_t clock_of(PcvModuleId module) {
     ClkrstSession session;
