@@ -7,6 +7,7 @@ enum { SLOT_BITS = 13, SLOTS = 1 << SLOT_BITS, KEEP = 4, KEEP_RAY = 16, KEEP_SHA
 enum { SCENE_VIEW = 0x40, FIGURES = 0x98, LIT_FIGURES = 0x40A0, VIEW_SHOT = 0x30, VIEW_BORDERS = 0x48, SHOT_EYE = 0x240, BORDER = 16 };
 enum { RAY_AXES = 0x10, AXES = 0x50, PLACE = 0x30, WHOLE_BOX = 0x90, CLOTH = 0xD8, FACES = 0xE0, BONES = 0xE8, PARTS = 0x150, PART_ROW = 0x158 };
 enum { PART_BOX = 0x300 };
+enum { MIRROR_PASS = 14, ARGUMENT_SHOT = 0x08, SHOT_WIDTH = 0xC0, SHOT_HEIGHT = 0xD0 };
 enum { UPDATE_FIGURES = 0x08, UPDATE_FROM = 0x18, UPDATE_SIZE = 0x40, LIGHT_FROM = 0x10, LIGHT_SIZE = 0x18 };
 enum { RAY_QUEUES = 5, RAY_QUEUE = 0x7D40, RAY_QUEUE_SIZE = 0x3420, RAY_COUNT = 8, RAY_ROW = 0x10, RAY_ROOM = 0x18, RAY_SIZE = 0xD0, RAY_END = 0x10, RAY_FLAGS = 0x34, RAY_WAITS = 3 };
 enum { FIGURE_FLAGS = 0x198, NO_RAYS = 7, CHOOSY = 0x200, FOR_ALL = ~0, FOR_SPECIAL = 8, FOR_ARROWS = 0x10 };
@@ -34,7 +35,7 @@ static u16 watched[SLOTS];
 static u32 watched_rays[SLOTS];
 static float balls[4][SLOTS];
 static u64 newcomers[NEWCOMERS], scene;
-static u64 asked, rested, lit_asked, unlit, late_main, late_others, late_twice, late_soon, stale, rays_held, rays_blind;
+static u64 asked, rested, lit_asked, unlit, late_main, late_others, late_twice, late_soon, stale, rays_held, rays_blind, mirrors, mirrors_left_out;
 static Sight sight;
 
 static void count(u64 *what) { __atomic_fetch_add(what, 1, __ATOMIC_RELAXED); }
@@ -165,8 +166,8 @@ static void choose_dark(u64 figures) {
 
 static void report(void) {
     if (frame % REPORT_FRAMES) return;
-    say("unseen: %llu of %llu people and things left out, %llu of %llu without light; wanted all the same: %llu in the main picture, %llu in others, %llu twice in a row, %llu soon after its shadow; drawn unprepared %llu; rays held for a frame %llu, blind %llu",
-        rested, asked, unlit, lit_asked, late_main, late_others, late_twice, late_soon, stale, rays_held, rays_blind);
+    say("unseen: %llu of %llu people and things left out, %llu of %llu without light; wanted all the same: %llu in the main picture, %llu in others, %llu twice in a row, %llu soon after its shadow; drawn unprepared %llu; rays held for a frame %llu, blind %llu; mirrors outside the picture %llu of %llu",
+        rested, asked, unlit, lit_asked, late_main, late_others, late_twice, late_soon, stale, rays_held, rays_blind, mirrors_left_out, mirrors);
 }
 
 GUEST Ret f_0b23b50(u64 rdi, u64 figures, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
@@ -233,8 +234,16 @@ GUEST Ret f_0b77d60(u64 mesh, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp
     return f_0b77d60_original(mesh, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }
 
+static bool mirror_outside(u64 shot) {
+    ++mirrors;
+    if (!option(SET_SKIP_MIRROR) || (isfinite(LSV(shot + SHOT_WIDTH)[0]) && isfinite(LSV(shot + SHOT_HEIGHT)[1]))) return false;
+    ++mirrors_left_out;
+    return true;
+}
+
 GUEST Ret f_0ab33a0(u64 rdi, u64 rsi, u64 rdx, u64 pass, u64 view, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     static u64 nobody[64];
+    if ((u32)pass == MIRROR_PASS && mirror_outside(LS64(rsp + ARGUMENT_SHOT))) return (Ret){0};
     early_depth_pass((u32)pass, (u32)view, LS64(rsp + ARGUMENT_FIGURES) == scene + LIT_FIGURES);
     if (active && (u32)pass == EMPTY_PASS) SS64(rsp + ARGUMENT_FIGURES, (u64)nobody), SS64(rsp + ARGUMENT_PLACES, (u64)nobody);
     return f_0ab33a0_original(rdi, rsi, rdx, pass, view, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
