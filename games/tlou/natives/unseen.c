@@ -8,7 +8,7 @@ enum { SLOT_BITS = 13, SLOTS = 1 << SLOT_BITS, KEEP = 4, KEEP_RAY = 16, KEEP_SHA
 enum { SCENE_VIEW = 0x40, FIGURES = 0x98, LIT_FIGURES = 0x40A0, VIEW_SHOT = 0x30, VIEW_BORDERS = 0x48, SHOT_EYE = 0x240, BORDER = 16 };
 enum { RAY_AXES = 0x10, AXES = 0x50, PLACE = 0x30, WHOLE_BOX = 0x90, CLOTH = 0xD8, FACES = 0xE0, BONES = 0xE8, PARTS = 0x150, PART_ROW = 0x158 };
 enum { PART_BOX = 0x300 };
-enum { MIRROR_PASS = 14, ARGUMENT_SHOT = 0x08, SHOT_WIDTH = 0xC0, SHOT_HEIGHT = 0xD0 };
+enum { MIRROR_PASS = 14, SHOT_WIDTH = 0xC0, SHOT_HEIGHT = 0xD0 };
 enum { UPDATE_FIGURES = 0x08, UPDATE_FROM = 0x18, UPDATE_SIZE = 0x40, LIGHT_FROM = 0x10, LIGHT_SIZE = 0x18 };
 enum { RAY_QUEUES = 5, RAY_QUEUE = 0x7D40, RAY_QUEUE_SIZE = 0x3420, RAY_COUNT = 8, RAY_ROW = 0x10, RAY_ROOM = 0x18, RAY_SIZE = 0xD0, RAY_END = 0x10, RAY_FLAGS = 0x34, RAY_WAITS = 3 };
 enum { NO_RAYS = 7, CHOOSY = 0x200, FOR_ALL = ~0, FOR_SPECIAL = 8, FOR_ARROWS = 0x10 };
@@ -214,6 +214,7 @@ GUEST Ret f_0b23b50(u64 rdi, u64 figures, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 
     bool wanted = option(SET_SKIP_UNSEEN) != 0;
     scene = figures - LIT_FIGURES;
     early_depth_frame();
+    lamp_maps_frame();
     ++frame, watched_count = 0;
     if (used > SLOTS / 2 || wanted != active) slots_forget(), newcomers_count = 0;
     active = wanted;
@@ -287,6 +288,7 @@ GUEST Ret f_0ab33a0(u64 rdi, u64 rsi, u64 rdx, u64 pass, u64 view, u64 r9, u64 r
     bool ours = LS64(rsp + ARGUMENT_FIGURES) == scene + LIT_FIGURES;
     early_depth_pass((u32)pass, (u32)view, ours);
     if (ours && main_camera((u32)view)) SS64(rsp + ARGUMENT_FIGURES, list_showing());
+    if ((u32)pass == LAMP_PASS) return lamp_draw(rsi, rdx, r9, rsp, c, x1);
     if (active && (u32)pass == EMPTY_PASS) SS64(rsp + ARGUMENT_FIGURES, (u64)nobody), SS64(rsp + ARGUMENT_PLACES, (u64)nobody);
     return f_0ab33a0_original(rdi, rsi, rdx, pass, view, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }

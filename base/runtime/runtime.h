@@ -33,6 +33,8 @@ typedef struct GuestThread {
     u32 to_wake;
     bool suspending;
     u8 drawing;
+    u32 layer;
+    void *pass;
     char name[32];
     struct Stack *own;
     struct GuestThread *next;

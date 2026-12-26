@@ -31,6 +31,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_SKIP_UNREAD, "1", {"0"}, NULL, .places = EVERYWHERE | STILL | NO_PICTURE, .group = "passes"},
     {SET_JOINED_DEPTH, "1", {"0"}, NULL, .places = ROOM | STREET | ROAD | STILL | NO_PICTURE},
     {SET_JOINED_PEOPLE, "1", {"0"}, NULL, .places = ROOM | STREET | ROAD | STILL | NO_PICTURE},
+    {SET_STILL_LAMPS, "1", {"0"}, NULL, .places = EVERYWHERE | ROAD | RIDE | STILL | CITY_LIVE | NO_PICTURE},
     {SET_SKIP_MIRROR, "1", {"0"}, NULL, .places = ROOM | ROAD | RIDE | NO_PICTURE},
     {SET_SKIP_UNSEEN, "1", {"0"}, NULL, .places = EVERYWHERE | ROAD | RIDE | CITY_LIVE | NO_PICTURE, .group = "unseen"},
     {SET_SHORT_LISTS, "1", {"0"}, NULL, .places = RIDE | CITY_LIVE | NO_PICTURE, .group = "unseen"},
