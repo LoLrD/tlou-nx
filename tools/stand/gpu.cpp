@@ -7,22 +7,28 @@
 #include <string.h>
 #include <time.h>
 
-u32 registers[8][0x2000];
+thread_local u32 registers[8][0x2000];
 
 namespace {
 
 constexpr u32 ROOM = 1 << 15, HANGS = 3, REPORT = 0x6C0, COUNTER = 2, SAMPLES_PASSED = 0x15, LAUNCH = 0x6C, DATA = 0x6D, SEND_JOB = 0xAD, COPY = 0xC0, COLUMNS = 0x106, ROWS = 0x107, MACROS = 0xE00;
 constexpr u32 DRAW = 0xE06, DRAW_INDEXED = 0xE08, CLEAR_COLOR = 0xE00, CLEAR_DEPTH = 0xE02;
-constexpr u32 WAIT = 0x44, REFERENCE = 0x14, REACH = 0xB2, PAYLOAD = 0x1C, AWAIT = 0x1D, REGION = 0x582;
+constexpr u32 OPERATION = 7, RELEASES = 2, ACQUIRES = 4, WAIT = 0x44, REFERENCE = 0x14, REACH = 0xB2, PAYLOAD = 0x1C, AWAIT = 0x1D, REGION = 0x582;
 
-Piece ring[ROOM];
-std::atomic<u64> sent, done;
+struct Channel {
+    Piece ring[ROOM];
+    std::atomic<u64> sent, done;
+};
+
+Channel channels[CHANNELS];
+std::mutex turn;
 std::atomic<u32> stopped;
-u32 mode, subchannel, method, left;
-bool first;
-std::vector<u32> macro;
-u8 *inline_to;
-u64 inline_left, draws, jobs, copies, words_run, finished_jobs;
+thread_local u32 channel, mode, subchannel, method, left;
+thread_local bool first;
+thread_local std::vector<u32> macro;
+thread_local u8 *inline_to;
+thread_local u64 inline_left;
+u64 draws, jobs, copies, words_run, finished_jobs;
 
 u64 now(void) {
     timespec time;
@@ -50,7 +56,7 @@ void report(u64 at, u64 value, bool one) {
     static const u64 late = knob("STAND_FENCE_MS", 0) * 1000000;
     if (one && hung && draws >= hung && !over) over = true, hang("the fence");
     if (one && late) rest(late);
-    if (one) waits_fence();
+    if (one && !channel) waits_fence();
     u8 *to = cpu_of(at, one ? 4 : 16);
     if (!to) return trouble("address", "a mark goes to %#llx, which the GPU was never given", at);
     if (!one) ((u64 *)to)[1] = ticks();
@@ -72,7 +78,7 @@ void inline_begin(void) {
     u64 at = address_of(subchannel, 0x62);
     inline_to = cpu_of(at, inline_left);
     if (!inline_to) trouble("address", "%llu bytes from the command list go to %#llx, which the GPU was never given", inline_left, at);
-    if (reserved(at)) waits_call(CALL_UPLOAD, 0, jobs), waits_range(at, inline_left, true, 0, false);
+    if (reserved(at) && !channel) waits_call(CALL_UPLOAD, 0, jobs), waits_range(at, inline_left, true, 0, false);
 }
 
 void inline_word(u32 value) {
@@ -96,17 +102,39 @@ void job_begin(u32 value) {
     job_run(job);
 }
 
+bool acquired(u64 at, u32 value) {
+    const u32 *from = (const u32 *)cpu_of(at, 4);
+    if (!from) return trouble("address", "the GPU waits for a mark at %#llx, which it was never given", at), true;
+    return (s32)(__atomic_load_n(from, __ATOMIC_ACQUIRE) - value) >= 0;
+}
+
+void marks_run(u32 value) {
+    if (subchannel == TO_3D && method == REACH && value >> 20 & 1) point_reach(value & 0xFFF);
+    if (subchannel != TO_CHANNEL) return;
+    turn.unlock();
+    if (method == AWAIT && !(value & 1)) point_wait(value >> 8 & 0xFF, registers[TO_CHANNEL][PAYLOAD]);
+    if (method == OPERATION && (value & 31) == ACQUIRES)
+        while (!stopped && !acquired(address_of(TO_CHANNEL, 4), registers[TO_CHANNEL][6])) rest(20000);
+    turn.lock();
+    if (method == OPERATION && (value & 31) == RELEASES) report(address_of(TO_CHANNEL, 4), registers[TO_CHANNEL][6], false);
+}
+
+void method_other(u32 value) {
+    if (subchannel == TO_3D && method == REPORT + 3) report(address_of(TO_3D, REPORT), registers[TO_3D][REPORT + 2], value >> 28 & 1);
+    if (subchannel <= TO_INLINE && method == LAUNCH) inline_begin();
+    if (subchannel <= TO_INLINE && method == DATA) inline_word(value);
+}
+
 void method_run(u32 value) {
     registers[subchannel][method] = value;
+    marks_run(value);
+    if (channel) return method_other(value);
     check_method(subchannel, method, value);
     if ((subchannel == TO_3D || subchannel == TO_COMPUTE) && method == WAIT) waits_wait(false);
     if (subchannel == TO_CHANNEL && method == REFERENCE) waits_wait(true);
-    if (subchannel == TO_3D && method == REACH && value >> 20 & 1) point_reach(value & 0xFFF);
     if (subchannel == TO_3D && method == REACH && value >> 16 & 1) finished_jobs = jobs;
-    if (subchannel == TO_CHANNEL && method == AWAIT && !(value & 1)) point_wait(value >> 8 & 0xFF, registers[TO_CHANNEL][PAYLOAD]);
     bool pixels = (value & 3) == COUNTER && (value >> 23 & 31) == SAMPLES_PASSED;
     if (subchannel == TO_3D && method == REPORT + 3) report(address_of(TO_3D, REPORT), pixels ? samples_count(draws) : registers[TO_3D][REPORT + 2], value >> 28 & 1);
-    if (subchannel == TO_CHANNEL && method == 7 && (value & 31) == 2) report(address_of(TO_CHANNEL, 4), registers[TO_CHANNEL][6], false);
     if (subchannel <= TO_INLINE && method == LAUNCH) inline_begin();
     if (subchannel <= TO_INLINE && method == DATA) inline_word(value);
     if (subchannel == TO_COMPUTE && method == SEND_JOB) job_begin(value);
@@ -115,6 +143,7 @@ void method_run(u32 value) {
 }
 
 void macro_run(void) {
+    if (channel) return macro.clear();
     static const u64 broken = knob("STAND_BREAK_DRAW", 0), hung = knob("STAND_HANG_DRAW", 0);
     u32 number = method;
     if (number == DRAW || number == DRAW_INDEXED) {
@@ -158,8 +187,8 @@ bool word_run(u32 word) {
 void piece_run(const Piece &piece) {
     const u32 *words = (const u32 *)cpu_of(piece.at, piece.count * 4ull);
     if (!words) return trouble("lists", "the memory of %u words of commands at %#llx was taken away before they ran", piece.count, piece.at);
-    check_words(piece);
-    if (reserved(piece.at)) waits_call(CALL_COMMANDS, 0, jobs), waits_range(piece.at, piece.count * 4ull, false, 0, false);
+    if (!channel) check_words(piece);
+    if (reserved(piece.at) && !channel) waits_call(CALL_COMMANDS, 0, jobs), waits_range(piece.at, piece.count * 4ull, false, 0, false);
     for (u32 k = 0; k < piece.count && !stopped; ++k) {
         if (word_run(words[k])) continue;
         trouble("lists", "word %u of %u at %#llx, %#x, is not a command", k, piece.count, piece.at, words[k]);
@@ -168,12 +197,14 @@ void piece_run(const Piece &piece) {
     words_run += piece.count;
 }
 
-void *run(void *) {
+void *run(void *which) {
     static const double each = (double)knob("STAND_PIECE_US", 250) * 1000;
-    pthread_setname_np("stand gpu");
+    channel = (u32)(uintptr_t)which;
+    pthread_setname_np(channel ? "stand gpu 2" : "stand gpu");
+    Channel &own = channels[channel];
     double debt = 0;
     for (;;) {
-        if (done == sent) {
+        if (own.done == own.sent) {
             rest(50000);
             continue;
         }
@@ -183,8 +214,8 @@ void *run(void *) {
             rest((u64)debt);
             debt -= (double)(now() - began);
         }
-        if (!stopped) piece_run(ring[done % ROOM]);
-        ++done;
+        if (std::lock_guard hold(turn); !stopped) piece_run(own.ring[own.done % ROOM]);
+        ++own.done;
     }
 }
 
@@ -195,7 +226,7 @@ void channel_stop(u32 notice, const char *why) {
     if (stopped.compare_exchange_strong(none, notice)) say("STAND: %s at draw %llu, job %llu", why, draws, jobs);
 }
 
-u64 pieces_left(void) { return sent - done; }
+u64 pieces_left(u32 channel) { return channels[channel].sent - channels[channel].done; }
 u64 jobs_ran(void) { return __atomic_load_n(&jobs, __ATOMIC_RELAXED); }
 
 bool channel_stopped(u32 *notice) {
@@ -203,23 +234,25 @@ bool channel_stopped(u32 *notice) {
     return stopped;
 }
 
-void piece_send(u64 at, u32 count, u32 flags) {
-    static const bool started = [] {
+void piece_send(u32 number, u64 at, u32 count, u32 flags) {
+    static std::once_flag started[CHANNELS];
+    std::call_once(started[number], [=] {
         pthread_t thread;
-        return !pthread_create(&thread, nullptr, run, nullptr);
-    }();
-    while (started && sent - done >= ROOM) rest(100000);
-    Piece &piece = ring[sent % ROOM];
+        if (pthread_create(&thread, nullptr, run, (void *)(uintptr_t)number)) trouble("stand", "channel %u did not start", number);
+    });
+    Channel &to = channels[number];
+    while (to.sent - to.done >= ROOM) rest(100000);
+    Piece &piece = to.ring[to.sent % ROOM];
     Mapping where;
     const u32 *words = mapping_of(at, &where) ? (const u32 *)cpu_of(at, count * 4ull) : nullptr;
     piece.at = at, piece.count = count, piece.flags = flags;
     bool lasting = words && strcmp(place_name(at), "game memory");
     piece.sent.assign(words, lasting ? words + count : words);
-    ++sent;
+    ++to.sent;
 }
 
 extern "C" void stand_print(void) {
-    say("STAND: %llu draws, %llu jobs, %llu copies, %llu words of commands, %llu pieces wait, %llu troubles, %llu counts of pixels checked", draws, jobs, copies, words_run, (u64)(sent - done), troubles(), samples_checked());
+    say("STAND: %llu draws, %llu jobs, %llu copies, %llu words of commands, %llu pieces wait, %llu troubles, %llu counts of pixels checked", draws, jobs, copies, words_run, pieces_left(0), troubles(), samples_checked());
     say("STAND: the ring of commands was full %llu times, the ring of its fences %llu, the channel %llu, the places of jobs went round %llu times", ring_fills(RING_COMMANDS), ring_fills(RING_FENCES), ring_fills(RING_CHANNEL), ring_fills(RING_JOBS));
     queue_print();
     screen_print();

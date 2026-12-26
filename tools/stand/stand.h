@@ -31,18 +31,18 @@ struct Piece {
     std::vector<u32> sent;
 };
 
-extern u32 registers[8][0x2000];
+extern thread_local u32 registers[8][0x2000];
 extern u64 frames_shown;
 
 enum Ring { RING_COMMANDS, RING_FENCES, RING_CHANNEL, RING_JOBS, RING_PLACES, RINGS };
 void ring_filled(Ring ring);
 u64 ring_fills(Ring ring);
 u64 wakes_gone(void);
-u64 pieces_left(void);
+u64 pieces_left(u32 channel);
 void queue_print(void);
 u64 jobs_ran(void);
 
-constexpr u32 CHANNEL_POINT = 1;
+constexpr u32 CHANNEL_POINTS[] = {1, 3}, CHANNELS = 2;
 void point_reach(u32 id);
 void point_wait(u32 id, u32 value);
 void screen_print(void);
@@ -62,7 +62,7 @@ u32 kind_of(u64 at);
 bool rereads(const Found &found);
 const char *place_name(u64 at);
 
-void piece_send(u64 at, u32 count, u32 flags);
+void piece_send(u32 channel, u64 at, u32 count, u32 flags);
 void channel_stop(u32 notice, const char *why);
 bool channel_stopped(u32 *notice);
 

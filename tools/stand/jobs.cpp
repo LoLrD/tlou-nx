@@ -44,6 +44,7 @@ const ShaderCode *code_for(const Found &found) {
 }
 
 bool rereads(const Found &found) {
+    if (found.own) return false;
     const ShaderCode *code = code_for(found);
     return code && code->rereads;
 }
@@ -191,7 +192,7 @@ u64 time_computed(void) {
 void job_run(const u8 *raw) {
     const u32 *words = (const u32 *)raw;
     const Found found = program_at(address_of(TO_COMPUTE, REGION) + words[8]);
-    if (!found.known) return;
+    if (!found.known || found.own) return;
     Job job = {};
     job_read(found, raw, job);
     job_dump(found, job, raw);
