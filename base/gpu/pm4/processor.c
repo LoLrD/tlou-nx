@@ -274,6 +274,11 @@ typedef struct {
 
 static Cursor cursors[1 + COMPUTE_QUEUES];
 
+static void layer(const GpuState *state, const u32 *body) {
+    LayerCall call = {.address = (u64)body[2] << 8, .key = pair(body + 4), .action = body[1], .slice = body[3]};
+    if (call.action != LAYER_NOTHING) render_layer(state, &call);
+}
+
 static bool advance(Line *line, Cursor *cursor) {
     GpuState *state = &line->state;
     while (cursor->depth) {
@@ -297,7 +302,7 @@ static bool advance(Line *line, Cursor *cursor) {
         counters.words += count + 1;
         switch (operation) {
         case OP_NOP:
-            if (rendering && count == LAYER_WORDS && body[0] == LAYER_MARK) render_layer(state, body[1], pair(body + 2));
+            if (rendering && count == LAYER_WORDS && body[0] == LAYER_MARK) layer(state, body);
             break;
         case OP_CONTEXT_CONTROL: case OP_PFP_SYNC_ME: case OP_SURFACE_SYNC: case OP_ACQUIRE_MEM: case OP_REWIND:
         case OP_INCREMENT_CE: case OP_INCREMENT_DE: case OP_WAIT_CE: case OP_WAIT_DE_DIFF: case OP_CLEAR_STATE:

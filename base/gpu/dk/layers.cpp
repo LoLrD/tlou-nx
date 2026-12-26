@@ -70,15 +70,13 @@ void layers_step(void) { spares.step(frame_number, picture_drop); }
 
 void layers_print(void) { spares.print(); }
 
-void render_layer(const GpuState *state, u32 action, u64 key) {
-    const AmdGpu::Regs &registers = registers_of(state);
-    u32 slice = registers.depth_view.slice_start;
-    if (action == LAYER_TAKE) return spares.want(registers.depth_buffer.DepthAddress(), slice, key);
+void render_layer(const GpuState *state, const LayerCall *call) {
+    if (call->action == LAYER_TAKE) return spares.want(call->address, call->slice, call->key);
     const Pass *pass = targets_find(state);
-    if (!pass || !pass->shadow()) return spares.refuse();
+    if (!pass || !pass->shadow() || pass->depth.image->address != call->address || registers_of(state).depth_view.slice_start != call->slice) return spares.refuse();
     clears_only(*pass);
     const Image *image = pass->depth.image;
-    spares.save(image->address, slice, key, shape_of(image), frame_number, picture_make, [&](const Picture &spare) { layer_copy(image, slice, spare, true); });
+    spares.save(call->address, call->slice, call->key, shape_of(image), frame_number, picture_make, [&](const Picture &spare) { layer_copy(image, call->slice, spare, true); });
 }
 
 bool gpu_layer_saved(u64 key) { return option(SET_STILL_LAMPS) && spares.saved(key); }

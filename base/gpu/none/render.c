@@ -10,7 +10,7 @@ void render_fill(u64 to, u32 value, u64 size) {}
 void render_store_set(u32 place, u32 value) {}
 void render_store_get(u64 to, u32 place) {}
 void render_samples(u64 to) {}
-void render_layer(const GpuState *state, u32 action, u64 key) {}
+void render_layer(const GpuState *state, const LayerCall *call) {}
 bool gpu_layer_saved(u64 key) { return false; }
 void render_submit(void) {}
 void render_drain(void) {}
