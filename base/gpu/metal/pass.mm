@@ -110,7 +110,7 @@ bool targets_find(const GpuState *state, Pass &pass) {
             }
             pass.depth.clear |= registers.depth_render_control.depth_clear_enable && registers.depth_control.depth_enable && pass.depth_write;
             image->empty = registers.depth_clear;
-            if (pass.depth_write || pass.depth.clear) image->blank_slices &= ~(1u << (registers.depth_view.slice_start & 31));
+            if (pass.depth_write || pass.depth.clear) image->blank_slices &= ~(1ull << (registers.depth_view.slice_start & 63));
             pass.width = MIN(pass.width, image->surface.width);
             pass.height = MIN(pass.height, image->surface.height);
             any = true;
@@ -206,12 +206,12 @@ static void layer_clear(Image *image, u32 slice) {
     if (image->blank_slices >> slice & 1) return;
     layer_empty(image, slice);
     image_touch(image);
-    image->blank_slices |= 1u << slice;
+    image->blank_slices |= 1ull << slice;
 }
 
 void layers_settle(const Bound &bound) {
     for (Image *image : bound.sampled) {
         if (!image->is_depth || image->surface.layers < 2) continue;
-        for (u32 waiting = meta_waiting(image->htile, image->surface.layers); waiting; waiting &= waiting - 1) layer_clear(image, (u32)__builtin_ctz(waiting));
+        for (u64 waiting = meta_waiting(image->htile, image->surface.layers); waiting; waiting &= waiting - 1) layer_clear(image, (u32)__builtin_ctzll(waiting));
     }
 }

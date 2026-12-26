@@ -43,7 +43,8 @@ struct Image {
     std::vector<View> views;
     bool on_gpu, is_depth, fresh, stale;
     u64 stencil, twin, filled, used, htile;
-    u32 blank_slices, fill;
+    u64 blank_slices;
+    u32 fill;
     float empty;
     Marks marks;
     Painted painted;
@@ -55,7 +56,8 @@ struct Place {
 };
 
 struct Meta {
-    u32 value, clean_slices;
+    u32 value;
+    u64 clean_slices;
 };
 
 struct Built {
@@ -138,7 +140,7 @@ void meta_register(u64 at);
 bool meta_clear(u64 at, u64 size, u32 value);
 void meta_copy(u64 to, u64 from, u64 size);
 bool meta_take(u64 at, u32 slice);
-u32 meta_waiting(u64 at, u32 slices);
+u64 meta_waiting(u64 at, u32 slices);
 void image_touch(Image *image);
 void layers_empty(Image *image);
 void image_save(id<MTLTexture> texture, bool reversed, const char *path, bool panels = false);

@@ -151,7 +151,7 @@ const Pass *targets_find(const GpuState *state) {
     const AmdGpu::Regs &registers = registers_of(state);
     const Pass *pass = &asked.pass;
     if (!ways.images || !asked.holds(registers)) asked.keep(registers, fresh, targets_search(registers, fresh)), pass = &fresh;
-    if (pass->depth_write || pass->depth.clear) pass->depth.image->blank_slices &= ~(1u << (registers.depth_view.slice_start & 31));
+    if (pass->depth_write || pass->depth.clear) pass->depth.image->blank_slices &= ~(1ull << (registers.depth_view.slice_start & 63));
     return asked.any ? pass : nullptr;
 }
 
@@ -267,12 +267,12 @@ static void layer_clear(Image *image, u32 slice) {
     if (image->blank_slices >> slice & 1) return;
     layer_empty(image, slice);
     image_touch(image);
-    image->blank_slices |= 1u << slice;
+    image->blank_slices |= 1ull << slice;
 }
 
 void layers_settle(const Bound &bound) {
     for (Image *image : bound.sampled) {
         if (!image->is_depth || image->surface.layers < 2) continue;
-        for (u32 waiting = meta_waiting(image->htile, image->surface.layers); waiting; waiting &= waiting - 1) layer_clear(image, (u32)__builtin_ctz(waiting));
+        for (u64 waiting = meta_waiting(image->htile, image->surface.layers); waiting; waiting &= waiting - 1) layer_clear(image, (u32)__builtin_ctzll(waiting));
     }
 }

@@ -838,7 +838,7 @@ void meta_register(u64 at) { metas.try_emplace(at); }
 bool meta_clear(u64 at, u64 size, u32 value) {
     bool found = false;
     for (auto &[start, meta] : metas)
-        if (start >= at && start < at + size) meta = {value, ~0u}, found = true;
+        if (start >= at && start < at + size) meta = {value, ~0ull}, found = true;
     images_altered += found;
     return found;
 }
@@ -852,13 +852,13 @@ void meta_copy(u64 to, u64 from, u64 size) {
 }
 bool meta_take(u64 at, u32 slice) {
     auto meta = metas.find(at);
-    if (meta == metas.end() || !(meta->second.clean_slices >> (slice & 31) & 1)) return false;
-    meta->second.clean_slices &= ~(1u << (slice & 31));
+    if (meta == metas.end() || !(meta->second.clean_slices >> (slice & 63) & 1)) return false;
+    meta->second.clean_slices &= ~(1ull << (slice & 63));
     return true;
 }
-u32 meta_waiting(u64 at, u32 slices) {
+u64 meta_waiting(u64 at, u32 slices) {
     auto meta = metas.find(at);
-    return meta == metas.end() ? 0 : meta->second.clean_slices & (slices < 32 ? (1u << slices) - 1 : ~0u);
+    return meta == metas.end() ? 0 : meta->second.clean_slices & (slices < 64 ? (1ull << slices) - 1 : ~0ull);
 }
 
 u32 sampler_of(const u32 *words, bool compare, bool sharp) {

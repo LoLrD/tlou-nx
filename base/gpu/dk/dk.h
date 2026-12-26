@@ -68,7 +68,8 @@ struct alignas(64) Image {
     std::vector<View> views;
     u64 stored, stencil, twin, filled, htile;
     Room room;
-    u32 blank_slices, fill;
+    u64 blank_slices;
+    u32 fill;
     float empty;
     Level levels[MAX_LEVELS];
     Painted painted;
@@ -86,7 +87,8 @@ struct Shown {
 };
 
 struct Meta {
-    u32 value, clean_slices;
+    u32 value;
+    u64 clean_slices;
 };
 
 struct Built {
@@ -191,7 +193,7 @@ void meta_register(u64 at);
 bool meta_clear(u64 at, u64 size, u32 value);
 void meta_copy(u64 to, u64 from, u64 size);
 bool meta_take(u64 at, u32 slice);
-u32 meta_waiting(u64 at, u32 slices);
+u64 meta_waiting(u64 at, u32 slices);
 void image_touch(Image *image);
 void image_painted(Image *image, u32 level, u32 layer, u32 layers);
 void layers_empty(Image *image);
