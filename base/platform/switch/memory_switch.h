@@ -15,6 +15,7 @@ typedef struct {
 } SwitchSpace;
 
 void switch_applet_start(void);
+uint64_t switch_pad_pressed(void);
 void switch_journal_start(void);
 void switch_journal_background(void);
 void switch_journal_finish(void);

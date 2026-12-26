@@ -264,12 +264,14 @@ bool host_pad(HostPad *out) {
     };
     take(&pad_lock);
     padUpdate(&pad);
-    u64 held = padGetButtons(&pad);
+    u64 held = padGetButtons(&pad), pressed = switch_pad_pressed();
     HidAnalogStickState left = padGetStickPos(&pad, 0), right = padGetStickPos(&pad, 1);
     give(&pad_lock);
-    *out = (HostPad){0, {axis(left.x), axis(-left.y)}, {axis(right.x), axis(-right.y)}, {held & HidNpadButton_ZL ? 255 : 0, held & HidNpadButton_ZR ? 255 : 0}};
-    for (size_t k = 0; k < sizeof buttons / sizeof *buttons; ++k)
+    *out = (HostPad){0, 0, {axis(left.x), axis(-left.y)}, {axis(right.x), axis(-right.y)}, {held & HidNpadButton_ZL ? 255 : 0, held & HidNpadButton_ZR ? 255 : 0}};
+    for (size_t k = 0; k < sizeof buttons / sizeof *buttons; ++k) {
         if (held & buttons[k].from) out->buttons |= buttons[k].to;
+        if (pressed & buttons[k].from) out->pressed |= buttons[k].to;
+    }
     return true;
 }
 

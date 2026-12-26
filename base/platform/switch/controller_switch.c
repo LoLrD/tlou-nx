@@ -1,11 +1,12 @@
 #include "host.h"
+#include "memory_switch.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <switch.h>
 
-enum { SIDES = 2, SAMPLES = 16, SETTLED = 32, LOW_HZ = 160, HIGH_HZ = 320 };
+enum { SIDES = 2, SAMPLES = 16, SETTLED = 32, LOW_HZ = 160, HIGH_HZ = 320, STATES = 17 };
 
 typedef struct {
     HidNpadIdType id;
@@ -34,6 +35,35 @@ static Controller controller_now(void) {
 }
 
 static bool same(const Controller *a, const Controller *b) { return a->id == b->id && a->style == b->style; }
+
+static size_t states_read(const Controller *controller, HidNpadCommonState *out) {
+    switch (controller->style) {
+    case HidNpadStyleTag_NpadFullKey: return hidGetNpadStatesFullKey(controller->id, out, STATES);
+    case HidNpadStyleTag_NpadJoyDual: return hidGetNpadStatesJoyDual(controller->id, out, STATES);
+    case HidNpadStyleTag_NpadJoyLeft: return hidGetNpadStatesJoyLeft(controller->id, out, STATES);
+    case HidNpadStyleTag_NpadJoyRight: return hidGetNpadStatesJoyRight(controller->id, out, STATES);
+    case HidNpadStyleTag_NpadHandheld: return hidGetNpadStatesHandheld(controller->id, out, STATES);
+    default: return 0;
+    }
+}
+
+uint64_t switch_pad_pressed(void) {
+    static Controller known;
+    static u64 last, held;
+    HidNpadCommonState states[STATES];
+    Controller now = controller_now();
+    size_t count = states_read(&now, states);
+    u64 pressed = 0;
+    if (!count) return 0;
+    if (!same(&now, &known)) known = now, last = states->sampling_number, held = states->buttons;
+    for (size_t k = count; k-- > 0;) {
+        if (states[k].sampling_number <= last) continue;
+        pressed |= states[k].buttons & ~held;
+        held = states[k].buttons;
+    }
+    last = states->sampling_number;
+    return pressed;
+}
 
 static void tell(const char *what, const Controller *controller, Result result) {
     char text[96];

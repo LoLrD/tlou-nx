@@ -37,7 +37,7 @@ static u32 step_count;
 static char event[12] = "boot";
 static u64 event_at;
 static bool away;
-static u32 held;
+static u32 held, pressed;
 static float scripted_turn[2];
 
 static const struct {
@@ -144,7 +144,14 @@ static void motion_read(PadState *out) {
     for (u32 k = 0; k < 3; ++k) out->acceleration[k] = motion.acceleration[k] * force, out->rotation[k] = motion.rotation[k];
 }
 
-static void pad_read(PadState *out) {
+static void pressed_give(PadState *out) {
+    out->buttons |= pressed;
+    if (pressed & 0x100) out->triggers[0] = 255;
+    if (pressed & 0x200) out->triggers[1] = 255;
+    pressed = 0;
+}
+
+static void pad_read(PadState *out, bool whole) {
     memset(out, 0, sizeof *out);
     released(out);
     out->orientation[3] = 1;
@@ -158,7 +165,9 @@ static void pad_read(PadState *out) {
         memcpy(out->left, pad.left, sizeof pad.left);
         memcpy(out->right, pad.right, sizeof pad.right);
         memcpy(out->triggers, pad.triggers, sizeof pad.triggers);
+        pressed |= laid(pad.pressed, by_letter);
     }
+    if (whole) pressed_give(out);
     scripted(out);
     away = menu_takes(laid(out->buttons, by_letter), out->left);
     if (away) released(out);
@@ -185,8 +194,8 @@ bool input_turned(float *left, float *up) {
 
 i32 IMPORT(scePadInit)(void) { return 0; }
 i32 IMPORT(scePadOpen)(i32 user, i32 type, i32 index, const void *parameters) { return HANDLE; }
-i32 IMPORT(scePadReadState)(i32 handle, PadState *out) { return pad_read(out), 0; }
-i32 IMPORT(scePadRead)(i32 handle, PadState *out, i32 count) { return pad_read(out), 1; }
+i32 IMPORT(scePadReadState)(i32 handle, PadState *out) { return pad_read(out, true), 0; }
+i32 IMPORT(scePadRead)(i32 handle, PadState *out, i32 count) { return pad_read(out, false), 1; }
 i32 IMPORT(scePadGetControllerInformation)(i32 handle, u8 *out) {
     memset(out, 0, 28);
     *(float *)out = 44.86f;

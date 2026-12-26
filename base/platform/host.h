@@ -12,7 +12,7 @@ typedef struct HostPool HostPool;
 #define HOST_ANY_CORE UINT64_MAX
 
 typedef struct {
-    uint32_t buttons;
+    uint32_t buttons, pressed;
     uint8_t left[2], right[2], triggers[2];
 } HostPad;
 
