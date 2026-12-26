@@ -7,7 +7,7 @@
 enum { STACK = 64 << 10, LOOK_NS = 1000000, STOPPED_NS = 100000000, WATCHED_NS = 2000000000 };
 
 static uint32_t stops, bell;
-static bool left;
+static uint64_t left_at, seen_at;
 
 static void tell(const char *what) {
     char text[96];
@@ -15,7 +15,8 @@ static void tell(const char *what) {
 }
 
 static void focus_changed(void) {
-    left = !host_focused();
+    bool left = !host_focused();
+    left_at = seen_at = left ? host_now() : 0;
     __atomic_fetch_add(&bell, 1, __ATOMIC_RELEASE);
     host_wake(&bell, true);
     tell(left ? "the game is not in front" : "the game is in front");
@@ -27,17 +28,24 @@ static void changed(AppletHookType what, void *unused) {
     if (what == AppletHookType_OnResume) __atomic_fetch_add(&stops, 1, __ATOMIC_RELEASE), tell("the game goes on after the HOME menu or sleep");
 }
 
-static void time_left_tell(void) {
-    uint64_t began = host_now(), last = began, now;
-    for (; (now = host_now()) - last < STOPPED_NS && now - began < WATCHED_NS; last = now) host_sleep(LOOK_NS);
+static void left_watch(void) {
+    uint64_t now = host_now();
+    bool stopped = now - seen_at >= STOPPED_NS;
+    if (!stopped && now - left_at < WATCHED_NS) {
+        seen_at = now;
+        return;
+    }
     char text[96];
-    host_log(text, (size_t)snprintf(text, sizeof text, "console: the game ran %llu ms more without the screen\n", (unsigned long long)(last - began) / 1000000));
+    host_log(text, (size_t)snprintf(text, sizeof text, "console: the game ran %llu ms more without the screen%s\n", (unsigned long long)(seen_at - left_at) / 1000000, stopped ? "" : " and was not stopped"));
+    left_at = 0;
 }
 
 static void listen(void *unused) {
-    while (R_SUCCEEDED(eventWait(appletGetMessageEvent(), UINT64_MAX))) {
-        appletMainLoop();
-        if (left) left = false, time_left_tell();
+    for (;;) {
+        bool came = R_SUCCEEDED(eventWait(appletGetMessageEvent(), left_at ? LOOK_NS : UINT64_MAX));
+        if (left_at) left_watch();
+        else if (!came) break;
+        if (came) appletMainLoop();
     }
     tell("its messages do not come any more");
 }
