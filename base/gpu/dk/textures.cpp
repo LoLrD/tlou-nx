@@ -612,16 +612,29 @@ static Place image_search(const u32 *words, bool written, bool *kept) {
     return place;
 }
 
-Place image_of(const u32 *words, bool written) {
-    bool kept = true;
-    if (written) {
-        Place place = image_search(words, true, &kept);
-        if (place.image && place.image->squeezed) loosen(place.image);
-        return place;
-    }
+u32 image_place(const u32 *words) {
     u64 hash = 0;
     for (u32 k = 0; k < 4; ++k) hash = (hash ^ ((const u64 *)words)[k]) * 0x9E3779B97F4A7C15ull, hash ^= hash >> 32;
-    Recent &last = recent[hash % RECENT];
+    if (ways.ahead) __builtin_prefetch(&recent[hash % RECENT], 1);
+    return hash % RECENT;
+}
+
+void image_ahead(u32 place) {
+    const u8 *image = (const u8 *)recent[place].image;
+    for (u32 k = 0; k < 3; ++k) __builtin_prefetch(image + 64 * k, 1);
+}
+
+Place image_of(const u32 *words, bool written) {
+    if (!written) return image_kept(words, image_place(words));
+    bool kept = true;
+    Place place = image_search(words, true, &kept);
+    if (place.image && place.image->squeezed) loosen(place.image);
+    return place;
+}
+
+Place image_kept(const u32 *words, u32 at) {
+    bool kept = true;
+    Recent &last = recent[at];
     Image *image = last.image;
     bool same = image && altered[last.slot] == last.altered && !memcmp(last.words, words, sizeof last.words) && !image->stale && !image->is_screen;
     if (same && touched[last.page] <= last.order && touched_last(image->address, image->bytes) <= last.order) {

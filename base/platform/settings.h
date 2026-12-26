@@ -42,7 +42,7 @@ extern "C" {
     X(SYSTEM, RENDER_THREADS, NUMBER, "2", "Switch: 1 records GPU commands on the thread that decodes them") \
     X(SYSTEM, RECORDER_KB, NUMBER, "4096", "Switch: room for the commands on their way to the thread that records them, a power of two") \
     X(SYSTEM, RECORDER_WAKE_KB, NUMBER, "64", "Switch: how many commands gather before that thread is woken for them") \
-    X(SYSTEM, FETCH_AHEAD, SWITCH, "1", "Switch: ask the memory for the shader of a draw before it is needed") \
+    X(SYSTEM, FETCH_AHEAD, SWITCH, "1", "Switch: ask the memory for the pictures and the shader of a draw before they are needed") \
     X(SYSTEM, FAST_COMPUTE, SWITCH, "1", "Switch: read the buffers of compute shaders sixteen bytes at a time and split their groups") \
     X(SYSTEM, FAST_PIXELS, SWITCH, "1", "Switch: use the second, faster code of pixel shaders, with small tables of game memory in constants") \
     X(SYSTEM, SHADERS_KEPT, NUMBER, "3000", "Switch: with more shaders than this in memory those unused for shaders_idle frames leave it, the oldest first, 0 keeps them all") \

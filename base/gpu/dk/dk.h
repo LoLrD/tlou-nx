@@ -169,7 +169,10 @@ struct CatalogName;
 void shader_export(const GpuState *state, gcn_hw_stage stage, const CatalogName &name, u64 code, const u32 *user);
 
 void images_start(void);
+u32 image_place(const u32 *words);
+void image_ahead(u32 place);
 Place image_of(const u32 *words, bool written);
+Place image_kept(const u32 *words, u32 place);
 u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &binding, u32 level);
 u32 image_null(u32 view_type, bool storage);
 void images_flush(u64 at, u64 size);
