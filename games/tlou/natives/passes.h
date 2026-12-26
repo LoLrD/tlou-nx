@@ -8,5 +8,6 @@ enum { FIGURE_MESH = 0x1A0, DRAW_MESH = 0x1A0, PART_VIEWS = 0x240, PART_LIVE = 0
 void early_depth_frame(void);
 void early_depth_pass(u32 pass, u32 view, bool scene);
 bool unseen_ready(u64 part, u32 view, u32 pass, u64 mesh);
+bool unseen_shown(u64 mesh);
 
 static inline bool part_in_view(u64 part, u32 view) { return LS8(part + PART_LIVE) && LS64(part + PART_VIEWS + (view >> 6) * 8) >> (view & 63) & 1; }

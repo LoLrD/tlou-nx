@@ -266,6 +266,11 @@ static void drawn(Slot *slot, u32 pass) {
     else if (pass != DEPTH_PASS) __atomic_store_n(&slot->shown, frame, __ATOMIC_RELAXED);
 }
 
+bool unseen_shown(u64 mesh) {
+    const Slot *slot = active ? slot_at(mesh) : NULL;
+    return !slot || !slot->mesh || (slot->rests != frame && slot->dark != frame);
+}
+
 bool unseen_ready(u64 part, u32 view, u32 pass, u64 mesh) {
     Slot *slot = active ? slot_at(mesh) : NULL;
     if (!slot || !slot->mesh || !part_in_view(part, view)) return true;

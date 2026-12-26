@@ -7,6 +7,7 @@ enum { DEPTH_LOOK = 0xA8, NORMAL_LOOK = 0xA0, FADING_DEPTH = 0x118, LOOK_PIXELS 
 enum { STATE_CLEAR = 0x39, STATE_FUNCTION = 0x6C };
 enum { ARGUMENT_STATE = 0x20, ARGUMENT_FADE = 0x28, STATES = 256, REPORT_FRAMES = 600 };
 enum { FIGURE, PLACE, OTHER, THING = 3, MERGED = 4 };
+enum { CHOICES = 16384, JOINS = 1, LEFT = 2, WROTE = 4, FRAME_AT = 3, FRAMES = 0xFFFFF, NAME_AT = 23 };
 
 typedef struct {
     u8 stencil, read, write, mark;
@@ -30,22 +31,26 @@ static u64 image(u64 at) { return (u64)game_image() + at; }
 
 static u64 label_at(u64 at) { return LS64(image(LABELS)) + at; }
 
-static u64 joined, kept_early, late;
+static u64 choices[CHOICES], joined, kept_early, written_alone, lost;
+static u32 frame;
+static i32 left_alone, wrote_alone;
 
 static void check(void) {
     static bool told;
-    if (joined != late) say_once(&told, "BROKEN early depth: %llu solid draws left the early pass, %llu wrote their depth late", joined, late);
+    if (left_alone) say_once(&told, "BROKEN early depth: %d solid things left the early pass and were not drawn with their normals", left_alone);
+    lost += (u64)left_alone, written_alone += (u64)wrote_alone;
+    left_alone = wrote_alone = 0;
 }
 
 static void report(void) {
-    static u32 frames;
-    if (++frames % REPORT_FRAMES || !joined) return;
-    say("early depth: %llu draws of solid things joined with their normals, %llu more kept early, %llu wrote their depth late, %u kinds of depth states", joined, kept_early, late, states_used);
+    if (frame % REPORT_FRAMES || !joined) return;
+    say("early depth: %llu solid things joined with their normals, %llu of them lost, %llu drawn with their normals alone, %llu draws kept early, %u kinds of depth states", joined, lost, written_alone, kept_early, states_used);
 }
 
 void early_depth_frame(void) {
     check();
     report();
+    frame = frame % FRAMES + 1;
     merges = option(SET_JOINED_DEPTH) && LS8(image(OPTIONS) + ASYNC_DEPTH) && !LS8(image(OPTIONS) + READ_BEFORE_NORMALS);
 }
 
@@ -65,6 +70,30 @@ static bool solid(u64 part, u32 fade) {
     u64 pixels = LS64(depth + LOOK_PIXELS), state = LS64(normal + LOOK_STATE);
     if (!pixels || shades_pixels(pixels) || !state || LS8(state + STATE_CLEAR)) return false;
     return part_in_view(part, DEPTH_VIEW) && part_in_view(part, MAIN_VIEW);
+}
+
+static u64 *choice_of(u64 part, u64 mesh, u32 fade) {
+    u64 name = (part ^ mesh * 0x9E3779B97F4A7C15ull) * 0xBF58476D1CE4E5B9ull, key = name >> NAME_AT << (NAME_AT - FRAME_AT) | frame;
+    name ^= name >> 32;
+    for (u64 at = name % CHOICES;; at = (at + 1) % CHOICES) {
+        u64 have = __atomic_load_n(&choices[at], __ATOMIC_RELAXED);
+        if ((have >> FRAME_AT & FRAMES) != frame) {
+            u64 made = key << FRAME_AT | (solid(part, fade) && unseen_shown(mesh) ? JOINS : 0);
+            if (__atomic_compare_exchange_n(&choices[at], &have, made, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return &choices[at];
+        }
+        if (have >> FRAME_AT == key) return &choices[at];
+    }
+}
+
+static bool joins(u64 part, u64 mesh, u32 fade, u64 mark) {
+    u64 *choice = choice_of(part, mesh, fade);
+    if (!(__atomic_load_n(choice, __ATOMIC_RELAXED) & JOINS)) return false;
+    u64 before = __atomic_fetch_or(choice, mark, __ATOMIC_RELAXED);
+    if (before & mark) return true;
+    if (mark == LEFT) __atomic_fetch_add(&joined, 1, __ATOMIC_RELAXED);
+    if (before & (LEFT | WROTE)) __atomic_fetch_sub(mark == LEFT ? &wrote_alone : &left_alone, 1, __ATOMIC_RELAXED);
+    else __atomic_fetch_add(mark == LEFT ? &left_alone : &wrote_alone, 1, __ATOMIC_RELAXED);
+    return true;
 }
 
 static u8 mark_of(u64 mesh, u8 thing) {
@@ -111,8 +140,7 @@ static u64 writing_state(u64 part, u64 mesh, u8 thing, u64 before) {
 GUEST Ret f_0b74860(u64 part, u64 rsi, u64 view, u64 pass, u64 r8, u64 mesh, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     if (!unseen_ready(part, (u32)view, (u32)pass, mesh - DRAW_MESH)) return (Ret){0};
     u8 drawing = merges ? thread_current()->drawing : 0, thing = drawing & THING;
-    if (drawing & MERGED && thing != OTHER && solid(part, LS32(rsp + ARGUMENT_FADE))) {
-        __atomic_fetch_add((u32)pass == DEPTH_PASS ? &joined : &late, 1, __ATOMIC_RELAXED);
+    if (drawing & MERGED && thing != OTHER && joins(part, mesh - DRAW_MESH, LS32(rsp + ARGUMENT_FADE), (u32)pass == DEPTH_PASS ? LEFT : WROTE)) {
         if ((u32)pass == DEPTH_PASS) return (Ret){0};
         SS64(rsp + ARGUMENT_STATE, writing_state(part, mesh - DRAW_MESH, thing, LS64(rsp + ARGUMENT_STATE)));
     } else if (drawing & MERGED && (u32)pass == DEPTH_PASS) {
