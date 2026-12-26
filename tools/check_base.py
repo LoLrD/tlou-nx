@@ -3,6 +3,7 @@ import re
 import sys
 from pathlib import Path
 
+import check_natives
 from game import ROOT, facts
 
 PLACES = ("base", "tools")
@@ -43,7 +44,7 @@ def main() -> int:
             if names.search(line) or FUNCTIONS.search(line) or any(int(text, 16) in known for text in NUMBERS.findall(line)):
                 found.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()[:120]}")
     print("\n".join(found) if found else f"base and tools name no game: {len(shaders)} shaders and {len(starts)} functions looked for")
-    return bool(found)
+    return bool(found) | check_natives.main()
 
 
 if __name__ == "__main__":

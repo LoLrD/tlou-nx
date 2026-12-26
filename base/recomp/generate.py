@@ -194,7 +194,8 @@ def main() -> int:
     jobs = [(number, starts, folder) for number, starts in sorted(buckets.items(), key=lambda item: -len(item[1]))]
     unsupported, missing, changed = defaultdict(list), set(), 0
     about = (args.executable, args.names, replaced, idle, args.patches, ordered, WORLD.loose)
-    usage = use_of_registers(args.jobs, called_by_hand(args.natives), *about)
+    by_hand = called_by_hand(args.natives)
+    usage = use_of_registers(args.jobs, by_hand, *about)
     with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(*about, usage)) as pool:
         for result in pool.map(bucket, jobs, chunksize=2):
             changed += result["changed"]
@@ -202,7 +203,8 @@ def main() -> int:
             for kind, places in result["unsupported"].items():
                 unsupported[kind] += places
     unread = {hex(start): " ".join(sorted(set(RESULTS) - answers)) for start, answers in sorted(usage.answers.items()) if len(answers) < len(RESULTS)}
-    report = {"functions": len(WORLD.functions), "loose": [hex(a) for a in WORLD.loose], "missing": [hex(a) for a in sorted(missing)], "unread": unread,
+    needs = {f"{start:07x}": " ".join(sorted(usage.needs[start])) for start in sorted((by_hand | replaced) & usage.needs.keys())}
+    report = {"functions": len(WORLD.functions), "needs": needs, "loose": [hex(a) for a in WORLD.loose], "missing": [hex(a) for a in sorted(missing)], "unread": unread,
               "imports": sorted(WORLD.imports.values()),
               "unsupported": {k: [hex(a) for a in v] for k, v in sorted(unsupported.items(), key=lambda item: -len(item[1]))}}
     (folder / "report.json").write_text(json.dumps(report, indent=1) + "\n")

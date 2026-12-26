@@ -20,6 +20,8 @@ typedef struct {
 
 GuestFn f_0b74860_original, f_0a9c7f0_original, f_0c16590_original, f_0b311a0_original, f_0b2ecb0_original, f_0b30a70;
 
+static const V none;
+
 static State states[STATES];
 static u32 states_used, states_lock;
 static bool merges;
@@ -145,7 +147,7 @@ GUEST Ret f_0b311a0(u64 commands, u64 label, u64 value, u64 rcx, u64 r8, u64 r9,
 
 GUEST Ret f_0b2ecb0(u64 commands, u64 label, u64 value, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     if (merges && label == label_at(SMALL_DEPTH_DONE)) {
-        f_0b30a70(commands, LS64(LS64(image(TARGETS) + SCENE_DEPTH) + 0x10), 0, 1, 0, 0, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
+        f_0b30a70(commands, LS64(LS64(image(TARGETS) + SCENE_DEPTH) + 0x10), 0, 1, 0, 0, rsp, c, none, none, none, none, none, none, none, none);
         f_0b311a0_original(commands, label_at(DEPTH_DONE), 1, 0, 0, 0, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     }
     return f_0b2ecb0_original(commands, label, value, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
