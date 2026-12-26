@@ -118,11 +118,13 @@ once: the icon starts the program from the card, so a new build only replaces th
 
 `git pull`, or download the ZIP again and unpack it over the old folder, then the same command. It does again only what changed.
 
-Copy two files to `/switch/tlou-nx` on the card, **always both**: `tlou-nx.nro` and `tlou-nx-shaders.bin`. The folder `game`, saves
-and settings stay.
+Copy from `out/sd/switch/tlou-nx` to `/switch/tlou-nx` on the card:
 
-If there is no `ready-sounds.bin` in the folder `game` on your card, copy it there too, 1 GB. The game sounds the same without it,
-only runs slower.
+- `tlou-nx.nro` and `tlou-nx-shaders.bin`, **always both**: a program and shaders from different builds do not fit together;
+- if you come from 0.1.0, `game/ready-sounds.bin` too, about 0.8 GB, into the folder `game`. The game sounds the same without it,
+  only runs slower.
+
+Everything else in the folder `game`, saves and settings stay.
 
 ## Free the disk space again
 
@@ -286,8 +288,11 @@ Saves, `tlou-nx.toml` with the settings and `log.txt` are in `/switch/tlou-nx` t
 ### 9. After an update of the port
 
 ```bash
-GENERATE=1 tools/mac/build.sh switch && tools/shaders/pack.sh && tools/switch/link.sh
+GENERATE=1 tools/mac/build.sh switch && ../venv/bin/python games/tlou/scripts/smaller_textures.py && tools/shaders/pack.sh && tools/switch/link.sh
 ```
 
 Copy two files to `/switch/tlou-nx`, always both: `out/switch/tlou-nx.nro`, and `out/shaders/all.bin` under the name
 `tlou-nx-shaders.bin`. Saves and settings stay.
+
+If you come from 0.1.0, run `tools/pack/ready_sounds.sh` once and copy `../data/packed/ready-sounds.bin`, about 0.8 GB, to
+`/switch/tlou-nx/game`.
