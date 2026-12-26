@@ -131,7 +131,7 @@ class Geometry:
             techniques = materials.get(self.said(mesh + 0x48), [])
             shared = streams_at(self.pak, self.pak.pointer(mesh + 0x38), self.pak.word(mesh + 0x28))
             for extra in [shared, *extras[self.said(mesh + 8)]]:
-                for streams in shapes_of(self.pak, mesh, extra, {is_moving(techniques), anywhere}):
+                for streams in shapes_of(self.pak, mesh, extra, {False, anywhere}):
                     yield from ((technique, laid_out(streams.get(meaning, MISSING) for _, meaning in technique.inputs)) for technique in techniques)
 
 

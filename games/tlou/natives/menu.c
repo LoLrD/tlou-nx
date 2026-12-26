@@ -26,7 +26,7 @@ const MenuItem game_items[] = {
      CHOICES({"1", {"Low", "Низкая"}}, {"2", {"Medium", "Средняя"}}, {"3", {"High", "Высокая"}}), false, NULL, cloth_changed},
     {PAGE_PICTURE, SET_MOTION_BLUR, {"Motion blur", "Размытие в движении"},
      {"Smears the picture in fast motion.", "Смазывает картинку при быстрых движениях."},
-     OFF_ON, false, NULL, NULL},
+     OFF_ON, true, NULL, NULL},
 };
 const u32 game_item_count = sizeof game_items / sizeof *game_items;
 const Words game_note = {"High is as on the PS4", "Высокое — как на PS4"};
