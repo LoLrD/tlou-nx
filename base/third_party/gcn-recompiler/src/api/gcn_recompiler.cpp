@@ -1290,7 +1290,7 @@ GCN_API bool gcn_shader_get_image(const gcn_shader* s, uint32_t index, gcn_image
     o->is_integer = sp.is_integer;
     o->mip_fallback_mode = static_cast<u8>(im.mip_fallback_mode);
     o->constant_mip_index = im.constant_mip_index;
-    o->view_type = static_cast<u32>(sp.type);
+    o->view_type = static_cast<u32>(sp.type == AmdGpu::ImageType::Cube && !im.whole_cube ? AmdGpu::ImageType::Color2DArray : sp.type);
     o->post_op = static_cast<u32>(im.post_op);
     FromSharpFetch(o->sharp, im.sharp_fetch);
     o->msl_texture = UINT32_MAX;

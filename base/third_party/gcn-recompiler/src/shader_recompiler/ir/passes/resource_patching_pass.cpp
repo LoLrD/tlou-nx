@@ -2466,6 +2466,67 @@ IR::Value ConvertVariantRead(IR::IREmitter& ir, const IR::Value& texel,
     return out;
 }
 
+const IR::Inst* MadeBy(const IR::Value& value, IR::Opcode opcode) {
+    const IR::Inst* const inst = value.TryInst();
+    return inst && inst->GetOpcode() == opcode ? inst : nullptr;
+}
+
+bool AlongTheSame(const IR::Inst& one, const IR::Inst& other) {
+    return one.Arg(0) == other.Arg(0) && one.Arg(1) == other.Arg(1) && one.Arg(2) == other.Arg(2);
+}
+
+bool IsShareOfMajorAxis(const IR::Value& value, const IR::Inst& face) {
+    const IR::Inst* const share = MadeBy(value, IR::Opcode::FPRecip32);
+    const IR::Inst* const size = share ? MadeBy(share->Arg(0), IR::Opcode::FPAbs32) : nullptr;
+    const IR::Inst* const axis = size ? MadeBy(size->Arg(0), IR::Opcode::CubeFaceMajorAxis) : nullptr;
+    return axis && AlongTheSame(*axis, face);
+}
+
+bool IsFaceCoord(const IR::Value& value, IR::Opcode part, const IR::Inst& face) {
+    constexpr float MIDDLE = 1.5f;
+    const IR::Inst* const sum = MadeBy(value, IR::Opcode::FPAdd32);
+    if (!sum || !sum->Arg(1).IsImmediate() || sum->Arg(1).F32() != MIDDLE) {
+        return false;
+    }
+    const IR::Inst* const product = MadeBy(sum->Arg(0), IR::Opcode::FPMul32);
+    for (u32 k = 0; product && k < 2; ++k) {
+        const IR::Inst* const coord = MadeBy(product->Arg(k), part);
+        if (coord && AlongTheSame(*coord, face) && IsShareOfMajorAxis(product->Arg(1 - k), face)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const IR::Inst* CubeFaceOf(const IR::Inst& inst) {
+    const auto flags = inst.Flags<IR::TextureInstInfo>();
+    if (inst.GetOpcode() != IR::Opcode::ImageSampleRaw || flags.has_offset || flags.is_depth ||
+        flags.has_derivatives || flags.is_gather || flags.is_unnormalized) {
+        return nullptr;
+    }
+    const auto address = [&](u32 index) { return inst.Arg(2 + index / 4).Inst()->Arg(index % 4); };
+    const u32 first = flags.has_bias;
+    const IR::Inst* const face = MadeBy(address(first + 2), IR::Opcode::CubeFaceIndex);
+    return face && IsFaceCoord(address(first), IR::Opcode::CubeFaceCoordS, *face) &&
+                   IsFaceCoord(address(first + 1), IR::Opcode::CubeFaceCoordT, *face)
+               ? face
+               : nullptr;
+}
+
+void FindWholeCubes(const ResourceDiscoveryList& resources, Info& info) {
+    for (ImageResource& image : info.images) {
+        image.whole_cube = !image.is_written && !image.is_array && image.table == NoImageTable &&
+                           image.variant == NoImageVariant &&
+                           image.GetSharp(info).GetType() == AmdGpu::ImageType::Cube;
+    }
+    for (const auto& usage : resources) {
+        const IR::Inst& inst = *usage.user;
+        if (IsImageInstruction(inst) && inst.Arg(0).IsImmediate() && !CubeFaceOf(inst)) {
+            info.images[inst.Arg(0).U32() & 0xFFFF].whole_cube = false;
+        }
+    }
+}
+
 void PatchImageSampleArgs(IR::Inst& inst, Info& info, const ImageResource& image_res,
                           const AmdGpu::Image& image, const Profile& profile, u64 ta_bc_base,
                           IR::U1 cond = {}, std::span<const VariantPostOp> post_ops = {}) {
@@ -2672,6 +2733,10 @@ void PatchImageSampleArgs(IR::Inst& inst, Info& info, const ImageResource& image
         case AmdGpu::ImageType::Cube:         // x, y, face
         case AmdGpu::ImageType::Color3D:      // x, y, z
             addr_reg = addr_reg + 3;
+            if (image_res.whole_cube) {
+                const IR::Inst* const face = CubeFaceOf(inst);
+                return ir.CompositeConstruct(face->Arg(0), face->Arg(1), face->Arg(2));
+            }
             return ir.CompositeConstruct(get_coord(addr_reg - 3, 0), get_coord(addr_reg - 2, 1),
                                          get_coord(addr_reg - 1, 2));
         default:
@@ -3621,6 +3686,8 @@ void ResourcePatchingPass(Shader::Info& info, const ResourceDiscoveryList& resou
             }
         }
     }
+
+    FindWholeCubes(resources, info);
 
     // Pass 2: Patch instruction args
     for (size_t i = 0; i < resources.size(); ++i) {

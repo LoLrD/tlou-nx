@@ -9,11 +9,14 @@
 namespace Shader::Backend::SPIRV {
 
 template <bool is_float>
-static Id FixImageCoords(EmitContext& ctx, Id coords, AmdGpu::ImageType image_type) {
+static Id FixImageCoords(EmitContext& ctx, Id coords, const EmitContext::TextureDefinition& texture) {
+    if (texture.whole_cube) {
+        return coords;
+    }
     const auto coord_type = is_float ? ctx.F32 : ctx.U32;
     const auto zero = is_float ? ctx.f32_zero_value : ctx.u32_zero_value;
 
-    switch (image_type) {
+    switch (texture.view_type) {
     case AmdGpu::ImageType::Color1D: {
         // Lowered to 2D with height 1
         const auto x = coords;
@@ -151,7 +154,7 @@ Id EmitImageSampleImplicitLod(EmitContext& ctx, IR::Inst* inst, u32 handle, Id c
     const Id result_type = texture.data_types->Get(4);
     const Id sampler = ctx.OpLoad(ctx.sampler_type, ctx.samplers[handle >> 16]);
     const Id sampled_image = ctx.OpSampledImage(texture.sampled_type, image, sampler);
-    const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture.view_type);
+    const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture);
     ImageOperands operands;
     operands.Add(spv::ImageOperandsMask::Bias, bias);
     operands.AddOffset(ctx, texture.view_type, offset);
@@ -168,7 +171,7 @@ Id EmitImageSampleExplicitLod(EmitContext& ctx, IR::Inst* inst, u32 handle, Id c
         const Id result_type = texture.data_types->Get(4);
         const Id sampler = ctx.OpLoad(ctx.sampler_type, ctx.samplers[handle >> 16]);
         const Id sampled_image = ctx.OpSampledImage(texture.sampled_type, image, sampler);
-        const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture.view_type);
+        const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture);
         ImageOperands operands;
         operands.Add(spv::ImageOperandsMask::Lod, lod);
         operands.AddOffset(ctx, texture.view_type, offset);
@@ -185,7 +188,7 @@ Id EmitImageSampleDrefImplicitLod(EmitContext& ctx, IR::Inst* inst, u32 handle, 
     const Id result_type = texture.data_types->Get(1);
     const Id sampler = ctx.OpLoad(ctx.sampler_type, ctx.samplers[handle >> 16]);
     const Id sampled_image = ctx.OpSampledImage(texture.sampled_type, image, sampler);
-    const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture.view_type);
+    const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture);
     ImageOperands operands;
     operands.Add(spv::ImageOperandsMask::Bias, bias);
     operands.AddOffset(ctx, texture.view_type, offset);
@@ -204,7 +207,7 @@ Id EmitImageSampleDrefExplicitLod(EmitContext& ctx, IR::Inst* inst, u32 handle, 
         const Id result_type = texture.data_types->Get(1);
         const Id sampler = ctx.OpLoad(ctx.sampler_type, ctx.samplers[handle >> 16]);
         const Id sampled_image = ctx.OpSampledImage(texture.sampled_type, image, sampler);
-        const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture.view_type);
+        const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture);
         ImageOperands operands;
         operands.Add(spv::ImageOperandsMask::Lod, lod);
         operands.AddOffset(ctx, texture.view_type, offset);
@@ -224,7 +227,7 @@ Id EmitImageGather(EmitContext& ctx, IR::Inst* inst, u32 handle, Id coords,
         const Id result_type = texture.data_types->Get(4);
         const Id sampler = ctx.OpLoad(ctx.sampler_type, ctx.samplers[handle >> 16]);
         const Id sampled_image = ctx.OpSampledImage(texture.sampled_type, image, sampler);
-        const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture.view_type);
+        const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture);
         const u32 comp = inst->Flags<IR::TextureInstInfo>().gather_comp.Value();
         ImageOperands operands;
         operands.AddOffset(ctx, texture.view_type, offset, true);
@@ -242,7 +245,7 @@ Id EmitImageGatherDref(EmitContext& ctx, IR::Inst* inst, u32 handle, Id coords,
         const Id result_type = texture.data_types->Get(4);
         const Id sampler = ctx.OpLoad(ctx.sampler_type, ctx.samplers[handle >> 16]);
         const Id sampled_image = ctx.OpSampledImage(texture.sampled_type, image, sampler);
-        const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture.view_type);
+        const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture);
         ImageOperands operands;
         operands.AddOffset(ctx, texture.view_type, offset, true);
         const Id texels = ctx.OpImageDrefGather(result_type, sampled_image, fixed_coords, dref,
@@ -296,7 +299,7 @@ Id EmitImageQueryLod(EmitContext& ctx, IR::Inst* inst, u32 handle, Id coords) {
     const Id image = ctx.OpLoad(texture.image_type, texture.id);
     const Id sampler = ctx.OpLoad(ctx.sampler_type, ctx.samplers[handle >> 16]);
     const Id sampled_image = ctx.OpSampledImage(texture.sampled_type, image, sampler);
-    const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture.view_type);
+    const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture);
     return ctx.OpImageQueryLod(ctx.F32[2], sampled_image, fixed_coords);
 }
 
@@ -307,7 +310,7 @@ Id EmitImageGradient(EmitContext& ctx, IR::Inst* inst, u32 handle, Id coords, Id
     const Id result_type = texture.data_types->Get(4);
     const Id sampler = ctx.OpLoad(ctx.sampler_type, ctx.samplers[handle >> 16]);
     const Id sampled_image = ctx.OpSampledImage(texture.sampled_type, image, sampler);
-    const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture.view_type);
+    const Id fixed_coords = FixImageCoords<true>(ctx, coords, texture);
     ImageOperands operands;
     operands.AddDerivatives(ctx, texture.view_type, derivatives_dx, derivatives_dy);
     operands.AddOffset(ctx, texture.view_type, offset);
@@ -321,7 +324,7 @@ Id EmitImageRead(EmitContext& ctx, IR::Inst* inst, u32 handle, Id coords, Id lod
     return ctx.EmitConditionalValue(cond, ctx.F32[4], ctx.ConstF32(0.f, 0.f, 0.f, 0.f), [&] {
         const auto& texture = ctx.images[handle & 0xFFFF];
         const Id color_type = texture.data_types->Get(4);
-        const Id fixed_coords = FixImageCoords<false>(ctx, coords, texture.view_type);
+        const Id fixed_coords = FixImageCoords<false>(ctx, coords, texture);
         ImageOperands operands;
         Id texel;
         if (!texture.is_storage) {
@@ -372,7 +375,7 @@ void EmitImageWrite(EmitContext& ctx, IR::Inst* inst, u32 handle, Id coords, Id 
     const auto& texture = ctx.images[handle & 0xFFFF];
     Id image_ptr = texture.id;
     const Id color_type = texture.data_types->Get(4);
-    const Id fixed_coords = FixImageCoords<false>(ctx, coords, texture.view_type);
+    const Id fixed_coords = FixImageCoords<false>(ctx, coords, texture);
     ImageOperands operands;
     operands.Add(spv::ImageOperandsMask::Sample, ms);
     if (ctx.profile.supports_image_load_store_lod) {

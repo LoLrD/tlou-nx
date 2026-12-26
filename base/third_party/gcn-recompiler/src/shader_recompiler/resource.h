@@ -154,7 +154,7 @@ struct BufferResource {
 };
 using BufferResourceList = boost::container::static_vector<BufferResource, NUM_BUFFERS>;
 
-enum class MipStorageFallbackMode : u16 {
+enum class MipStorageFallbackMode : u8 {
     None,
     DynamicIndex,
     ConstantIndex,
@@ -228,6 +228,7 @@ struct ImageResource {
     bool is_r128{};
     u8 constant_mip_index{};
     MipStorageFallbackMode mip_fallback_mode{};
+    bool whole_cube{};
     SharpFetchPostOp post_op{};
     // PS4Recomp: entry `table_entry` of T# table `table` (Info::image_tables), a T# the SRT
     // program copies from a table the shader indexes at run time; NoImageTable otherwise

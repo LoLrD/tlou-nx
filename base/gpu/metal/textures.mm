@@ -21,14 +21,14 @@ std::multimap<u64, Image *> images;
 std::unordered_multimap<u64, Place> smaller;
 std::unordered_map<u64, Meta> metas;
 std::unordered_map<u64, id<MTLSamplerState>> samplers;
-id<MTLTexture> nothing[3];
+id<MTLTexture> nothing[4];
 u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned;
 u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
 enum Access { READ, WRITE };
 
-constexpr u32 RECENT = 2048, ALTERED = 4096;
+constexpr u32 RECENT = 2048, ALTERED = 4096, FACES = 6;
 struct Recent {
     u32 words[8];
     Place place;
@@ -434,8 +434,8 @@ MTLPixelFormat color_format(DataFormat data, NumberFormat number) {
 void images_start(void) {
     touched = (u64 *)calloc(PAGES, 8);
     Surface one = {.width = 1, .height = 1, .depth = 1, .pitch = 1, .levels = 1, .layers = 1, .bits = 32};
-    MTLTextureType types[3] = {MTLTextureType2D, MTLTextureType2DArray, MTLTextureType3D};
-    for (u32 k = 0; k < 3; ++k) {
+    MTLTextureType types[4] = {MTLTextureType2D, MTLTextureType2DArray, MTLTextureType3D, MTLTextureTypeCube};
+    for (u32 k = 0; k < 4; ++k) {
         MTLTextureDescriptor *about = [MTLTextureDescriptor new];
         about.textureType = types[k];
         about.pixelFormat = MTLPixelFormatRGBA8Unorm;
@@ -443,15 +443,15 @@ void images_start(void) {
         about.width = about.height = one.width;
         nothing[k] = [device newTextureWithDescriptor:about];
         u32 black = 0;
-        [nothing[k] replaceRegion:MTLRegionMake3D(0, 0, 0, 1, 1, 1) mipmapLevel:0 slice:0 withBytes:&black bytesPerRow:4 bytesPerImage:4];
+        for (u32 face = 0; face < (types[k] == MTLTextureTypeCube ? FACES : 1); ++face) [nothing[k] replaceRegion:MTLRegionMake3D(0, 0, 0, 1, 1, 1) mipmapLevel:0 slice:face withBytes:&black bytesPerRow:4 bytesPerImage:4];
     }
 }
 
-static MTLTextureType type_of(u32 view_type) { return view_type == 10 ? MTLTextureType3D : view_type == 9 || view_type == 8 ? MTLTextureType2D : MTLTextureType2DArray; }
+static MTLTextureType type_of(u32 view_type) { return view_type == 11 ? MTLTextureTypeCube : view_type == 10 ? MTLTextureType3D : view_type == 9 || view_type == 8 ? MTLTextureType2D : MTLTextureType2DArray; }
 
 id<MTLTexture> image_null(const gcn_image_binding &binding) {
     MTLTextureType type = type_of(binding.view_type);
-    return nothing[type == MTLTextureType2D ? 0 : type == MTLTextureType2DArray ? 1 : 2];
+    return nothing[type == MTLTextureType2D ? 0 : type == MTLTextureType2DArray ? 1 : type == MTLTextureType3D ? 2 : 3];
 }
 
 static void depth_resize(Image *image, const Surface &wanted) {
@@ -533,11 +533,13 @@ id<MTLTexture> image_view(const Place &place, const u32 *words, const gcn_image_
     memcpy(&about, words, 32);
     View wanted = {};
     wanted.type = type_of(binding.view_type);
+    bool cube = wanted.type == MTLTextureTypeCube;
+    if (cube && (image->surface.layers < FACES || image->surface.width != image->surface.height)) return image_null(binding);
     wanted.format = color_format(about.GetDataFmt(), about.GetNumberFmt());
     wanted.level = MIN(place.level + about.base_level + level, image->surface.levels - 1);
     wanted.levels = binding.is_storage || binding.num_bindings > 1 ? 1 : MIN(about.NumViewLevels(binding.is_array), image->surface.levels - wanted.level);
-    wanted.layer = image->surface.volume ? 0 : MIN((u32)about.base_array, image->surface.layers - 1);
-    wanted.layers = wanted.type == MTLTextureType2DArray ? MIN(about.NumViewLayers(binding.is_array), image->surface.layers - wanted.layer) : 1;
+    wanted.layer = image->surface.volume ? 0 : MIN((u32)about.base_array, image->surface.layers - (cube ? FACES : 1));
+    wanted.layers = cube ? FACES : wanted.type == MTLTextureType2DArray ? MIN(about.NumViewLayers(binding.is_array), image->surface.layers - wanted.layer) : 1;
     auto select = about.DstSelect();
     wanted.swizzle = binding.is_storage ? 0x7654 : (u32)select.r | (u32)select.g << 4 | (u32)select.b << 8 | (u32)select.a << 12;
     if (image->is_depth) {

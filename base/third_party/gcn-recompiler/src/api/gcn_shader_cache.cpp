@@ -32,7 +32,7 @@ namespace {
 constexpr u32 kMagic = 0x534E4347; // "GCNS"
 // Bump when the serialized layout below changes without a source change elsewhere.
 #define GCN_SHADER_CACHE_FORMAT "4"
-constexpr u32 kFormatVersion = 21; // 2: Info::uses_guest_memory, 3: Info::null_image_reads,
+constexpr u32 kFormatVersion = 22; // 2: Info::uses_guest_memory, 3: Info::null_image_reads,
                                    // 4: Info::zeroed_write_lanes,
                                    // 5: Info::unpredicated_wave_regions / per_subgroup_lane_ops,
                                    // 6: Info::per_lane_ends (u4-graphics) or Info::image_tables,
@@ -59,6 +59,7 @@ constexpr u32 kFormatVersion = 21; // 2: Info::uses_guest_memory, 3: Info::null_
                                    //     Info::srt_base_size / srt_base_flat_dw / image_sharps
                                    // 21: ImageSpecialization::is_fmask / variant_miss,
                                    //     ImageResource::variant_subkeys, Info::variant_keys_seen
+                                   // 22: ImageResource::whole_cube
 constexpr char kCacheId[] = GCN_BUILD_ID "-f" GCN_SHADER_CACHE_FORMAT;
 
 // Tripwires: a new member in one of these types must be added to Write()/Read() below.
@@ -87,8 +88,8 @@ auto Members(const BufferResource& v) {
     return std::tie(sharp, types, type, written, read, formatted, op, mask, shift);
 }
 auto Members(const ImageResource& v) {
-    const auto& [sharp, depth, atomic, array, written, r128, mip, fallback, op, table, entry, variant, src, subkeys] = v;
-    return std::tie(sharp, depth, atomic, array, written, r128, mip, fallback, op, table, entry, variant, src, subkeys);
+    const auto& [sharp, depth, atomic, array, written, r128, mip, fallback, cube, op, table, entry, variant, src, subkeys] = v;
+    return std::tie(sharp, depth, atomic, array, written, r128, mip, fallback, cube, op, table, entry, variant, src, subkeys);
 }
 auto Members(const SamplerResource& v) {
     const auto& [sharp, op, dw3, depth] = v;
