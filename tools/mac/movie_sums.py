@@ -41,14 +41,17 @@ def file_sums(path, width, height):
             for band in range(BANDS):
                 whole = (whole ^ sums[:, band]) * numpy.uint32(PRIME)
         yield from whole.tolist()
+    if reader.wait():
+        sys.exit(f"ffmpeg did not read {path}")
 
 
 def main():
     if len(sys.argv) != 3:
         sys.exit("usage: movie_sums.py JOURNAL MOVIE.bsf")
     seen = journal_sums(sys.argv[1])
-    broken = [number for number, right in enumerate(file_sums(sys.argv[2], 1920, 1080)) if number in seen and right not in seen[number]]
-    print(f"{len(seen)} pictures in the journal, {len(broken)} are not the ones of the file")
+    compared = {number: right in seen[number] for number, right in enumerate(file_sums(sys.argv[2], 1920, 1080)) if number in seen}
+    broken = [number for number, same in compared.items() if not same]
+    print(f"{len(seen)} pictures in the journal, {len(compared)} compared, {len(broken)} are not the ones of the file")
     if broken:
         print(" ".join(map(str, broken)))
 
