@@ -1319,3 +1319,29 @@ fragment main0_out main0(main0_in in [[stage_in]], constant Sizes& _269 [[buffer
 }
 
 )metal";
+
+constexpr char signs_text[] = R"metal(#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct main0_out
+{
+    float4 color [[color(0)]];
+};
+
+fragment main0_out main0(texture2d<float> whole [[texture(0)]], texture2d<float> scene [[texture(1)]], sampler wholeSmplr [[sampler(0)]], sampler sceneSmplr [[sampler(1)]], float4 gl_FragCoord [[position]])
+{
+    main0_out out = {};
+    int2 at = int2(gl_FragCoord.xy);
+    float4 drawn = whole.read(uint2(at), 0);
+    float3 apart = abs(drawn.xyz - scene.read(uint2(at), 0).xyz);
+    if (fast::max(apart.x, fast::max(apart.y, apart.z)) < 0.0058823530562222003936767578125)
+    {
+        discard_fragment();
+    }
+    out.color = drawn;
+    return out;
+}
+
+)metal";

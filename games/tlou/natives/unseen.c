@@ -1,4 +1,5 @@
 #include "passes.h"
+#include "../../../base/gpu/pm4/render.h"
 
 #include <math.h>
 #include <string.h>
@@ -120,6 +121,7 @@ static void look(void) {
     V eye = LSV(LS64(view + VIEW_SHOT) + SHOT_EYE);
     edges_keep(borders, eye);
     sight = (Sight){.borders = borders, .count = LS32(borders), .cut = jumped(eye, LSV(borders + BORDER))};
+    if (sight.cut) render_cut();
 }
 
 static bool recent(const u32 *when, u32 most) { return frame - __atomic_load_n(when, __ATOMIC_RELAXED) <= most; }

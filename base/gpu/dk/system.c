@@ -73,7 +73,9 @@ Result __wrap_nvGpuChannelGetErrorNotification(NvGpuChannel *channel, NvNotifica
 
 Result __real_nvGpuChannelAppendEntry(NvGpuChannel *channel, iova_t at, size_t count, u32 flags, u32 threshold);
 Result __wrap_nvGpuChannelAppendEntry(NvGpuChannel *channel, iova_t at, size_t count, u32 flags, u32 threshold) {
-    commands_sent(at, (uint32_t)count, flags);
+    static const NvGpuChannel *main_queue;
+    if (!main_queue) main_queue = channel;
+    if (channel == main_queue) commands_sent(at, (uint32_t)count, flags);
     return __real_nvGpuChannelAppendEntry(channel, at, count, flags, threshold);
 }
 

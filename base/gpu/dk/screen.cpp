@@ -5,6 +5,7 @@
 
 #include "../../menu/panel.h"
 #include "../stretch/stretch.h"
+#include "between.h"
 #include "memory_switch.h"
 #include "stretch.h"
 #include "system.h"
@@ -31,6 +32,7 @@ u64 presented;
 DkImage images[IMAGES];
 u64 shown;
 int slot;
+const DkImage *onto;
 Cover covers[PANELS];
 
 void start(void) {
@@ -55,11 +57,17 @@ void start(void) {
     dkSwapchainMakerDefaults(&way, device, system_window(), list, IMAGES);
     swapchain = dkSwapchainCreate(&way);
     if (!swapchain) stop("no swapchain");
+    between_start({swapchain, images, IMAGES});
+}
+
+const DkImage *image_next(void) {
+    slot = dkQueueAcquireImage(queue_main(), swapchain);
+    return &images[slot];
 }
 
 DkImageView slot_view(u64 blue_first) {
     DkImageView view;
-    dkImageViewDefaults(&view, &images[slot]);
+    dkImageViewDefaults(&view, onto);
     if (blue_first) view.format = DkImageFormat_BGRA8_Unorm;
     return view;
 }
@@ -99,7 +107,7 @@ void cover_place(Cover &cover, const Panel *panel) {
     put([=](DkCmdBuf list) {
         DkImageView from, to;
         dkImageViewDefaults(&from, over);
-        dkImageViewDefaults(&to, &images[slot]);
+        dkImageViewDefaults(&to, onto);
         dkCmdBufBarrier(list, DkBarrier_Full, DkInvalidateFlags_Image);
         dkCmdBufBlitImage(list, &from, &source, &to, &target, DkBlitFlag_FilterNearest | DkBlitFlag_ModePremultBlend, 0xFFFFFFFF);
     }, call_add({.kind = CALL_SCREEN, .width = panel->width, .height = panel->height}));
@@ -127,26 +135,8 @@ u32 refreshes_held(void) {
     return option(SET_SCREEN_LEADS) && limit && limit < REFRESH_RATE ? std::min(REFRESH_RATE / limit, HELD_MOST) : 1;
 }
 
-}
-
-void frame_end(const Screen *screen) {
-    if (!swapchain) start(), stretch_start();
-    Image *image = image_screen(screen);
-    if (!image) return render_submit();
-    bool stretched = stretches(image, screen);
-    u32 whole = stretched ? image_whole(image) : 0;
-    barrier_wanted();
-    barrier_place();
-    bool blue_first = !(screen->format & 0x2200);
-    put([](DkCmdBuf) { slot = dkQueueAcquireImage(queue_main(), swapchain); });
-    if (stretched) stretch((u32)option(SET_UPSCALER), whole, image->surface.width, image->surface.height, {slot_view, blue_first});
-    else blit(image, screen, blue_first);
-    for (u32 k = 0; k < PANELS; ++k)
-        if (const Panel *panel = panel_shown(k)) cover_place(covers[k], panel);
-    render_submit();
-    u32 width = image->surface.width, height = image->surface.height;
-    u32 held = refreshes_held();
-    put([width, height, held](DkCmdBuf) {
+void present(u32 width, u32 height) {
+    put([width, height, held = refreshes_held()](DkCmdBuf) {
         static u32 before = 1;
         if (held != before) dkSwapchainSetSwapInterval(swapchain, before = held);
         Show &show = shows[presented % SHOWS];
@@ -156,6 +146,28 @@ void frame_end(const Screen *screen) {
         __atomic_store_n(&presented, presented + 1, __ATOMIC_RELEASE);
         switch_monitor_frame(width, height);
     });
+}
+
+}
+
+void frame_end(const Screen *screen) {
+    if (!swapchain) start(), stretch_start();
+    Image *image = image_screen(screen);
+    if (!image) return render_submit();
+    bool stretched = stretches(image, screen);
+    u32 whole = stretched ? image_whole(image) : 0;
+    if (between_on()) render_submit();
+    barrier_wanted();
+    barrier_place();
+    bool blue_first = !(screen->format & 0x2200);
+    put([](DkCmdBuf) { onto = between_on() ? between_open() : image_next(); });
+    if (stretched) stretch((u32)option(SET_UPSCALER), whole, image->surface.width, image->surface.height, {slot_view, blue_first});
+    else blit(image, screen, blue_first);
+    for (u32 k = 0; k < PANELS; ++k)
+        if (const Panel *panel = panel_shown(k)) cover_place(covers[k], panel);
+    if (between_on()) between_make(blue_first);
+    render_submit();
+    between_on() ? between_hand(image->surface.width, image->surface.height) : present(image->surface.width, image->surface.height);
     stream_flush();
     if (!shown++) say("the first picture is on the screen");
 }
