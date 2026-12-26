@@ -16,10 +16,10 @@ Everything made here holds the code and the data of the game. It is for you alon
 
 - Your own copy of The Last of Us Remastered for the PS4, `CUSA00557` with update **1.11**, see
   [Your game files](#your-game-files).
-- A computer with Windows, Linux or macOS, **16 GB** of memory and about **48 GB** of free disk space besides the game itself.
+- A computer with Windows, Linux or macOS, **16 GB** of memory and about **45 GB** of free disk space besides the game itself.
 - **Docker**, installed and running: [Docker Desktop](https://www.docker.com/products/docker-desktop/) on Windows and macOS,
   [Docker Engine](https://docs.docker.com/engine/install/) on Linux.
-- A first generation Switch that can run homebrew, and about 30 GB free on its SD card.
+- A first generation Switch that can run homebrew, and about 27 GB free on its SD card.
 
 ## Your game files
 
@@ -67,10 +67,9 @@ That is all. The command:
 2. prepares the build tools, one time, this needs the internet;
 3. translates the code of the game and compiles it;
 4. packs the archives of the game so that the console reads them faster;
-5. decodes the sounds that play in the background, so that the console does not have to;
-6. translates the shaders, the longest step;
-7. puts the program together;
-8. makes the movies smaller.
+5. translates the shaders, the longest step;
+6. puts the program together;
+7. makes the movies smaller.
 
 The first build takes hours. You can stop it with Ctrl+C or turn the computer off: the same command goes on from where it stopped.
 
@@ -119,9 +118,6 @@ once: the icon starts the program from the card, so a new build only replaces th
 
 Copy two files to `/switch/tlou-nx` on the card, **always both**: `tlou-nx.nro` and `tlou-nx-shaders.bin`. The folder `game`, saves
 and settings stay.
-
-If there is no `ready-sounds.bin` in the folder `game` on your card, copy it there too, 2 GB. The game works without it, only
-slower.
 
 ## Free the disk space again
 
@@ -206,23 +202,17 @@ docker run --rm -v "$PWD/../sysroot:/out" devkitpro/devkita64:20260219 bash -c '
 
 ### 3. Pack the game
 
-The archives are packed again so that the console reads them faster, and the movies become smaller. The sounds that play in the
-background are decoded beforehand. The game goes from about 50 GB to 29.
+The archives are packed again so that the console reads them faster, and the movies become smaller. The game goes from about 50 GB to 27.
 
 ```bash
 tools/pack/pack_game.sh
 ```
 
 ```bash
-tools/pack/ready_sounds.sh
-```
-
-```bash
 tools/pack/movies.sh
 ```
 
-All can be stopped and started again. The first and the last go on from where they were, the sounds take a few minutes and begin
-anew.
+Both can be stopped and started again, they go on from where they were.
 
 ### 4. Translate and compile
 

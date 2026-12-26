@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from game import facts, load
 
 GB = 10 ** 9
-IMAGE_GB, WORK_GB, CARD_GB, MEMORY_GB = 5, 10, 31, 7
+IMAGE_GB, WORK_GB, CARD_GB, MEMORY_GB = 5, 10, 28, 7
 SELF_MARKS, ELF_MARK = (b"O\x15=\x1d", b"T\x14\xf5\xee"), b"\x7fELF"
 EXECUTABLE = "eboot.bin"
 TOLD = 5
