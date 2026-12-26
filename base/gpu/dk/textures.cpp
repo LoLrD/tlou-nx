@@ -35,12 +35,13 @@ constexpr u64 LEAST_SQUEEZED = 128 << 10;
 enum Access { READ, WRITE, DRAW };
 
 constexpr u32 RECENT = 2048, ALTERED = 4096, REST = 4;
-struct Recent {
+struct alignas(64) Recent {
     u32 words[8];
-    Place place;
-    u64 page, frame, order;
-    u32 slot, altered;
+    Image *image;
+    u64 order;
+    u32 level, frame, altered, page : 20, slot : 12;
 } recent[RECENT];
+static_assert(sizeof(Recent) == 64 && PAGES <= 1 << 20 && ALTERED <= 1 << 12);
 u32 altered[ALTERED];
 std::vector<Image *> stencilled;
 std::map<std::string, u32> stops;
@@ -621,15 +622,15 @@ Place image_of(const u32 *words, bool written) {
     u64 hash = 0;
     for (u32 k = 0; k < 4; ++k) hash = (hash ^ ((const u64 *)words)[k]) * 0x9E3779B97F4A7C15ull, hash ^= hash >> 32;
     Recent &last = recent[hash % RECENT];
-    const Image *image = last.place.image;
-    bool same = image && altered[last.slot] == last.altered && !memcmp(last.words, words, sizeof last.words) && !image->stale;
+    Image *image = last.image;
+    bool same = image && altered[last.slot] == last.altered && !memcmp(last.words, words, sizeof last.words) && !image->stale && !image->is_screen;
     if (same && touched[last.page] <= last.order && touched_last(image->address, image->bytes) <= last.order) {
-        if (last.frame == frame_number) return last.place;
+        if (last.frame == (u32)frame_number) return {image, last.level};
         if (ways.images && !image->is_depth) {
-            if (rests(image)) last.place.image->used = frame_number;
-            else refresh(last.place.image, READ);
-            last.frame = frame_number, last.order = work_order, last.altered = altered[last.slot];
-            return last.place;
+            if (rests(image)) image->used = frame_number;
+            else refresh(image, READ);
+            last.frame = (u32)frame_number, last.order = work_order, last.altered = altered[last.slot];
+            return {image, last.level};
         }
     }
     Place place = image_search(words, false, &kept);
@@ -639,7 +640,7 @@ Place image_of(const u32 *words, bool written) {
     memcpy(&about, words, 32);
     memcpy(last.words, words, sizeof last.words);
     last.page = (about.Address() >> 16) % PAGES, last.slot = slot_of(about.Address()), last.altered = altered[last.slot];
-    last.place = place, last.frame = frame_number, last.order = work_order;
+    last.image = place.image, last.level = place.level, last.frame = (u32)frame_number, last.order = work_order;
     return place;
 }
 
