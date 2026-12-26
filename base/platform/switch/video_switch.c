@@ -79,6 +79,13 @@ static void codec_open(HostVideo *video) {
     if (problem < 0) tell("the decoder did not open:", problem);
 }
 
+static int unit_open(AVBufferRef **device) {
+    static AVBufferRef *driver;
+    if (!option(SET_FAST_MOVIES)) return AVERROR(ENOSYS);
+    if (!driver) driver = av_nvtegra_driver_init();
+    return av_hwdevice_ctx_create(device, AV_HWDEVICE_TYPE_NVTEGRA, NULL, NULL, 0);
+}
+
 HostVideo *host_video_open(uint32_t width, uint32_t height) {
     HostVideo *video = calloc(1, sizeof *video);
     rwlockWriteLock(&unit);
@@ -86,7 +93,7 @@ HostVideo *host_video_open(uint32_t width, uint32_t height) {
     video->frame = av_frame_alloc();
     video->plain = av_frame_alloc();
     video->given = -1;
-    int problem = option(SET_FAST_MOVIES) ? av_hwdevice_ctx_create(&video->device, AV_HWDEVICE_TYPE_NVTEGRA, NULL, NULL, 0) : AVERROR(ENOSYS);
+    int problem = unit_open(&video->device);
     if (problem < 0) tell("the processor decodes, no video unit:", problem);
     else tell("the video unit decodes", 0);
     codec_open(video);
