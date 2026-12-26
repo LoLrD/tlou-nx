@@ -32,7 +32,7 @@ CODE="base $GAME_FOLDER/natives tools/stand :!tools/stand/check.sh :!tools/stand
 made_from() {
   git ls-files -s $CODE
   git diff -- $CODE
-  shasum "$BUILD/all.bin" "$BUILD/shaders.bin"
+  cat "$BUILD/all.bin" "$BUILD/shaders.bin" | shasum
   ls -lT generated
 }
 MADE_FROM="$(made_from | shasum)"
