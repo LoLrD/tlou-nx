@@ -6,7 +6,7 @@
 #include <string.h>
 #include <switch.h>
 
-enum { SIDES = 2, SAMPLES = 16, SETTLED = 32, LOW_HZ = 160, HIGH_HZ = 320, STATES = 17 };
+enum { SIDES = 2, SAMPLES = 16, SETTLED = 32, LOW_HZ = 160, HIGH_HZ = 320, STATES = 17, AWAY_NS = 500000000 };
 
 typedef struct {
     HidNpadIdType id;
@@ -49,13 +49,16 @@ static size_t states_read(const Controller *controller, HidNpadCommonState *out)
 
 uint64_t switch_pad_pressed(void) {
     static Controller known;
-    static u64 last, held;
+    static u64 last, held, looked_at;
     HidNpadCommonState states[STATES];
+    u64 time = host_now();
+    bool here = host_focused() && time - looked_at < AWAY_NS;
     Controller now = controller_now();
     size_t count = states_read(&now, states);
     u64 pressed = 0;
+    looked_at = time;
     if (!count) return 0;
-    if (!same(&now, &known)) known = now, last = states->sampling_number, held = states->buttons;
+    if (!here || !same(&now, &known)) known = now, last = states->sampling_number, held = states->buttons;
     for (size_t k = count; k-- > 0;) {
         if (states[k].sampling_number <= last) continue;
         pressed |= states[k].buttons & ~held;
