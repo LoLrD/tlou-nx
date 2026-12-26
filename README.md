@@ -21,9 +21,10 @@ build the program from it yourself.
 
 ## How it runs
 
-Frames a second in handheld mode, with the settings the port starts with:
+Measured on a real Switch in handheld mode at stock clocks: processor 1020 MHz, graphics 460.8 MHz, memory 1600 MHz, with the
+settings the port starts with.
 
-| Place | Usually | Heavy moments |
+| Frames a second | Usually | Heavy moments |
 | --- | --- | --- |
 | The house at the start | 30 | 27 |
 | The drive and the crash | about 25 | 20 |
