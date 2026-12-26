@@ -1,9 +1,11 @@
 #include "passes.h"
+#include "sizes.h"
 
 #include <math.h>
 
 enum { EYE = 0x240, RIGHT = 0x80, UP = 0x90, AHEAD = 0x130, WIDE = 0xC0, TALL = 0xD0, NEAREST = 0x248, FARTHEST = 0x24C, MAP_ROWS = 0x100 };
-enum { AXES = 0x50, PLACE = 0x30, CLOTH = 0xD8, FACES = 0xE0, BONES = 0xE8, PART_BOX = 0x300, TARGETS = 0x17A1290, SUN_WIDTH = 0x7A44, SUN_HEIGHT = 0x7A48, CORNERS = 8, WAYS = 6, SPARE = 16, REPORT_FRAMES = 600 };
+enum { AXES = 0x50, PLACE = 0x30, CLOTH = 0xD8, FACES = 0xE0, BONES = 0xE8, PART_BOX = 0x300, TARGETS = 0x17A1290, SUN_WIDTH = 0x7A44, SUN_HEIGHT = 0x7A48, CORNERS = 8, WAYS = 6, SPARE = 16, ROOF = 20, REPORT_FRAMES = 600 };
+enum { SHADOWS_END = 0xF0, STEP_COUNT = 0x390, STEPS_BOUNDED = 0x39C, STEP_BOUNDS = 0x3A8, STEPS = 3 };
 
 typedef struct {
     float x, y;
@@ -13,11 +15,13 @@ typedef struct {
     V rows[2];
     Flat corners[CORNERS], ways[WAYS], spare;
     float least[WAYS], most[WAYS];
+    bool roofs, narrow;
 } Slice;
 
 GuestFn f_0ab33a0_original;
 
-static u64 looked, aside, slices, odd;
+static u64 looked, aside, slices, odd, small;
+static float roofs_from = INFINITY;
 
 static void count(u64 *what) { __atomic_fetch_add(what, 1, __ATOMIC_RELAXED); }
 
@@ -40,8 +44,25 @@ static float room_of(const Slice *slice, Flat way) { return fabsf(way.x) * slice
 
 void sun_maps_frame(void) {
     static u32 frame;
-    if (++frame % REPORT_FRAMES || !slices) return;
-    say("sun maps: %llu of %llu draws cast nothing into the picture and were left out; %llu slices, %llu of them did not fit their map", aside, looked, slices, odd);
+    if (++frame % REPORT_FRAMES || !(slices | small)) return;
+    say("sun maps: %llu of %llu draws cast nothing into the picture and were left out; %llu slices, %llu of them did not fit their map; %llu small things left out of the farthest slice", aside, looked, slices, odd, small);
+}
+
+void sun_steps(u64 settings, float part) {
+    static const float shares[STEPS] = {2, 4, 9};
+    float *end = (float *)(settings + SHADOWS_END), *bounds = (float *)(settings + STEP_BOUNDS), ends[STEPS];
+    u32p *steps = (u32p *)(settings + STEP_COUNT), *bounded = (u32p *)(settings + STEPS_BOUNDED);
+    u32 many = *steps < STEPS ? *steps : STEPS, nearest = many > 1;
+    if (!many || !option(SET_FAR_ROOFS) || !shadows_end_near()) {
+        *end *= part, bounds[0] *= part, bounds[1] *= part;
+        roofs_from = INFINITY;
+        return;
+    }
+    for (u32 k = 0; k < many; ++k) ends[k] = part * (k + 1 == many ? *end : *bounded ? fminf(bounds[k], *end) : *end * shares[k] / shares[many - 1]);
+    for (u32 k = nearest; k < many; ++k) bounds[k - nearest] = ends[k];
+    *steps = nearest ? many : many + 1;
+    *bounded = true;
+    roofs_from = ends[many - 1];
 }
 
 static void bounds(const Slice *slice, Flat way, float *least, float *most) {
@@ -82,9 +103,21 @@ static bool apart(const Slice *slice, Flat middle, const Flat *sides, Flat way, 
     return at + reach < least || at - reach > most;
 }
 
+static bool part_is_roof(u64 part, u64 mesh) {
+    V size = LSV(part + PART_BOX + 16) - LSV(part + PART_BOX);
+    for (u32 k = 0; k < 3; ++k) {
+        V side = scaled(LSV(mesh + AXES + 16 * k), size[k]);
+        if (dot3(side, side) >= ROOF * ROOF) return true;
+    }
+    return false;
+}
+
 bool sun_part_aside(u64 part, u64 mesh) {
     const Slice *slice = thread_current()->pass;
-    if (!slice || LS64(mesh + BONES) || LS64(mesh + CLOTH) || LS64(mesh + FACES)) return false;
+    if (!slice) return false;
+    bool bends = LS64(mesh + BONES) || LS64(mesh + CLOTH) || LS64(mesh + FACES);
+    if (slice->roofs && (bends || !part_is_roof(part, mesh))) return count(&small), true;
+    if (!slice->narrow || bends) return false;
     V low = LSV(part + PART_BOX), size = LSV(part + PART_BOX + 16) - low, middle = LSV(mesh + AXES + PLACE);
     Flat sides[3];
     for (u32 k = 0; k < 3; ++k) {
@@ -109,7 +142,9 @@ bool sun_part_aside(u64 part, u64 mesh) {
 Ret sun_draw(u64 camera, u64 commands, u64 rdx, u64 view, u64 lens, u64 rsp, Thread *c, V x1) {
     Slice slice;
     GuestThread *thread = thread_current();
-    if (option(SET_SKIP_ASIDE) && slice_make(&slice, camera, LS64(rsp + ARGUMENT_SHOT), lens)) thread->pass = &slice;
+    slice.roofs = *(const float *)(lens + NEAREST) >= roofs_from * 0.99f;
+    slice.narrow = option(SET_SKIP_ASIDE) && slice_make(&slice, camera, LS64(rsp + ARGUMENT_SHOT), lens);
+    if (slice.roofs || slice.narrow) thread->pass = &slice;
     Ret done = f_0ab33a0_original(0, commands, rdx, SUN_PASS, view, lens, rsp, c, (V){0}, x1, (V){0}, (V){0}, (V){0}, (V){0}, (V){0}, (V){0});
     thread->pass = NULL;
     return done;

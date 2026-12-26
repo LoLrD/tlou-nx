@@ -16,6 +16,7 @@ void lamp_maps_frame(void);
 bool lamp_part_waits(u64 part, u64 mesh, u32 fade, bool known);
 void sun_maps_frame(void);
 bool sun_part_aside(u64 part, u64 mesh);
+void sun_steps(u64 settings, float part);
 Ret sun_draw(u64 camera, u64 commands, u64 rdx, u64 view, u64 lens, u64 rsp, Thread *c, V x1);
 Ret lamp_draw(u64 commands, u64 rdx, u64 lens, u64 rsp, Thread *c, V x1);
 
