@@ -81,6 +81,7 @@ and your system. All of it, the icon for the HOME menu and the steps for develop
 ## Settings
 
 Press **L + R + Minus** in the game. The game goes on behind the menu, so open it in a quiet place or on pause. The choice is kept.
+Resolution and shadows change after the next start of the game, everything else at once.
 
 | Page | What is there |
 | --- | --- |

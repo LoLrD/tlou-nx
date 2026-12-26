@@ -8,7 +8,7 @@ static bool as_large_as_the_screen(void) { return option(SET_SCENE_HEIGHT) >= SC
 const MenuItem game_items[] = {
     {PAGE_PICTURE, SET_SCENE_HEIGHT, {"Resolution", "Разрешение"},
      {"Picture sharpness. Lower is smoother.", "Чёткость изображения. Чем ниже, тем плавнее игра."},
-     CHOICES({"432", {"432p", "432p"}}, {"504", {"504p", "504p"}}, {"540", {"540p", "540p"}}, {"576", {"576p", "576p"}}, {"648", {"648p", "648p"}}, {"720", {"720p", "720p"}}), false, NULL, NULL},
+     CHOICES({"432", {"432p", "432p"}}, {"504", {"504p", "504p"}}, {"540", {"540p", "540p"}}, {"576", {"576p", "576p"}}, {"648", {"648p", "648p"}}, {"720", {"720p", "720p"}}), true, NULL, NULL},
     {PAGE_PICTURE, SET_UPSCALER, {"Upscaling", "Масштабирование"},
      {"Sharpens the picture when the resolution is below the screen.", "Делает картинку чётче, когда разрешение ниже экрана."},
      CHOICES({"0", {"Off", "Выкл"}}, {"1", {"FSR Lite", "FSR Lite"}}, {"2", {"FSR Full", "FSR Full"}}, {"3", {"MAKO", "MAKO"}}), false, as_large_as_the_screen, NULL},

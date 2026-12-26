@@ -140,15 +140,19 @@ void setting_try(Setting setting, const char *value) {
     setting_choose(setting, value);
 }
 
-void setting_set(Setting setting, const char *value) {
+void setting_save(Setting setting, const char *value) {
     const char *path = host_settings_file();
     const SettingGroup *group = group_led_by(setting);
-    setting_try(setting, value);
     say("setting %s = %s from the menu", settings[setting].name, value);
     char *text = setting_put(file_text(path), setting, value);
     for (u32 k = 0; group && k < group->count; ++k) text = setting_put(text, group->parts[k], setting_usual(group->parts[k]));
     if (!toml_write(path, text)) say("%s was not written", path);
     free(text);
+}
+
+void setting_set(Setting setting, const char *value) {
+    setting_try(setting, value);
+    setting_save(setting, value);
 }
 
 const char *option_text(Setting setting) {

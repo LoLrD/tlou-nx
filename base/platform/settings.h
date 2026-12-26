@@ -167,6 +167,7 @@ extern const SettingGroup setting_groups[];
 extern const uint32_t setting_group_count;
 
 void settings_start(void);
+void setting_save(Setting setting, const char *value);
 void setting_set(Setting setting, const char *value);
 void setting_try(Setting setting, const char *value);
 const char *setting_name(Setting setting);

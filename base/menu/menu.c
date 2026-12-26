@@ -18,7 +18,7 @@ typedef enum { CLOSED, OPEN, CLOSING } State;
 static u32 state, held, seen, before;
 static Page page;
 static u32 rows[PAGES];
-static const char *launched[SETTING_COUNT];
+static const char *waiting[SETTING_COUNT];
 static u32 about_top;
 static bool russian;
 static Canvas canvas = {NULL, WIDTH, 0};
@@ -58,18 +58,20 @@ static bool one_page(void) {
     return full == 1;
 }
 
-static const char *value_of(const MenuItem *item) { return option_text(item->setting) ?: ""; }
+static const char *value_of(const MenuItem *item) { return waiting[item->setting] ?: option_text(item->setting) ?: ""; }
+
+static bool is_mixed(const MenuItem *item) { return !waiting[item->setting] && setting_mixed(item->setting); }
 
 static bool idle(const MenuItem *item) { return item->idle && item->idle(); }
 
 static const Choice *choice_of(const MenuItem *item) {
-    if (setting_mixed(item->setting)) return NULL;
+    if (is_mixed(item)) return NULL;
     for (const Choice *choice = item->choices; choice->value; ++choice)
         if (!strcmp(choice->value, value_of(item))) return choice;
     return NULL;
 }
 
-static bool waits_restart(const MenuItem *item) { return item->restart && strcmp(launched[item->setting], value_of(item)); }
+static bool waits_restart(const MenuItem *item) { return waiting[item->setting] && (setting_mixed(item->setting) || strcmp(waiting[item->setting], option_text(item->setting))); }
 
 static void tabs_draw(void) {
     u32 x = LEFT_X;
@@ -85,7 +87,7 @@ static void tabs_draw(void) {
 static const char *value_text(const MenuItem *item) {
     const Choice *choice = choice_of(item);
     if (choice && choice->name.english) return words(choice->name);
-    return setting_mixed(item->setting) ? words(mixed) : value_of(item);
+    return is_mixed(item) ? words(mixed) : value_of(item);
 }
 
 static void value_draw(const MenuItem *item, u32 baseline, bool chosen) {
@@ -150,7 +152,9 @@ static void value_step(i32 by) {
     i32 count = 0;
     while (item->choices[count].value) ++count;
     i32 next = now ? ((i32)(now - item->choices) + by + count) % count : 0;
-    setting_set(item->setting, item->choices[next].value);
+    const char *value = item->choices[next].value;
+    if (item->restart) setting_save(item->setting, waiting[item->setting] = value);
+    else setting_set(item->setting, value);
     if (item->changed) item->changed();
 }
 
@@ -160,7 +164,6 @@ static void first_open(void) {
     panel.height = canvas.height = about_top + ABOUT_HEIGHT;
     panel.y = (SCREEN_HEIGHT - panel.height) / 2;
     panel.pixels = canvas.pixels = malloc(canvas.width * canvas.height * sizeof *canvas.pixels);
-    for (Setting k = 0; k < SETTING_COUNT; ++k) launched[k] = option_text(k) ?: "";
     if (!item_count(page)) page_turn(1);
     menu_draw();
 }
