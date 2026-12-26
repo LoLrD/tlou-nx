@@ -84,7 +84,7 @@ Press **L + R + Minus** in the game. The game goes on behind the menu, so open i
 
 | Page | What is there |
 | --- | --- |
-| Picture | resolution, upscaling, anti-aliasing, shadows, density of the world, detail, motion blur, limit of frames |
+| Picture | resolution, upscaling, anti-aliasing, shadows, density of the world, detail, motion blur, limit of frames, [frame generation](docs/frame-generation.md) (off, needs files of yours) |
 | Controls | vibration, aiming by turning the console and its speed, layout and signs of the buttons |
 
 **Slow?** Lower the resolution. **Blurry?** Raise it. Shadows, density and detail already start at their lightest.
@@ -108,7 +108,8 @@ Never attach files of the game.
 | Tools | `tools` | builds, packing, checks |
 
 `base` and `tools` know nothing about this game, so other PS4 games can be ported with them. More:
-[how it works inside](docs/architecture.md), [porting another game](docs/porting.md), [looking for errors](docs/debugging.md).
+[how it works inside](docs/architecture.md), [porting another game](docs/porting.md), [looking for errors](docs/debugging.md),
+[frame generation](docs/frame-generation.md).
 
 ## Keeping it clean
 
