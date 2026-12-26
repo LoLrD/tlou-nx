@@ -22,7 +22,7 @@ CALL = re.compile(r"(?<!&)\b(f_[0-9a-f]{7})\(")
 HAND = re.compile(r"\bf_([0-9a-f]{7})\b")
 REFERENCE = re.compile(r"\b(f_[0-9a-f]{7}(?:_original)?|imp_\w+|f_missing_\w+)\b")
 FIXED = re.compile(r"\b(LA|SO)(16|32|64)(\(\(u64\)\(G_[0-9a-f]+ \+ (0x[0-9a-f]+)\))")
-LOAD = re.compile(r"\bLS?(8|16|32|64)\(")
+LOAD = re.compile(r"\bL(S?)(8|16|32|64)\(")
 HEAD = '#include "guest.h"\n#include "regions.h"\n\n'
 
 
@@ -77,7 +77,7 @@ def ranges(path: Path | None) -> list[tuple[int, int]]:
 
 def inline_copy(start: int) -> str:
     name = WORLD.definition(start)
-    text = LOAD.sub(lambda found: f"LW{found[1]}(", translate(start))
+    text = LOAD.sub(lambda found: f"L{'W' if found[1] else 'I'}{found[2]}(", translate(start))
     return "static inline " + text.replace(f"{name}(", f"i_{name[2:]}(", 1)
 
 

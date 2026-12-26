@@ -109,6 +109,10 @@ GUEST_STORE(64)
 #define L16 LA16
 #define L32 LA32
 #define L64 LA64
+#define LI8 LA8
+#define LI16 LA16
+#define LI32 LA32
+#define LI64 LA64
 #define S8 SO8
 #define S16 SO16
 #define S32 SO32
@@ -118,6 +122,10 @@ GUEST_STORE(64)
 #define L16 LS16
 #define L32 LS32
 #define L64 LS64
+#define LI8 LW8
+#define LI16 LW16
+#define LI32 LW32
+#define LI64 LW64
 #define S8 SS8
 #define S16 SS16
 #define S32 SS32
