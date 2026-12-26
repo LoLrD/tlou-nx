@@ -174,6 +174,7 @@ void move_back(void) {
 bool move_whole(Image *source, Image *target) {
     const Surface &from = source->surface, &to = target->surface;
     if (!ways.swaps || source->is_depth || source->is_screen || target->is_screen || from.volume || from.levels > 1 || from.layers > 1 || from.width != to.width || from.height != to.height) return false;
+    if (moved.empty) move_back();
     std::swap(source->image, target->image);
     std::swap(source->room, target->room);
     std::swap(source->views, target->views);
@@ -261,6 +262,7 @@ void copy_out(const Image *image, u32 k, DkGpuAddr to) {
 bool leave(const Image *image) {
     Block room;
     if (!leaving.add(image, &room)) return false;
+    image_read(image);
     barrier_wanted();
     barrier_place();
     for (u32 k = 0; k < image->surface.levels; ++k) copy_out(image, k, room.gpu + leaving.start_of(image->surface, image->levels, k));

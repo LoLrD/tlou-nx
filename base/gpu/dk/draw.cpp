@@ -192,9 +192,8 @@ void render_draw(const GpuState *state, const Draw *draw) {
         if (stages[k].shader) textures_prepare(stages[k], bounds[k]);
     }
     if (pass.only_depth() && !stages[1].shader && far_draw(registers, stages[0])) return clears_only(pass), void(++far_away);
-    if (last_copy(stages[1], pass)) return clears_only(pass);
     for (const Bound &bound : bounds) moved_settle(bound);
-    moved_settle(registers, pass, stages[1]);
+    if (last_copy(stages[1], pass)) return clears_only(pass);
     u32 draws = draw->draws, width = draw->index_type ? 4 : 2;
     DkGpuAddr indices = 0, arguments = 0;
     u64 index_at = 0, index_size = 0;
@@ -212,6 +211,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
         arguments = guest_gpu(draw->arguments, (u64)draws * (draw->stride ? draw->stride : 20), false);
         if (arguments == DK_GPU_ADDR_INVALID || !draws) return clears_only(pass), void(++skipped[SKIP_KIND]);
     }
+    moved_settle(registers, pass, stages[1]);
     for (const Bound &bound : bounds) layers_settle(bound);
     bool continues = pass_continues(pass, bounds);
     if (!continues) pass_begin(pass);
