@@ -38,7 +38,9 @@ $PLAIN -Ibase/platform/mac -Dhost_pool_map=mac_pool_map -Dhost_wake=mac_wake -Dh
 $PLAIN -Dqueue_trigger=stand_trigger -c base/gpu/pm4/processor.c -o "$OUT/render/processor.c.o"
 OWN="runtime/files.c.o|platform/mac/host_mac.c.o|gpu/pm4/processor.c.o" MOVIES=""
 if [ -d "$FFMPEG/include" ]; then
-  $PLAIN -I"$FFMPEG/include" -DAV_PIX_FMT_NVTEGRA=AV_PIX_FMT_VIDEOTOOLBOX -DAV_HWDEVICE_TYPE_NVTEGRA=AV_HWDEVICE_TYPE_VIDEOTOOLBOX -c base/platform/switch/video_switch.c -o "$OUT/render/video_switch.c.o"
+  for f in base/platform/switch/video_switch.c "$HERE/movie_unit.c"; do
+    $PLAIN -Ibase/platform/switch -I"$FFMPEG/include" -DAV_PIX_FMT_NVTEGRA=AV_PIX_FMT_VIDEOTOOLBOX -DAV_HWDEVICE_TYPE_NVTEGRA=AV_HWDEVICE_TYPE_VIDEOTOOLBOX -c "$f" -o "$OUT/render/$(basename "$f").o"
+  done
   OWN="$OWN|platform/mac/video_mac.c.o" MOVIES="-L$FFMPEG/lib -lavcodec -lavutil"
 else
   echo "no ffmpeg in $FFMPEG: the movies go through the decoder of the Mac, not through the code of the Switch"
