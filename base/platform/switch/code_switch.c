@@ -51,7 +51,7 @@ static uint32_t parts_find(Part *parts, uint64_t from, uint64_t to, uint64_t siz
 }
 
 static void blocks_count(const Part *part, uint32_t *all, uint32_t *whole) {
-    for (uint64_t at = (part->at + SWITCH_CHUNK - 1) & ~(uint64_t)(SWITCH_CHUNK - 1); at + SWITCH_CHUNK <= part->at + part->size; at += SWITCH_CHUNK) {
+    for (uint64_t at = (part->to + SWITCH_CHUNK - 1) & ~(uint64_t)(SWITCH_CHUNK - 1); at + SWITCH_CHUNK <= part->to + part->size; at += SWITCH_CHUNK) {
         PhysicalMemoryInfo about;
         ++*all;
         if (R_FAILED(svcQueryPhysicalAddress(&about, at))) continue;
@@ -96,10 +96,10 @@ void switch_code_move(void) {
     Part parts[PARTS];
     uint64_t to = area + (start & (SWITCH_CHUNK - 1));
     uint32_t count = parts_find(parts, from, to, size), blocks = 0, whole = 0;
+    for (uint32_t k = 0; k < count; ++k) blocks_count(&parts[k], &blocks, &whole);
     Swapped swapped = count ? parts_swap(parts, count, to + size, process) : (Swapped){0, 0};
     uint32_t done = count - (uint32_t)swapped.left;
     for (uint32_t k = 0; k < done; ++k) {
-        blocks_count(&parts[k], &blocks, &whole);
         sizes[parts[k].access == Perm_Rx] += parts[k].size;
         moved += parts[k].size;
     }
