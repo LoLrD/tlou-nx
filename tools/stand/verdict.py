@@ -42,7 +42,7 @@ RUNS = {
 WHOLE, PRINTED_EVERY = {"sizes", "own-sizes", "measure", "scale", "city", "ride"}, 12
 MEASURES, MEASURES_END = {"measure", "scale", "city", "ride"}, "the settings of the player are back"
 ORDER = ("continue", "stay", "slow", "town", "movie", "stop", "whole", "boston", "turn", "long", "sizes", "own-sizes", "small", "plain", "scale", "measure", "city", "ride", "flips")
-ALWAYS, ALL_CODE = {"continue", "slow", "whole"}, {"continue", "slow", "whole", "boston", "town", "movie", "stop", "plain"}
+PAUSED, ALL_CODE = {*MEASURES, "flips"}, {"boston", "town", "movie", "stop", "plain"}
 LOOKED_AT = re.compile(r"^(base|games|tools/shaders|tools/stand)/")
 NOT_SEEN = re.compile(r"^base/gpu/(metal|none)/|^base/platform/mac/|^games/\w+/(scripts|scenarios)/|^tools/stand/(check\.sh|verdict\.py)$")
 CHANGED = (
@@ -200,11 +200,11 @@ def stop_after(run: str, stages: str) -> int:
 
 def runs_for(files: list[str]) -> int:
     seen = [file for file in files if LOOKED_AT.search(file) and not NOT_SEEN.search(file)]
-    runs = set(ALWAYS) if seen else set()
+    runs = set()
     for file in seen:
         asked = [more for pattern, more in CHANGED if re.search(pattern, file)]
         runs.update(*asked or [ALL_CODE])
-    print(" ".join(run for run in ORDER if run in runs))
+    print(" ".join(run for run in ORDER if run in runs - PAUSED))
     return 0
 
 
