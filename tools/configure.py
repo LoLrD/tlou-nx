@@ -12,10 +12,11 @@ COMMON = ["-std=gnu11", "-ffp-contract=off", "-fno-strict-aliasing", "-fwrapv", 
 QUIET = ["-Wno-everything"]
 SDK = max((Path.home() / "VulkanSDK").glob("*/macOS"), default=Path())
 LIBRARY = ROOT / "base" / "third_party" / "gcn-recompiler"
+FRAMES = ROOT / "base" / "third_party" / "lsfg-deko3d"
 TRANSLATOR = [f"-I{path}" for path in (ROOT / "base" / "recomp", ROOT / "base" / "platform", LIBRARY / "include", LIBRARY / "src", LIBRARY / "externals" / "fmt" / "include",
                                        LIBRARY / "externals" / "magic_enum" / "include", LIBRARY / "externals" / "boost", LIBRARY, LIBRARY / "externals" / "sirit" / "include", LIBRARY / "externals" / "sirit" / "src",
                                        LIBRARY / "externals" / "sirit" / "externals" / "SPIRV-Headers" / "include", LIBRARY / "externals" / "sirit" / "externals" / "SPIRV-Headers" / "include" / "spirv" / "unified1",
-                                       ROOT / "out" / "shader", ROOT / "base" / "platform" / "switch")] + ["-w", "-DFMT_USE_NONTYPE_TEMPLATE_ARGS=0"]
+                                       ROOT / "out" / "shader", ROOT / "base" / "platform" / "switch", FRAMES / "include")] + ["-w", "-DFMT_USE_NONTYPE_TEMPLATE_ARGS=0"]
 SAMPLED = "-fdebug-info-for-profiling"
 PROFILE = ROOT / "tools" / "switch" / "commands.prof"
 PROFILED = [ROOT / "base" / "gpu" / "dk", ROOT / "base" / "gpu" / "pm4", LIBRARY / "src" / "api" / "gcn_recompiler.cpp", LIBRARY / "src" / "shader_recompiler" / "ir" / "passes" / "flatten_extended_userdata_pass.cpp"]
@@ -81,7 +82,7 @@ def main() -> int:
              "  rspfile_content = $in", "  description = link $out", ""]
     objects = []
     if args.target == "switch":
-        borrowed += translator_sources()
+        borrowed += translator_sources() + sorted((FRAMES / "src").glob("*.cpp"))
     for rule, group in (("quiet", generated), ("quiet", borrowed), ("strict", own)):
         for source in group:
             target = folder / "obj" / source.relative_to(ROOT).with_suffix(source.suffix + ".o")
