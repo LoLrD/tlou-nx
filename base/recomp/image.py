@@ -181,6 +181,8 @@ def patch(memory: bytearray, patches: Path) -> None:
     for line in patches.read_text().splitlines():
         at, before, after = (bytes.fromhex(part.zfill(8)) if k == 0 else bytes.fromhex(part) for k, part in enumerate(line.split()))
         address = int.from_bytes(at, "big")
+        if memory[address:address + len(after)] == after:
+            continue
         if memory[address:address + len(before)] != before or len(before) != len(after):
             raise ValueError(f"the patch at {address:#x} does not fit this executable")
         memory[address:address + len(after)] = after

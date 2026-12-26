@@ -47,7 +47,7 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 | File | One line |
 | --- | --- |
 | `replaced.txt` | address of a function you write yourself |
-| `patches.txt` | address, old bytes, new bytes |
+| `patches.txt` | address, old bytes, new bytes; a line whose new bytes are there already is passed over |
 | `ordered.txt` | start and end of code that needs the memory order of the PS4 |
 | `plain.txt` | address of a function whose lock guards nothing the game itself reads: its loads are translated without the order, its stores keep it |
 | `marks.txt` | offset of a flag that only says an object was touched. A function with no other reason for the order than the fences around this flag loads without it. Empty when the game has no such flag |
