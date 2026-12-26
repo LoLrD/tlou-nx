@@ -245,6 +245,7 @@ void flatten(const Built *shader, Stage *out) {
 const AmdGpu::Regs &registers_of(const GpuState *state) { return *reinterpret_cast<const AmdGpu::Regs *>(state->registers); }
 
 extern "C" void render_scene(void) {
+    images_scene();
     render_drain();
     std::vector<Program *> sized;
     for (auto &[key, program] : programs) {

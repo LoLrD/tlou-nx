@@ -178,5 +178,6 @@ void images_written(u64 at, u64 size);
 void images_filled(u64 at, u64 size, u32 value);
 void images_print(void);
 void images_spare(void);
+void images_scene(void);
 
 void frame_end(const Screen *screen);

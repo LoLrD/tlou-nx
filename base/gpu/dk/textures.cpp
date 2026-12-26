@@ -26,7 +26,7 @@ std::unordered_map<u64, u32> samplers;
 std::unordered_set<u64> loose;
 u32 nothing[3][2];
 DkImage empty[3];
-u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned;
+u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, scene_began;
 u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
@@ -243,6 +243,8 @@ bool memory_older(const Image *image) {
     return !image->print || fingerprint(image->address, image->bytes) == image->print;
 }
 
+bool unsaved(const Image *image) { return image->stored != image->order && can_store(image) && memory_older(image); }
+
 void clean(void) {
     static const bool late = option(SET_LATE_WRITE_BACK);
     bool full = false;
@@ -253,7 +255,7 @@ void clean(void) {
     for (auto &[at, image] : images)
         if (image->used + KEEP_FRAMES < frame_number) old.push_back(image);
     for (Image *image : old) {
-        if (image->stored != image->order && can_store(image) && memory_older(image)) {
+        if (unsaved(image)) {
             if (!late) store(image, " leaves");
             else if (full || !leave(image)) {
                 full = true;
@@ -853,11 +855,17 @@ static void squeezed_print(void) {
     say("compressed targets: %u of %u, %llu MB, %zu left alone because shaders write to them", count, targets, bytes >> 20, loose.size());
 }
 
+void images_scene(void) { scene_began = frame_number; }
+
 void images_spare(void) {
     std::vector<Image *> idle;
-    for (auto &[at, image] : images)
-        if (!image->on_gpu && image->used + 1 < frame_number) idle.push_back(image);
-    for (Image *image : idle) retire(image);
+    for (auto &[at, image] : images) {
+        bool thrown_away = image->is_target && image->used < scene_began;
+        if ((!image->on_gpu || thrown_away) && image->used + 1 < frame_number) idle.push_back(image);
+    }
+    auto kept = std::partition(idle.begin(), idle.end(), [](const Image *image) { return !unsaved(image); });
+    std::for_each(idle.begin(), kept, retire);
+    std::for_each(kept, idle.end(), [](Image *image) { store(image, " leaves"), retire(image); });
 }
 
 void images_print(void) {
