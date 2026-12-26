@@ -157,8 +157,9 @@ void render_draw(const GpuState *state, const Draw *draw) {
     using Mode = AmdGpu::ColorControl::OperationMode;
     Mode mode = registers.color_control.mode;
     if (mode == Mode::FmaskDecompress || mode == Mode::Resolve) return void(++skipped[SKIP_MODE]);
-    static Pass pass;
-    if (!targets_find(state, pass)) return void(++skipped[SKIP_TARGET]);
+    const Pass *targets = targets_find(state);
+    if (!targets) return void(++skipped[SKIP_TARGET]);
+    const Pass &pass = *targets;
     if (mode == Mode::EliminateFastClear) return clears_only(pass);
     if (registers.stage_enable.gs_en || registers.stage_enable.hs_en) return clears_only(pass), void(++skipped[SKIP_STAGES]);
     if (!draw->indirect && !draw->count) return clears_only(pass), void(++skipped[SKIP_EMPTY]);

@@ -39,7 +39,7 @@ extern u64 states_kept, constants_copied, sharing;
 void textures_prepare(Stage &stage, Bound &bound);
 bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where, u32 groups, bool sharp);
 
-bool targets_find(const GpuState *state, Pass &pass);
+const Pass *targets_find(const GpuState *state);
 bool pass_continues(const Pass &pass, const Bound *bounds);
 void pass_begin(const Pass &pass);
 void clears_only(const Pass &pass);

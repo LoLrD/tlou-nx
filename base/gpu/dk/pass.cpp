@@ -146,12 +146,13 @@ bool targets_search(const AmdGpu::Regs &registers, Pass &pass) {
 
 }
 
-bool targets_find(const GpuState *state, Pass &pass) {
+const Pass *targets_find(const GpuState *state) {
+    static Pass fresh;
     const AmdGpu::Regs &registers = registers_of(state);
-    if (ways.images && asked.holds(registers)) pass = asked.pass;
-    else asked.keep(registers, pass, targets_search(registers, pass));
-    if (pass.depth_write || pass.depth.clear) pass.depth.image->blank_slices &= ~(1u << (registers.depth_view.slice_start & 31));
-    return asked.any;
+    const Pass *pass = &asked.pass;
+    if (!ways.images || !asked.holds(registers)) asked.keep(registers, fresh, targets_search(registers, fresh)), pass = &fresh;
+    if (pass->depth_write || pass->depth.clear) pass->depth.image->blank_slices &= ~(1u << (registers.depth_view.slice_start & 31));
+    return asked.any ? pass : nullptr;
 }
 
 bool pass_continues(const Pass &pass, const Bound *bounds) {
