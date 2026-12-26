@@ -56,7 +56,9 @@ Switch with the video unit of the Mac behind it, when there is an ffmpeg. Twelve
 | `boston` | the tunnel where a player of batch 10 ran out of memory: large pictures come one after another |
 | `stop` | the screen keeps its pictures on purpose: the journal has to say so and to show where every thread stands |
 | `measure`, `scale` | the port measuring by itself the settings and every size of the scene |
-| `sizes` | the size of the scene changed from the menu of the port, all of them and then twenty times in a hurry |
+| `city`, `ride` | the port turning its faster ways off and on, only after a change of the measuring |
+| `flips` | eleven faster ways of the renderer going off and on every few frames, only after a change of `base/gpu/pm4/ways.h` |
+| `sizes`, `own-sizes` | the size of the scene changed by the stand, all of them, straight back and then in a hurry; the second with small shadows and without motion blur |
 | `continue` | a saved game: `CONTINUED` in `game.env` is its folder of saves under the data. To make one, start a place without the word that keeps the saves, start the game once more with the same user folder and copy `save` out of it |
 
 The stand
@@ -210,8 +212,17 @@ image layout, waits and memory are different, so an error there shows only on th
   while it stands at the limit of the screen, `at the limit` tells how many frames did. The step `EXTRA_WORK 3000` wastes 3 ms of the thread
   of the GPU commands on purpose: when `command thread` does not grow by 3, do not trust the table, and when the frame does not grow,
   this thread is not what holds it. `clocks CHANGED` means the console changed its speed in between.
-- `measure_code = "fast_compute"` beside `measure` compares a switch that is read only at the start. Start the game four times, the port
-  turns the switch off and on by turns, keeps the starts in `measure-<place>-FAST_COMPUTE.txt` and writes the answer after the fourth.
+- `measure = "city"` and `measure = "ride"` answer another question: is a faster way of the port worth keeping. Each goes to its place and needs no hands.
+  Every switch, or a group of switches that belong together, is turned to its older way for two seconds between two parts with everything on, in
+  several rounds and in another order every time. `city` does it twice: `measure-city.txt` with the game paused, for the drawing, then
+  `measure-city-live.txt` with the game going on, for people, sounds and locks, which a pause stops. A row tells how much longer a frame takes
+  without the faster way and how far the rounds were from each other: `HELPS` and `HARMS` are said only when the difference is larger than that,
+  otherwise `not seen`. Two rows check the measuring itself: `nothing` must be `not seen`, `3 ms of extra work` must show about 3 for `command thread`.
+  When one of them does not, do not trust the table. The picture is the player's own, only the street is full, whatever `crowd` says, and the table
+  tells how many people were there, so that `usual` can be compared with the journal of an ordinary game.
+  `measure_only = "sound, fast_pitch"` gives all the time to these groups or single switches, for those the first table left in doubt.
+- `measure_code = "fast_sound"` beside `measure` compares a switch that is read only at the start. Start the game four times, the port
+  turns the switch off and on by turns, keeps the starts in `measure-<place>-FAST_SOUND.txt` and writes the answer after the fourth.
   Delete this file to measure again.
 - On the Mac: `tools/mac/profile.sh gpu_main 2 30` while the game runs.
 

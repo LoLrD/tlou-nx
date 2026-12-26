@@ -55,14 +55,17 @@ static u32 button_of(const char *name) {
     return 0;
 }
 
-void input_event(const char *name) {
-    if (!measure_event(name) || !step_count) return;
+void input_part(const char *name) {
     bool known = false;
     for (u32 k = 0; k < step_count; ++k) known |= !strcmp(steps[k].event, name);
     if (!known) return;
     say("input script: %s", name);
     event_at = host_now();
     snprintf(event, sizeof event, "%s", name);
+}
+
+void input_event(const char *name) {
+    if (measure_event(name)) input_part(name);
 }
 
 void input_start(void) {

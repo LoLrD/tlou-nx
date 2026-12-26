@@ -125,6 +125,8 @@ void settings_start(void) {
 
 const char *setting_name(Setting setting) { return settings[setting].name; }
 
+bool setting_of_picture(Setting setting) { return settings[setting].section == SECTION_PICTURE; }
+
 bool setting_mixed(Setting step) {
     const SettingGroup *group = group_led_by(step);
     for (u32 k = 0; group && k < group->count; ++k)

@@ -1,7 +1,7 @@
-#include "runtime.h"
+#include "../../../base/runtime/measure.h"
 #include "sizes.h"
 
-enum { REPORT_FRAMES = 600 };
+enum { COUNT_FRAMES = 60, REPORT_FRAMES = 600 };
 enum { FRAME_SETTINGS = 0xE0, SUN_SHADOWS = 0xF0, SUN_NEAR = 0x3A8, SUN_FAR = 0x3AC };
 
 GuestFn f_0007830_original, f_000ef90_original, f_00fd1b0;
@@ -11,12 +11,17 @@ static float part(Setting setting, u64 most) {
     return (float)(percent < 25 ? 25 : percent > most ? most : percent) / 100;
 }
 
+static u32 people;
+
+u32 measure_people(void) { return __atomic_load_n(&people, __ATOMIC_RELAXED); }
+
 static void crowd_report(u64 rsp, Thread *c) {
     static u32 frames;
-    if (++frames % REPORT_FRAMES) return;
+    if (++frames % (measuring() ? COUNT_FRAMES : REPORT_FRAMES)) return;
     V none = {0};
-    u32 people = (u32)f_00fd1b0(0, 0, 0, 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none).rax;
-    if (people) say("people in the street: %u, the most asked for %u", people, (u32)option(SET_CROWD));
+    u32 now = (u32)f_00fd1b0(0, 0, 0, 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none).rax;
+    __atomic_store_n(&people, now, __ATOMIC_RELAXED);
+    if (now && !(frames % REPORT_FRAMES)) say("people in the street: %u, the most asked for %u", now, (u32)option(SET_CROWD));
 }
 
 GUEST Ret f_0007830(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {

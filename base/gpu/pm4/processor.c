@@ -9,7 +9,7 @@
 enum { JOBS = 1024, GRAPHICS = 0, EVENT_GRAPHICS = 0x40, WAITERS = 16, NEST = 4, PROMISES = 1 << 14, PLACES = 1 << 12, SMALL_WRITE = 2, SMALL_SET = 8, OMITTED = 32, THROUGH_CACHE = 3, AHEAD = 48 };
 enum { EVENT_SAMPLES_CONTROL = 56, EVENT_SAMPLES_DUMP = 57, SAMPLE_COUNTERS = 8 };
 enum { JOB_COMMANDS, JOB_FLIP, JOB_SCENE };
-enum { SCENE_DISPATCHES = 300, CROWD_DRAWS = 2000, SCENE_FRAMES = 30 };
+enum { SCENE_DRAWS = 300, SCENE_FRAMES = 30 };
 
 typedef struct {
     const u32 *commands;
@@ -365,14 +365,11 @@ static bool advance(Line *line, Cursor *cursor) {
 }
 
 static void watch_scene(void) {
-    static u64 before, drawn;
-    static u32 frames, crowded;
-    frames = counters.dispatches - before > SCENE_DISPATCHES ? frames + 1 : 0;
-    crowded = counters.draws - drawn > CROWD_DRAWS ? crowded + 1 : 0;
-    before = counters.dispatches;
-    drawn = counters.draws;
+    static u64 before;
+    static u32 frames;
+    frames = counters.draws - before > SCENE_DRAWS ? frames + 1 : 0;
+    before = counters.draws;
     if (frames == SCENE_FRAMES) input_event("scene");
-    if (crowded == SCENE_FRAMES) input_event("crowd");
 }
 
 static void change_scene(u32 scene) {

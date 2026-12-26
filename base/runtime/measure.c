@@ -9,10 +9,11 @@
 #include "../gpu/pm4/pm4.h"
 #include "../gpu/pm4/render.h"
 
-enum { PARTS = 128, BLOCKS = 32, FRAMES = 1024, SETTINGS_KEPT = 48, ALL = -1, NAMES = 48, LINE = 420, PATH = 1024, CODE_TURNS = 4, CODE_PARTS = 3 };
+enum { PARTS = 640, BLOCKS = 32, FRAMES = 1024, SETTINGS_KEPT = 64, ALL = -1, NOTHING = -2, NAMES = 48, LINE = 420, PATH = 1024, CODE_TURNS = 4, CODE_PARTS = 3 };
+enum { TESTS = 32, ROUND_SECONDS = 2, LEAST_ROUNDS = 4 };
 
-static const u64 SECOND = 1000000000, MILLION = 1000000, SKIPPED = 2 * SECOND;
-static const double SAME_SCENE = 1.05, AT_LIMIT = 17.5, SAME_START = 1.02;
+static const u64 SECOND = 1000000000, MILLION = 1000000, SKIPPED = 2 * SECOND, LOST = 300 * SECOND;
+static const double SAME_SCENE = 1.05, AT_LIMIT = 17.5, SAME_START = 1.02, SURE_OF_FOUR = 2.5, SCENE_GONE = 0.6, SCENE_MOVED = 0.2;
 
 typedef enum { FRAME, GPU, COMMANDS, PROCESSOR, DRAWS, CLOCKS } Clock;
 typedef enum { OFF, WAITING, CHANGING, SKIPPING, MEASURING, DONE } State;
@@ -24,7 +25,8 @@ typedef struct {
 typedef struct {
     i32 setting;
     u32 level;
-    bool usual;
+    bool usual, alone;
+    u32 people;
     Value values[CLOCKS];
     double middle, worst, at_limit;
     HostClocks clocks;
@@ -38,19 +40,35 @@ typedef struct {
     double values[CLOCKS];
 } Turn;
 
+typedef struct {
+    i32 setting;
+    bool alone;
+    u32 rounds;
+    Gain worth[CLOCKS];
+} Test;
+
+static const GameSetting quiet[] = {{SET_FRAME_LIMIT, "60"}, {SET_GPU_WATCH, "0"}, {SET_PROFILE_SECONDS, "0"}};
+enum { QUIET = sizeof quiet / sizeof *quiet };
+
+static const char *own_quiet[QUIET];
 static State state;
 static Setting code;
+static u32 phase;
 static bool by_code;
 static Turn turns[CODE_TURNS];
 static u32 turn_count;
 static const MeasurePlace *place;
+static Test tests[TESTS];
+static u32 test_count;
 static const char *own[SETTINGS_KEPT];
 static Part parts[PARTS];
 static u32 part_count, part, frames, blocks, long_frames;
 static double samples[CLOCKS][BLOCKS], lengths[FRAMES];
-static u64 since, block_since, frame_since, before[CLOCKS], saves_before;
+static u64 asked, since, block_since, frame_since, before[CLOCKS], saves_before;
 static bool there, docked;
 static const char *broken;
+
+static bool by_rounds(void) { return place->rounds && !by_code; }
 
 static State state_now(void) { return __atomic_load_n(&state, __ATOMIC_ACQUIRE); }
 static void state_set(State next) { __atomic_store_n(&state, next, __ATOMIC_RELEASE); }
@@ -61,6 +79,7 @@ bool measuring(void) {
 }
 
 bool measure_chosen(void) { return place; }
+bool measure_pictures(void) { return place && !place->rounds; }
 
 const char *measure_own(Setting setting) {
     for (u32 k = 0; k < measured_setting_count; ++k)
@@ -72,7 +91,8 @@ const char *measure_progress(void) {
     static char text[16];
     State now = state_now();
     if (now == DONE) return broken ? "stopped" : "done";
-    snprintf(text, sizeof text, "%u/%u", now == WAITING ? 0 : part + 1, part_count);
+    if (by_rounds()) snprintf(text, sizeof text, "%u%%", (100 * phase + 100 * part / part_count) / (phase || place->next ? 2 : 1));
+    else snprintf(text, sizeof text, "%u/%u", now == WAITING ? 0 : part + 1, part_count);
     return text;
 }
 
@@ -89,7 +109,65 @@ static void part_add(i32 setting, u32 level, bool usual) {
     parts[part_count++] = (Part){.setting = setting, .level = level, .usual = usual};
 }
 
+static bool together(const MeasuredSetting *one, const MeasuredSetting *other) { return one == other || (one->group && other->group && !strcmp(one->group, other->group)); }
+
+static bool leads(i32 setting) {
+    for (i32 k = 0; k < setting; ++k)
+        if (counts_here(&measured_settings[k]) && together(&measured_settings[k], &measured_settings[setting])) return false;
+    return counts_here(&measured_settings[setting]);
+}
+
+static bool is_extra(i32 setting) { return setting >= 0 && measured_settings[setting].setting == SET_EXTRA_WORK; }
+
+static void test_add(i32 setting, bool alone) {
+    if (test_count == TESTS) stop("more than %d tests to measure", TESTS);
+    tests[test_count++] = (Test){.setting = setting, .alone = alone};
+}
+
+static bool asked_for(const char *name) {
+    size_t size = strlen(name);
+    for (const char *at = option_text(SET_MEASURE_ONLY); at; at = strchr(at, ',') ? strchr(at, ',') + 1 : NULL) {
+        at += strspn(at, " ");
+        if (!strncasecmp(at, name, size) && !at[size + strspn(at + size, " ")]) return true;
+        if (!strncasecmp(at, name, size) && at[size + strspn(at + size, " ")] == ',') return true;
+    }
+    return false;
+}
+
+static void tests_plan(void) {
+    test_count = 0;
+    bool chosen = option_text(SET_MEASURE_ONLY);
+    for (i32 k = 0; k < (i32)measured_setting_count; ++k) {
+        const MeasuredSetting *one = &measured_settings[k];
+        if (leads(k) && (!chosen || is_extra(k) || (one->group && asked_for(one->group)))) test_add(k, false);
+        if (chosen && counts_here(one) && asked_for(setting_name(one->setting))) test_add(k, true);
+    }
+    if (!chosen) test_add(ALL, false);
+    test_add(NOTHING, false);
+}
+
+static u32 rounds(void) {
+    if (option(SET_MEASURE_SECONDS) < ROUND_SECONDS) return 1;
+    u32 usual = 2;
+    for (i32 k = 0; k < (i32)measured_setting_count; ++k) usual += leads(k);
+    return place->rounds * usual / test_count;
+}
+
+static void rounds_plan(void) {
+    tests_plan();
+    part_add(ALL, 0, true);
+    for (u32 round = 0; round < rounds(); ++round)
+        for (u32 k = 0; k < test_count; ++k) {
+            const Test *test = &tests[(k + round) % test_count];
+            part_add(test->setting, test->setting < 0 ? 0 : level_count(&measured_settings[test->setting]) - 1, false);
+            parts[part_count - 1].alone = test->alone;
+            part_add(ALL, 0, true);
+        }
+}
+
 static void parts_plan(void) {
+    part = part_count = 0;
+    if (by_rounds()) return rounds_plan();
     if (by_code) {
         for (u32 k = 0; k < CODE_PARTS; ++k) part_add(ALL, 0, true);
         return;
@@ -110,15 +188,23 @@ static void setting_apply(const MeasuredSetting *one, const char *value) {
     if (one->changed) one->changed();
 }
 
+static bool is_left(i32 k) { return !place->rounds && measured_settings[k].places & WHOLE_STREET; }
+static bool is_players(i32 k) { return place->rounds && setting_of_picture(measured_settings[k].setting); }
+static const char *usual_in(i32 k) { return is_players(k) ? own[k] : measured_settings[k].usual; }
+
+static const char *value_in(const Part *now, i32 k) {
+    const MeasuredSetting *one = &measured_settings[k];
+    const char *usual = usual_in(k);
+    if (now->usual || now->setting == NOTHING || !counts_here(one)) return usual;
+    const char *last = one->levels[level_count(one) - 1];
+    if (now->setting == k) return one->levels[now->level];
+    if (now->setting == ALL) return by_rounds() ? one->setting != SET_EXTRA_WORK ? last : usual : one->places & NO_PICTURE ? usual : last;
+    return by_rounds() && !now->alone && together(one, &measured_settings[now->setting]) ? last : usual;
+}
+
 static void part_apply(const Part *now) {
-    for (i32 k = 0; k < (i32)measured_setting_count; ++k) {
-        const MeasuredSetting *one = &measured_settings[k];
-        if (by_code && one->setting == code) continue;
-        const char *value = one->usual;
-        if (!now->usual && now->setting == ALL && counts_here(one) && !(one->places & NO_PICTURE)) value = one->levels[level_count(one) - 1];
-        if (!now->usual && now->setting == k) value = one->levels[now->level];
-        setting_apply(one, value);
-    }
+    for (i32 k = 0; k < (i32)measured_setting_count; ++k)
+        if (!is_left(k) && (!by_code || measured_settings[k].setting != code)) setting_apply(&measured_settings[k], value_in(now, k));
 }
 
 static void clocks_read(u64 *out) {
@@ -147,6 +233,11 @@ static void block_end(void) {
     memcpy(before, now, sizeof before);
     block_since = now[FRAME];
     frames = 0;
+}
+
+static int longer(const void *a, const void *b) {
+    double first = *(const double *)a, second = *(const double *)b;
+    return (first > second) - (first < second);
 }
 
 static u32 usual_near(u32 from, i32 step) {
@@ -215,13 +306,97 @@ static void clocks_put(FILE *file) {
     line_put(file, "clocks: processor %u MHz, video %u MHz, memory %u MHz", first->processor, first->video, first->memory);
     for (u32 k = 1; k < part_count; ++k) {
         const HostClocks *now = &parts[k].clocks;
-        if (memcmp(now, first, sizeof *now)) line_put(file, "clocks CHANGED in part %u: processor %u MHz, video %u MHz, memory %u MHz", k + 1, now->processor, now->video, now->memory);
+        if (memcmp(now, &parts[k - 1].clocks, sizeof *now)) line_put(file, "clocks CHANGED in part %u: processor %u MHz, video %u MHz, memory %u MHz", k + 1, now->processor, now->video, now->memory);
     }
 }
 
 static void table_print(FILE *file) {
     line_put(file, "%s, %s, milliseconds a frame. A gain is how much less than the usual parts before and after. Judge by the GPU and all threads", place->name, docked ? "docked" : "in hands");
     for (u32 k = 0; k < part_count; ++k) part_print(file, k);
+    clocks_put(file);
+}
+
+static const char *test_name(const Test *test) {
+    if (test->setting == ALL) return "everything";
+    if (test->setting == NOTHING) return "nothing, a check";
+    if (is_extra(test->setting)) return "3 ms of extra work, a check";
+    const MeasuredSetting *one = &measured_settings[test->setting];
+    return one->group && !test->alone ? one->group : setting_name(one->setting);
+}
+
+static double draws_usual(void) {
+    static double draws[PARTS];
+    u32 count = 0;
+    for (u32 k = 0; k < part_count; ++k)
+        if (parts[k].usual) draws[count++] = parts[k].values[DRAWS].mean;
+    qsort(draws, count, sizeof *draws, longer);
+    return draws[count / 2];
+}
+
+static bool scene_there(u32 at, double draws) {
+    for (u32 k = at - 1; k <= at + 1; ++k)
+        if (parts[k].values[DRAWS].mean < draws * SCENE_GONE) return false;
+    return fabs(parts[at - 1].values[DRAWS].mean - parts[at + 1].values[DRAWS].mean) < draws * SCENE_MOVED;
+}
+
+static double sure(u32 count) { return 3 + 12.0 / (count - 1); }
+
+static void test_count_up(Test *test, double draws) {
+    static double worth[CLOCKS][PARTS];
+    test->rounds = 0;
+    for (u32 at = 1; at < part_count; at += 2) {
+        if (parts[at].setting != test->setting || parts[at].alone != test->alone || !scene_there(at, draws)) continue;
+        for (Clock clock = 0; clock < CLOCKS; ++clock) worth[clock][test->rounds] = parts[at].values[clock].mean - (parts[at - 1].values[clock].mean + parts[at + 1].values[clock].mean) / 2;
+        ++test->rounds;
+    }
+    for (Clock clock = 0; clock < CLOCKS && test->rounds > 1; ++clock) {
+        Value value = value_of(worth[clock], test->rounds);
+        test->worth[clock] = (Gain){value.mean, value.error * sure(test->rounds)};
+    }
+}
+
+static const char *verdict(const Test *test) {
+    if (test->rounds < LEAST_ROUNDS) return "TOO FEW ROUNDS";
+    bool helps = false, harms = false;
+    for (Clock clock = 0; clock < DRAWS; ++clock) {
+        const Gain *worth = &test->worth[clock];
+        helps |= worth->gain > worth->spread;
+        harms |= worth->gain < -worth->spread;
+    }
+    if (test->setting == NOTHING) return helps || harms ? "WRONG, DO NOT TRUST THIS TABLE" : "as it must be";
+    if (is_extra(test->setting)) return fabs(test->worth[COMMANDS].gain - 3) > fmax(test->worth[COMMANDS].spread, 1) ? "WRONG, DO NOT TRUST THIS TABLE" : "as it must be";
+    return helps && harms ? "HELPS AND HARMS" : helps ? "HELPS" : harms ? "HARMS" : "not seen";
+}
+
+static void test_print(FILE *file, const Test *test) {
+    const Gain *worth = test->worth;
+    line_put(file, "%-9s | %-28s | GPU %+5.1f +-%4.1f | command thread %+5.1f +-%4.1f | all threads %+6.1f +-%4.1f | frame %+5.1f +-%4.1f | draws %+5.0f | %2u rounds | %s", place->name, test_name(test), worth[GPU].gain, worth[GPU].spread, worth[COMMANDS].gain, worth[COMMANDS].spread,
+             worth[PROCESSOR].gain, worth[PROCESSOR].spread, worth[FRAME].gain, worth[FRAME].spread, worth[DRAWS].gain, test->rounds, verdict(test));
+}
+
+static void group_print(FILE *file, const Test *test) {
+    char names[LINE] = "";
+    for (i32 k = 0; k < (i32)measured_setting_count; ++k)
+        if (counts_here(&measured_settings[k]) && together(&measured_settings[k], &measured_settings[test->setting])) snprintf(names + strlen(names), sizeof names - strlen(names), " %s", setting_name(measured_settings[k].setting));
+    line_put(file, "  %s:%s", test_name(test), names);
+}
+
+static void rounds_print(FILE *file) {
+    double draws = draws_usual(), usual[CLOCKS] = {0}, at_limit = 0;
+    u32 count = 0, people = 0, least = ~0u, most = 0;
+    for (u32 k = 0; k < part_count; k += 2) {
+        if (parts[k].values[DRAWS].mean < draws * SCENE_GONE) continue;
+        for (Clock clock = 0; clock < CLOCKS; ++clock) usual[clock] += parts[k].values[clock].mean;
+        at_limit += parts[k].at_limit, people += parts[k].people;
+        least = parts[k].people < least ? parts[k].people : least, most = parts[k].people > most ? parts[k].people : most;
+        ++count;
+    }
+    line_put(file, "%s, %s, milliseconds a frame: how much longer it takes without the faster way, by %u rounds of %u tests", place->name, docked ? "docked" : "in hands", rounds(), test_count);
+    line_put(file, "usual | GPU %.1f | command thread %.1f | all threads %.1f | frame %.1f, %.0f%% at the limit | draws %.0f | people %u, from %u to %u | %u of %u parts, the others had no scene", usual[GPU] / count, usual[COMMANDS] / count, usual[PROCESSOR] / count, usual[FRAME] / count,
+             at_limit / count, usual[DRAWS] / count, people / count, least, most, count, part_count / 2 + 1);
+    for (u32 k = 0; k < test_count; ++k) test_count_up(&tests[k], draws), test_print(file, &tests[k]);
+    for (u32 k = 0; k < test_count; ++k)
+        if (tests[k].setting >= 0 && !tests[k].alone && measured_settings[tests[k].setting].group) group_print(file, &tests[k]);
     clocks_put(file);
 }
 
@@ -239,7 +414,7 @@ static void turns_read(void) {
 
 static void turn_gain(FILE *file, const char *what, Clock clock) {
     double before = (turn_of(0, clock) + turn_of(2, clock)) / 2, now = (turn_of(1, clock) + turn_of(3, clock)) / 2;
-    double spread = (fabs(turn_of(0, clock) - turn_of(2, clock)) + fabs(turn_of(1, clock) - turn_of(3, clock))) / 2;
+    double spread = SURE_OF_FOUR * hypot(turn_of(0, clock) - turn_of(2, clock), turn_of(1, clock) - turn_of(3, clock));
     char text[NAMES];
     gain_write(text, sizeof text, (Gain){before - now, spread});
     line_put(file, "%s 1 instead of 0, %s: %.1f to %.1f, gain %s", setting_name(code), what, before, now, text);
@@ -272,27 +447,45 @@ static bool scene_stayed(void) {
     return most <= least * SAME_SCENE;
 }
 
+static const MeasurePlace *place_of(const char *name) {
+    for (u32 k = 0; k < measure_place_count; ++k)
+        if (!strcmp(measure_places[k].name, name)) return &measure_places[k];
+    stop("measure: there is no place %s", name);
+}
+
+static void place_next(void) {
+    FILE *file = table_open("", "w");
+    rounds_print(file);
+    if (file) fclose(file);
+    place = place_of(place->next);
+    ++phase;
+    parts_plan();
+    since = host_now();
+    say("MEASURE %s: the next place, %u seconds to settle", place->name, place->settle_seconds);
+    state_set(WAITING);
+    input_part(place->event);
+}
+
 static void finish(void) {
-    for (u32 k = 0; k < measured_setting_count; ++k) setting_apply(&measured_settings[k], own[k]);
+    for (i32 k = 0; k < (i32)measured_setting_count; ++k)
+        if (!is_left(k)) setting_apply(&measured_settings[k], own[k]);
+    for (u32 k = 0; k < QUIET; ++k) setting_try(quiet[k].setting, own_quiet[k]);
     FILE *file = table_open("", "w");
     if (broken) line_put(file, "%s: stopped, %s", place->name, broken);
+    else if (by_rounds()) rounds_print(file);
     else table_print(file);
     if (by_code && !broken && scene_stayed()) turn_end(file);
-    if (!broken && !scene_stayed()) line_put(file, "the scene did not stay the same, do not trust these numbers");
+    if (!broken && !by_rounds() && !scene_stayed()) line_put(file, "the scene did not stay the same, do not trust these numbers");
     line_put(file, "the saves are %s", saves_sum() == saves_before ? "as they were" : "CHANGED");
     line_put(file, "done, the settings of the player are back");
     if (file) fclose(file);
     state_set(DONE);
 }
 
-static int longer(const void *a, const void *b) {
-    double first = *(const double *)a, second = *(const double *)b;
-    return (first > second) - (first < second);
-}
-
 static void part_end(void) {
     Part *one = &parts[part];
     host_clocks(&one->clocks);
+    one->people = measure_people();
     for (u32 k = 0; k < CLOCKS; ++k) one->values[k] = value_of(samples[k], blocks);
     qsort(lengths, long_frames, sizeof *lengths, longer);
     one->middle = lengths[long_frames / 2];
@@ -304,7 +497,15 @@ static void part_end(void) {
     state_set(CHANGING);
 }
 
-static u64 measured_time(void) { return option(SET_MEASURE_SECONDS) * SECOND; }
+static u64 measured_time(void) {
+    u64 seconds = option(SET_MEASURE_SECONDS);
+    return (by_rounds() && seconds > ROUND_SECONDS ? ROUND_SECONDS : seconds) * SECOND;
+}
+
+static u64 skipped_time(void) {
+    if (!by_rounds()) return SKIPPED;
+    return SECOND * (1 + (parts[part].alone ? measured_settings[parts[part].setting].warm_seconds : 0));
+}
 
 static void part_begin(u64 now) {
     blocks = frames = long_frames = 0;
@@ -324,7 +525,7 @@ static void frame_add(u64 now) {
 static void frame_skip(u64 now) {
     if (now - frame_since >= SECOND) since = now;
     frame_since = now;
-    if (now - since >= SKIPPED) part_begin(now);
+    if (now - since >= skipped_time()) part_begin(now);
 }
 
 bool measure_event(const char *name) {
@@ -339,7 +540,7 @@ bool measure_event(const char *name) {
 
 static void place_ready(void) {
     docked = host_docked();
-    say("MEASURE %s: %u parts, %llu seconds, %s", place->name, part_count, part_count * (SKIPPED + measured_time()) / SECOND, docked ? "docked" : "in hands");
+    say("MEASURE %s: %u parts, %llu seconds, %s", place->name, part_count, part_count * (skipped_time() + measured_time()) / SECOND, docked ? "docked" : "in hands");
     state_set(CHANGING);
 }
 
@@ -348,6 +549,7 @@ void measure_frame(void) {
     if (now_state == OFF || now_state == DONE) return;
     if (!saves_before) saves_before = saves_sum();
     u64 now = host_now();
+    if (now_state == WAITING && !there && now - asked >= LOST) broken = "the place did not come in five minutes", state_set(CHANGING);
     if (now_state == WAITING && there && now - since >= place->settle_seconds * SECOND) place_ready();
     if (now_state == SKIPPING) frame_skip(now);
     if (now_state == MEASURING) frame_add(now);
@@ -356,17 +558,12 @@ void measure_frame(void) {
 void measure_turn(void) {
     if (state_now() != CHANGING) return;
     gpu_wait_idle();
-    if (host_docked() != docked) broken = docked ? "the console was taken from the dock" : "the console was put into the dock";
+    if (!broken && host_docked() != docked) broken = docked ? "the console was taken from the dock" : "the console was put into the dock";
+    if (!broken && part == part_count && by_rounds() && place->next) return place_next();
     if (broken || part == part_count) return finish();
     part_apply(&parts[part]);
     since = frame_since = host_now();
     state_set(SKIPPING);
-}
-
-static const MeasurePlace *place_of(const char *name) {
-    for (u32 k = 0; k < measure_place_count; ++k)
-        if (!strcmp(measure_places[k].name, name)) return &measure_places[k];
-    stop("measure: there is no place %s", name);
 }
 
 static bool code_start(const char *name) {
@@ -394,18 +591,20 @@ void measure_start(void) {
     place = place_of(name);
     if (option_text(SET_MEASURE_CODE) && !code_start(option_text(SET_MEASURE_CODE))) return;
     if (measured_setting_count > SETTINGS_KEPT) stop("more than %d settings to measure", SETTINGS_KEPT);
-    for (u32 k = 0; k < measured_setting_count; ++k) {
+    for (i32 k = 0; k < (i32)measured_setting_count; ++k) {
         own[k] = option_text(measured_settings[k].setting);
-        setting_try(measured_settings[k].setting, measured_settings[k].usual);
+        if (!is_left(k) && !is_players(k)) setting_try(measured_settings[k].setting, usual_in(k));
     }
     if (by_code) code_try();
     setting_try(SET_ARGUMENTS, place->arguments);
     setting_try(SET_INPUT, place->input);
-    setting_try(SET_FRAME_LIMIT, "60");
-    setting_try(SET_GPU_WATCH, "0");
-    setting_try(SET_PROFILE_SECONDS, "0");
+    for (u32 k = 0; k < QUIET; ++k) {
+        own_quiet[k] = option_text(quiet[k].setting);
+        setting_try(quiet[k].setting, quiet[k].value);
+    }
     parts_plan();
     say("MEASURE %s: waiting for the place", place->name);
+    asked = host_now();
     state_set(WAITING);
     measure_event("boot");
 }

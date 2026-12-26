@@ -112,7 +112,7 @@ static void sizes_end(const Places *last) {
 GUEST Ret f_0ad4210(u64 targets, u64 heap, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     static u8 empty[TABLE];
     static Places last;
-    if (!measure_chosen() || table) {
+    if (!measure_pictures() || table) {
         free(sets);
         sets = NULL;
         shadows_shrink(targets);
