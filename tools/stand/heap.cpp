@@ -37,13 +37,17 @@ void most_raise(s64 now) {
     }
 }
 
+bool fits(u64 size) {
+    if (used() + size + NEAR <= limit()) return true;
+    game = chunks_touched() * SWITCH_CHUNK;
+    return used() + size <= limit();
+}
+
 void ask(u64 size) {
     if (size < LARGE || over) return;
     most_raise(taken + (s64)size);
     if (size >= GREAT) say("STAND: the heap of %llu MB is asked for %llu MB more", (u64)taken / MB, size / MB);
-    if (used() + size + NEAR <= limit()) return;
-    game = chunks_touched() * SWITCH_CHUNK;
-    if (used() + size <= limit() || over.exchange(true)) return;
+    if (fits(size) || over.exchange(true)) return;
     stop("out of memory: the heap asks for %lld KB more", (long long)size >> 10);
 }
 
@@ -110,7 +114,7 @@ void host_memory_describe(char *out, size_t size) {
     snprintf(out, size, "host footprint %llu MB: game %llu MB, heap %llu MB, %llu MB at most; %llu MB left", used() / MB, game / MB, (u64)taken / MB, (u64)most / MB, limit() > used() ? (limit() - used()) / MB : 0);
 }
 
-bool switch_memory_spare(u64 size) { return used() + size + HEAP_SPARE <= limit(); }
+bool switch_memory_spare(u64 size) { return fits(size + HEAP_SPARE); }
 }
 
 void memory_watch(void) { std::thread(watch).detach(); }
