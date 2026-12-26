@@ -15,6 +15,12 @@ const MeasurePlace measure_places[] = {
 };
 const u32 measure_place_count = sizeof measure_places / sizeof *measure_places;
 
+static void small_ones_changed(void) {
+    const char *value = option_text(SET_FAST_JOINTS);
+    setting_try(SET_LATE_AWAY, value);
+    setting_try(SET_SHORT_LISTS, value);
+}
+
 const MeasuredSetting measured_settings[] = {
     {SET_EXTRA_WORK, "0", {"3000"}, NULL, EVERYWHERE | ROAD | NO_PICTURE},
     {SET_CLOTH, "3", {"2", "1"}, cloth_changed, MOVING},
@@ -41,6 +47,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_SOUND_KEPT_MB, "16", {"0"}, NULL, STREET | NO_PICTURE},
     {SET_LATE_UNSEEN, "1", {"0"}, NULL, STREET | NO_PICTURE},
     {SET_LIGHT_GATE, "1", {"0"}, NULL, STREET | ROAD | NO_PICTURE},
+    {SET_FAST_JOINTS, "1", {"0"}, small_ones_changed, STREET | NO_PICTURE},
     {SET_BATCH_MS, "1", {"4", "8"}, NULL, STREET | ROAD | NO_PICTURE},
     {SET_CLEAN_ONCE, "1", {"0"}, NULL, STREET | ROAD | NO_PICTURE},
     {SET_REST_PICTURES, "1", {"0"}, NULL, STREET | ROAD | NO_PICTURE},
