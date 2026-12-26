@@ -129,7 +129,7 @@ This port stands on the work of other people:
 - [tlou-remastered-pc](https://github.com/ravencaio/tlou-remastered-pc) by ravencaio and
   [TLOU-Remastered-Mac](https://github.com/Liawyer/TLOU-Remastered-Mac) by Liawyer: the ways this very game was started elsewhere;
 - [TLOUDecomp](https://github.com/cualquiercosa327/TLOUDecomp): none of its code is here, but it helped to understand how the game
-  is built, and most names of the system functions come from its list;
+  is built;
 - [devkitPro](https://devkitpro.org), [switchbrew](https://github.com/switchbrew/libnx) and fincs: everything that makes programs
   for the Switch possible, [deko3d](https://github.com/devkitPro/deko3d) and [uam](https://github.com/devkitPro/uam);
 - [renut-nx](https://github.com/ChanseyIsTheBest/renut-nx) by ChanseyIsTheBest and
