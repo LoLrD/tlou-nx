@@ -119,7 +119,7 @@ void stream_flush(void) {
 void stream_start(bool second_thread, void (*after_call)(DkCmdBuf commands, u32 number)) {
     fixed.room = std::max(std::bit_ceil(option(SET_RECORDER_KB) << 10), LEAST_ROOM);
     fixed.last = fixed.room - 1;
-    fixed.batch = std::min(option(SET_RECORDER_WAKE_KB) << 10, fixed.room / 4);
+    fixed.batch = std::clamp<u64>(option(SET_RECORDER_WAKE_KB) << 10, LINE, fixed.room / 4);
     fixed.ring = (u8 *)aligned_alloc(64, fixed.room);
     fixed.threaded = second_thread;
     fixed.after = after_call;
