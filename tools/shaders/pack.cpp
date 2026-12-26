@@ -601,6 +601,16 @@ bool served(Input &input, const std::vector<gcn_shader *> &pool) {
     return !pool.empty() && gcn_shader_find_compatible(pool.data(), (uint32_t)pool.size(), input.head.user, &input.head.runtime, replay, &input) >= 0;
 }
 
+bool has_tables(const std::vector<gcn_shader *> &pool) {
+    if (pool.empty()) return false;
+    gcn_shader_info info;
+    gcn_image_binding binding;
+    gcn_shader_get_info(pool[0], &info);
+    for (uint32_t k = 0; k < info.num_images; ++k)
+        if (gcn_shader_get_image(pool[0], k, &binding); binding.table != UINT32_MAX) return true;
+    return false;
+}
+
 gcn_shader *compile(Input &input, const std::vector<gcn_shader *> &pool, std::string &why, bool fast = false) {
     gcn_profile profile = profile_switch();
     profile.fast_code = fast;
@@ -614,7 +624,7 @@ gcn_shader *compile(Input &input, const std::vector<gcn_shader *> &pool, std::st
     about.read_guest = replay_edited;
     about.read_ctx = &input;
     about.pool = pool.data();
-    about.pool_count = (uint32_t)pool.size();
+    about.pool_count = has_tables(pool) ? (uint32_t)pool.size() : 0;
     char problem[512] = "";
     gcn_shader *made = nullptr;
     if (gcn_compile(&about, &made, problem, sizeof problem) == GCN_OK) return made;
