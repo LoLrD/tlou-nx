@@ -9,7 +9,7 @@
 #include "../gpu/pm4/pm4.h"
 #include "../gpu/pm4/render.h"
 
-enum { PARTS = 128, BLOCKS = 32, FRAMES = 1024, SETTINGS_KEPT = 32, ALL = -1, NAMES = 48, LINE = 420, PATH = 1024, CODE_TURNS = 4, CODE_PARTS = 3 };
+enum { PARTS = 128, BLOCKS = 32, FRAMES = 1024, SETTINGS_KEPT = 48, ALL = -1, NAMES = 48, LINE = 420, PATH = 1024, CODE_TURNS = 4, CODE_PARTS = 3 };
 
 static const u64 SECOND = 1000000000, MILLION = 1000000, SKIPPED = 2 * SECOND;
 static const double SAME_SCENE = 1.05, AT_LIMIT = 17.5, SAME_START = 1.02;
