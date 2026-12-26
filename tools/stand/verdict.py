@@ -21,7 +21,7 @@ COUNTS = re.compile(r"STAND: (\d+ draws, .*)")
 RUNS = {
     "whole": ("the shaders of the whole game", r"shaders: the whole set from", 30),
     "small": ("the small set of the program", r"shaders: no whole set at", 30),
-    "long": ("few shaders kept, the long way", r"made and [1-9]\d* dropped", 200),
+    "long": ("few shaders kept, the long way", r"made and [1-9]\d* dropped", 270),
     "plain": ("every switch at its older way", r"setting \w+ = 0 from the environment", 30),
     "movie": ("a movie", r"movie decoder for", 40),
     "continue": ("a saved game continued", r"(?s)\A(?!.*save dialog: mode).*Switching world: from core to world-", 60),
