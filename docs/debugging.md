@@ -75,7 +75,7 @@ then nothing is known about it. It takes about twenty-five minutes. The runs go 
 that measure take a second for every step: their numbers mean nothing, they show that every setting can change on the way. Every pair takes a place in the queue of its own, so the runs of others pass in between.
 After the first six it says for the first time what it thinks: `needed` after the folder stops there, `rest` goes on from there, names of
 runs play only these. `changed COMMIT` asks what the files changed since that commit can break and plays only those runs, no run is played every
-time: the table is `CHANGED` in `verdict.py`, a file it does not know asks for all of `ALL_CODE`. The runs of `PAUSED` it never chooses, call them
+time: the table is `CHANGED` in `verdict.py`, a file it does not know asks for `town`. The runs of `PAUSED` it never chooses, call them
 and `whole`, `continue`, `slow` and `stay` by name. The stand is built again only when something in it changed.
 `quick` is for the minutes before a build goes to the console: the marks of the build and its shaders, the first pictures, the menu and the first room.
 `LASTS=300` lets every run go on for 300 seconds. A run stops by itself when it has seen enough: `run.sh NAME --mark "a line" --more 40` stops 40 seconds after the line comes.

@@ -42,20 +42,25 @@ RUNS = {
 WHOLE, PRINTED_EVERY = {"sizes", "own-sizes", "measure", "scale", "city", "ride"}, 12
 MEASURES, MEASURES_END = {"measure", "scale", "city", "ride"}, "the settings of the player are back"
 ORDER = ("continue", "stay", "slow", "town", "movie", "stop", "whole", "boston", "turn", "long", "sizes", "own-sizes", "small", "plain", "scale", "measure", "city", "ride", "flips")
-PAUSED, ALL_CODE = {*MEASURES, "flips"}, {"boston", "town", "movie", "stop", "plain"}
+PAUSED, UNKNOWN = {*MEASURES, "flips"}, {"town"}
 LOOKED_AT = re.compile(r"^(base|games|tools/shaders|tools/stand)/")
-NOT_SEEN = re.compile(r"^base/gpu/(metal|none)/|^base/platform/mac/|^games/\w+/(scripts|scenarios)/|^tools/stand/(check\.sh|verdict\.py)$")
+NOT_SEEN = re.compile(r"\.md$|/LICENSE|^base/gpu/(metal|none)/|^base/platform/mac/|^base/platform/switch/(?!video)\w+\.[cS]$|third_party/uam/|^base/recomp/kept\.py$"
+                      r"|^games/\w+/(scripts/|scenarios/(?!switches)|config/order\.txt|game\.env|files\.txt)|^tools/stand/(check\.sh|verdict\.py)$")
 CHANGED = (
-    (r"^base/gpu/(dk|pm4)/|^base/platform/(host\.h|switch/)|^base/runtime/(thread|fiber|queue|graphics|video|memory)\.c", {"town", "stop", "boston"}),
-    (r"^base/gpu/shader/|^base/gpu/dk/(shaders|library|draw|bind)|gcn-recompiler/|^games/\w+/shaders/|^tools/shaders/", {"town", "long", "small"}),
+    (r"^base/gpu/(dk|pm4)/|^base/runtime/(thread|fiber|queue|graphics|video)\.c|^games/\w+/(natives|config)/|^tools/stand/", {"town"}),
+    (r"^base/gpu/dk/(screen|system|memory)\.|^base/gpu/pm4/processor\.c|^base/runtime/(thread|queue|graphics|video)\.c", {"stop"}),
+    (r"^base/gpu/dk/(memory|blocks|textures)\.|^base/runtime/memory\.c|^base/platform/switch/\w+\.h", {"town", "boston", "sizes", "own-sizes"}),
+    (r"^base/gpu/dk/pass\.|stretch|smooth|smaa|paint|^games/\w+/natives/(sizes|scene|shadows|blur)\.c", {"sizes", "own-sizes"}),
+    (r"^base/gpu/shader/|gcn-recompiler/|^games/\w+/shaders/|^tools/shaders/", {"town", "long"}),
+    (r"^base/gpu/dk/(shaders|library)\.", {"long"}),
+    (r"^base/gpu/dk/library\.|^tools/shaders/pack\.(sh|cpp)$", {"small"}),
     (r"video|movies|decoder|/avc|/sound|atrac9|minimp3", {"movie"}),
-    (r"settings\.[ch]$|^games/\w+/natives/", {"plain"}),
-    (r"stretch|smooth|smaa|paint|^base/gpu/dk/(memory|textures|pass|screen|shaders)|natives/(sizes|scene|shadows|blur)", {"sizes", "own-sizes"}),
+    (r"settings\.[ch]$|scenarios/switches", {"plain"}),
     (r"natives/(unseen|depth|shade|passes|skeleton|people|joints)|natives/.*late", {"turn"}),
     (r"measure", {"scale", "measure", "city", "ride"}),
     (r"pm4/(ways|late|far|filled)\.h$", {"flips"}),
     (r"^base/gpu/pm4/|^base/menu/|natives/(sizes|cloth)", {"measure"}),
-    (r"^base/recomp/|^games/\w+/config/|^tools/stand/", ALL_CODE),
+    (r"^base/recomp/", {"town", "movie"}),
 )
 SWITCH = re.compile(r"^([A-Z_]+=\d+)$", re.M)
 USUAL = re.compile(r'X\(\w+, (\w+), \w+, "([^"]*)"')
@@ -203,7 +208,7 @@ def runs_for(files: list[str]) -> int:
     runs = set()
     for file in seen:
         asked = [more for pattern, more in CHANGED if re.search(pattern, file)]
-        runs.update(*asked or [ALL_CODE])
+        runs.update(*asked or [UNKNOWN])
     print(" ".join(run for run in ORDER if run in runs - PAUSED))
     return 0
 
