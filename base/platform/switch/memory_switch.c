@@ -225,9 +225,9 @@ void *host_reserve(uint64_t size, uint64_t align) {
 void host_release(void *at, uint64_t size) { free(at); }
 
 void host_memory_describe(char *out, size_t size) {
-    uint64_t game = (uint64_t)chunks_used * SWITCH_CHUNK, heap = heap_used(), idle = mallinfo().fordblks;
-    snprintf(out, size, "host footprint %llu MB: game %llu MB, heap %llu MB with %llu MB idle; %llu MB left; %u faults, the system lost the vector registers %u times, maybe %u more", (unsigned long long)(game + heap) >> 20, (unsigned long long)game >> 20, (unsigned long long)heap >> 20,
-             (unsigned long long)idle >> 20, (unsigned long long)heap_left() >> 20, faults, lost, doubted);
+    uint64_t game = (uint64_t)chunks_used * SWITCH_CHUNK, heap = heap_used();
+    snprintf(out, size, "host footprint %llu MB: game %llu MB, heap %llu MB; %llu MB left; %u faults, the system lost the vector registers %u times, maybe %u more", (unsigned long long)(game + heap) >> 20, (unsigned long long)game >> 20, (unsigned long long)heap >> 20,
+             (unsigned long long)heap_left() >> 20, faults, lost, doubted);
 }
 
 void switch_memory_describe(char *out, size_t size) {
