@@ -37,8 +37,9 @@ any name/
 
 - The game and its update must be **together**. If you have them in two folders, copy the files of the update over the files of
   the game and let them replace the old ones.
-- Leave `eboot.bin` as the dump made it. The port knows the places of this exact version by heart, so another one will not do. Its
-  SHA-256 is `31f3b0d120803878d10a7184d139c545de334394dd7dd6ca6058a7c995e484a7`.
+- Leave `eboot.bin` as the dump made it. The port knows the places of update **1.11** by heart, so another version will not do. It
+  does not matter which program made the dump: the build looks at the code of the game inside the file. A copy with the known fan
+  fix for the crash when a thrown thing hits somebody is fine too.
 
 The command checks all of this before it starts, and never changes your files.
 
@@ -170,14 +171,14 @@ tlou/
   venv/             Python, step 2
 ```
 
-The game is disc `CUSA00557` with update 1.11, both in one folder, decrypted. `eboot.bin` stays in its SELF wrapper. Check that it
-is the right one:
+The game is disc `CUSA00557` with update 1.11, both in one folder, decrypted. `eboot.bin` stays in its SELF wrapper. After step 2,
+check that it is the right one and that no file is missing:
 
 ```bash
-shasum -a 256 ../data/CUSA00557/eboot.bin
+../venv/bin/python tools/docker/game_folder.py files ../data/CUSA00557
 ```
 
-It must say `31f3b0d120803878d10a7184d139c545de334394dd7dd6ca6058a7c995e484a7`. With another file the build goes wrong.
+It says `Your game files are complete.` or what is wrong with them.
 
 Run every command below in the folder of the repository.
 

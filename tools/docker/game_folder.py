@@ -3,12 +3,15 @@ import hashlib
 import math
 import os
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+TOOLS = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(TOOLS), str(TOOLS.parent / "base" / "recomp")]
 from game import facts, load
+from image import PT_LOAD, PT_SCE_DYNLIBDATA, PT_SCE_RELRO, read_elf
 
 GB = 10 ** 9
 IMAGE_GB, WORK_GB, CARD_GB, MEMORY_GB = 5, 10, 29, 7
@@ -40,15 +43,30 @@ def folder_problems(folder: Path, discs: list[Path]) -> list[str]:
     return [f"there is no {EXECUTABLE} in it"]
 
 
+def program_sum(path: Path) -> str:
+    elf, segments, _ = read_elf(path)
+    whole = hashlib.sha256()
+    for segment in segments:
+        if segment.kind in (PT_LOAD, PT_SCE_RELRO, PT_SCE_DYNLIBDATA):
+            whole.update(elf[segment.offset:segment.offset + segment.file_size])
+    return whole.hexdigest()
+
+
 def executable_problems(path: Path) -> list[str]:
-    data = path.read_bytes()
-    if data[:4] == ELF_MARK:
+    with path.open("rb") as file:
+        mark = file.read(4)
+    if mark == ELF_MARK:
         return [f"{EXECUTABLE} was changed to a plain ELF file. Give it as the dump made it, in its SELF wrapper"]
-    if data[:4] not in SELF_MARKS:
+    if mark not in SELF_MARKS:
         return [f"{EXECUTABLE} is not a program of the PS4, or it is damaged"]
-    if hashlib.sha256(data).hexdigest() != ABOUT["EXECUTABLE_SUM"]:
-        return [f"{EXECUTABLE} is another one. It must be from {RIGHT}, decrypted, and nothing changed in it"]
-    return []
+    try:
+        known = program_sum(path) in ABOUT["EXECUTABLE_SUMS"].split()
+    except (ValueError, IndexError, struct.error):
+        return [f"{EXECUTABLE} is still encrypted, or it is damaged. Dump the game again, decrypted, on your own console"]
+    if known:
+        return []
+    return [f"{EXECUTABLE} is from another version of the game, or it was changed or damaged. The build needs {RIGHT}",
+            f'if you have only the disc or an older update, install update {ABOUT["UPDATE"]} on your console and dump the game again']
 
 
 def file_problems(disc: Path) -> list[str]:
@@ -103,10 +121,14 @@ def refuse(title: str, problems: list[str]) -> None:
         raise SystemExit(f"{title}\n  " + "\n  ".join(problems))
 
 
-def check(folder: Path, work: Path, out: Path) -> None:
+def check_files(folder: Path) -> None:
     discs = discs_in(folder)
     problems = folder_problems(folder, discs) if len(discs) != 1 else executable_problems(discs[0] / EXECUTABLE) + file_problems(discs[0])
     refuse("Something is wrong with the folder of your game:", problems + ['what it must hold: docs/building.md, "Your game files"'] if problems else [])
+
+
+def check(folder: Path, work: Path, out: Path) -> None:
+    check_files(folder)
     refuse("The build cannot start:", space_problems(work, out) + memory_problems())
     print("Your game files are complete, and there is room for the build.")
 
@@ -118,11 +140,15 @@ def main() -> None:
     checking.add_argument("folder", type=Path)
     checking.add_argument("work", type=Path)
     checking.add_argument("out", type=Path)
+    commands.add_parser("files").add_argument("folder", type=Path)
     finding = commands.add_parser("find")
     finding.add_argument("folder", type=Path)
     args = parser.parse_args()
     if args.command == "check":
         check(args.folder, args.work, args.out)
+    elif args.command == "files":
+        check_files(args.folder)
+        print("Your game files are complete.")
     else:
         print(discs_in(args.folder)[0])
 
