@@ -1,13 +1,13 @@
-#include "runtime.h"
+#include "sizes.h"
 
 #include <string.h>
 
 enum { MESH_RANGES = 0xF8, PAIR_USED = 0x01, NUMBERS = 0x04, PAIRS = 2, WHOLE = 100, LEAST = 25, FARTHEST = 255 };
-enum { ROOM_BITS = 14, ROOM = 1 << ROOM_BITS, FULL = ROOM / 4 * 3 };
+enum { ROOM_BITS = 14, ROOM = 1 << ROOM_BITS, FULL = ROOM / 4 * 3, SWEEP = 1800 };
 
 typedef u32 Bits __attribute__((vector_size(16), aligned(4)));
 
-typedef struct {
+typedef struct __attribute__((aligned(8))) {
     u32 percent, nearest;
 } Rule;
 
@@ -17,12 +17,14 @@ typedef struct {
     Bits now;
 } Kept;
 
-GuestFn f_0b79a20_original;
+GuestFn f_0b78e50_original, f_0b79a20_original;
 
 static const Bits SIGN = {0xA5, 0x5A, 0, 0}, SIGN_PLACE = {0xFF, 0xFF, 0xFF, 0xFF};
 static Kept kept[ROOM];
 static u32 kept_count;
+static Rule ruling = {WHOLE, 0};
 static bool shortened, busy;
+static u32 everywhere;
 
 static Rule rule_now(void) {
     u64 percent = option(SET_FAR_DETAILS), nearest = option(SET_HIDE_BEYOND);
@@ -86,7 +88,8 @@ static void ranges_change(u64 ranges, Rule rule) {
 }
 
 static void ranges_check(u64 ranges) {
-    Rule rule = rule_now();
+    Rule rule;
+    __atomic_load(&ruling, &rule, __ATOMIC_RELAXED);
     if (!LS16(ranges + PAIR_USED) || (rule.percent == WHOLE && !shortened)) return;
     if (same(*(const Bits *)(ranges + NUMBERS) & SIGN_PLACE, sign_of(rule))) return;
     while (__atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) host_yield();
@@ -94,8 +97,25 @@ static void ranges_check(u64 ranges) {
     __atomic_clear(&busy, __ATOMIC_RELEASE);
 }
 
-GUEST Ret f_0b79a20(u64 mesh, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+void vanish_frame(void) {
+    Rule now = rule_now();
+    bool other = now.percent != ruling.percent || now.nearest != ruling.nearest;
+    if (everywhere) --everywhere;
+    if (other && shortened) everywhere = SWEEP;
+    if (other) __atomic_store(&ruling, &now, __ATOMIC_RELAXED);
+}
+
+static void mesh_check(u64 mesh) {
     u64 ranges = LS64(mesh + MESH_RANGES);
     if (ranges) ranges_check(ranges);
+}
+
+GUEST Ret f_0b78e50(u64 mesh, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+    mesh_check(mesh);
+    __attribute__((musttail)) return f_0b78e50_original(mesh, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
+}
+
+GUEST Ret f_0b79a20(u64 mesh, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+    if (everywhere) mesh_check(mesh);
     __attribute__((musttail)) return f_0b79a20_original(mesh, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }

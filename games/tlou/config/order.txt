@@ -86,7 +86,7 @@ f_0b74860
 _Z9state_setRKN6AmdGpu4RegsERK4Pass
 f_0b752a0
 f_0bbed90
-f_0b78e50
+f_0b78e50_original
 f_0d754a0
 f_0d826b0
 f_0b74520
