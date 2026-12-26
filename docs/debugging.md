@@ -220,6 +220,9 @@ image layout, waits and memory are different, so an error there shows only on th
 `tools/mac/run.sh <name> [--seconds 90]` waits for its turn, watches memory and stops the game in time. Any setting of
 `base/platform/settings.h` goes in front of it. After `--` you can give another program and image.
 
+The usual picture is the one of the console, lighter than on the PS4. To compare with the PS4 or with numbers from before the steps
+of the menu, ask for the full one: `SHADOWS=3 DENSITY=2 DETAILS=3 MOTION_BLUR=1 FRAME_LIMIT=60`.
+
 ## Queues
 
 Everything heavy waits for its turn by itself: `tools/mac/queues.sh`. Runs have one queue, big builds, translation, shader

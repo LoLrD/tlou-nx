@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -15,21 +16,14 @@ extern "C" {
     X(GAME, GYRO_SPEED, NUMBER, "2", "How far the aim follows the turn: 1 low, 2 medium, 3 high") \
     X(GAME, SHAKE_BUTTON, TEXT, "none", "Button that shakes the controller as well, for games that ask for a shake: r3, l3, touch, none") \
     X(GAME, MENU, SWITCH, "1", "Settings over the game on L + R + Minus") \
-    X(PICTURE, FRAME_LIMIT, NUMBER, "60", "Most frames a second on the screen: 60, 30, 20") \
+    X(PICTURE, FRAME_LIMIT, NUMBER, "60", "Most frames a second on the screen: 60, 30") \
     X(PICTURE, SCENE_HEIGHT, NUMBER, "504", "Lines of the scene under signs and menus of 720 lines, for games that can change it: 720, 648, 576, 540, 504, 432") \
-    X(PICTURE, SHADOW_SIZE, NUMBER, "100", "Side of the shadow maps in percent of the size on the PS4, for games that can change it: 100, 75, 50") \
-    X(PICTURE, SHADOW_DISTANCE, NUMBER, "100", "How far the sun and the moon cast shadows in percent of the distance on the PS4, for games that can change it: 100, 50, 25") \
-    X(PICTURE, ANISOTROPY, NUMBER, "8", "Most samples along a texture seen at an angle: 1, 2, 4, 8") \
-    X(PICTURE, CORNER_SHADE, NUMBER, "3", "Size of the picture with the shade of corners, for games that can change it: 3 as on the PS4, 2 two thirds of its side, 1 half") \
-    X(PICTURE, CLOTH, NUMBER, "3", "Physics of hair and cloth, for games that can change it: 3 as on the PS4, 2 with longer steps, 1 with the longest") \
-    X(PICTURE, FAR_DETAILS, NUMBER, "100", "How far small things are drawn in percent of the distance on the PS4, but nothing nearer than HIDE_BEYOND is hidden, for games that can change it: 100, 75, 50") \
-    X(PICTURE, CROWD, NUMBER, "0", "Most passers-by at once, for games that can change it: 0 as many as the game wants, 45, 30") \
-    X(PICTURE, LATE_SHADOWS, SWITCH, "0", "Draw the shadow maps of the sun, the moon and the lamps in every second frame only, for games that can wait") \
-    X(PICTURE, LATE_PEOPLE, SWITCH, "0", "Give passers-by further than 20 m a new pose in every second frame only, for games that can wait") \
+    X(PICTURE, SHADOWS, NUMBER, "3", "Shadows, for games that gather them into steps: 3 as on the PS4, 2, 1 the lightest") \
+    X(PICTURE, DENSITY, NUMBER, "2", "Small things far away and passers-by, for games that gather settings into steps: 2 as on the PS4, 1 fewer") \
+    X(PICTURE, DETAILS, NUMBER, "3", "Hair, cloth, feet and textures at an angle, for games that gather them into steps: 3 as on the PS4, 2, 1 the lightest") \
     X(PICTURE, UPSCALER, NUMBER, "3", "How a scene smaller than the screen is stretched to it: 0 softly, 1 FSR without sharpening, 2 FSR, 3 MAKO") \
     X(PICTURE, ANTIALIASING, NUMBER, "1", "How the edges of the scene are smoothed, for games that can change it: 0 not at all, 1 as on the PS4, 2 SMAA") \
     X(PICTURE, MOTION_BLUR, SWITCH, "1", "Smear what moves fast, for games that can leave it out") \
-    X(PICTURE, FOOT_RAYS, SWITCH, "1", "Fit the feet of people to the ground on the screen with rays as on the PS4, off is faster and takes the ground of the physics") \
     X(SYSTEM, GAME_DATA, TEXT, "", "Folder with the game's files, its usual place when empty") \
     X(SYSTEM, GAME_USER, TEXT, "", "Folder for saves and caches, its usual place when empty") \
     X(SYSTEM, SMALL_FILE_CACHE, SWITCH, "1", "Let the game keep less of the files it read, for games that keep more than they need") \
@@ -98,6 +92,16 @@ extern "C" {
     X(SYSTEM, SQUEEZE_TARGETS, SWITCH, "0", "Switch: let the GPU keep the colour pictures the game draws into compressed, off when the picture has spots or squares") \
     X(SYSTEM, SKIP_LEVEL_FROM, NUMBER, "512", "Switch: compressed textures of this size and larger lose their top level, 0 keeps it") \
     X(DEBUG, RENDER, SWITCH, "1", "Draw the picture") \
+    X(DEBUG, SHADOW_SIZE, NUMBER, "100", "Side of the shadow maps in percent of the size on the PS4, for games that can change it: 100, 75, 50") \
+    X(DEBUG, SHADOW_DISTANCE, NUMBER, "100", "How far the sun and the moon cast shadows in percent of the distance on the PS4, for games that can change it: 100, 50, 25") \
+    X(DEBUG, CORNER_SHADE, NUMBER, "3", "Size of the picture with the shade of corners, for games that can change it: 3 as on the PS4, 2 two thirds of its side, 1 half") \
+    X(DEBUG, ANISOTROPY, NUMBER, "8", "Most samples along a texture seen at an angle: 1, 2, 4, 8") \
+    X(DEBUG, CLOTH, NUMBER, "3", "Physics of hair and cloth, for games that can change it: 3 as on the PS4, 2 with longer steps, 1 with the longest") \
+    X(DEBUG, FOOT_RAYS, SWITCH, "1", "Fit the feet of people to the ground on the screen with rays as on the PS4, off is faster and takes the ground of the physics") \
+    X(DEBUG, CROWD, NUMBER, "0", "Most passers-by at once, for games that can change it: 0 as many as the game wants, 45, 30") \
+    X(DEBUG, FAR_DETAILS, NUMBER, "100", "How far small things are drawn in percent of the distance on the PS4, but nothing nearer than HIDE_BEYOND is hidden, for games that can change it: 100, 75, 50") \
+    X(DEBUG, LATE_PEOPLE, SWITCH, "0", "Give passers-by further than 20 m a new pose in every second frame only, for games that can wait") \
+    X(DEBUG, LATE_SHADOWS, SWITCH, "0", "Draw the shadow maps of the sun, the moon and the lamps in every second frame only, for games that can wait") \
     X(DEBUG, STOP_ON_INT, SWITCH, "1", "Stop after a failed check of the game") \
     X(DEBUG, HEARTBEAT_SECONDS, NUMBER, "5", "Seconds between reports on memory and threads") \
     X(DEBUG, PRINT_EVERY, NUMBER, "300", "Switch: frames between reports on the renderer") \
@@ -143,13 +147,27 @@ typedef struct {
     const char *value;
 } GameSetting;
 
+enum { SETTING_PARTS = 3, SETTING_STEPS = 3 };
+
+typedef struct {
+    Setting step;
+    uint32_t count;
+    Setting parts[SETTING_PARTS];
+    struct {
+        const char *step, *parts[SETTING_PARTS];
+    } levels[SETTING_STEPS];
+} SettingGroup;
+
 extern const GameSetting game_settings[];
 extern const uint32_t game_setting_count;
+extern const SettingGroup setting_groups[];
+extern const uint32_t setting_group_count;
 
 void settings_start(void);
 void setting_set(Setting setting, const char *value);
 void setting_try(Setting setting, const char *value);
 const char *setting_name(Setting setting);
+bool setting_mixed(Setting step);
 uint64_t option(Setting setting);
 const char *option_text(Setting setting);
 

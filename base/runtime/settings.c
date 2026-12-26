@@ -37,10 +37,32 @@ static struct {
 } chosen[SETTING_COUNT];
 static bool started;
 
+static const char *value_now(Setting setting);
+
+static const SettingGroup *group_led_by(Setting step) {
+    for (u32 k = 0; k < setting_group_count; ++k)
+        if (setting_groups[k].step == step) return &setting_groups[k];
+    return NULL;
+}
+
+static const char *part_usual(const SettingGroup *group, u32 part) {
+    for (u32 k = 0; k < SETTING_STEPS && group->levels[k].step; ++k)
+        if (!strcmp(group->levels[k].step, value_now(group->step))) return group->levels[k].parts[part];
+    return settings[group->parts[part]].value;
+}
+
 static const char *setting_usual(Setting setting) {
+    for (const SettingGroup *group = setting_groups; group < setting_groups + setting_group_count; ++group)
+        for (u32 k = 0; k < group->count; ++k)
+            if (group->parts[k] == setting) return part_usual(group, k);
     for (u32 k = 0; k < game_setting_count; ++k)
         if (game_settings[k].setting == setting) return game_settings[k].value;
     return settings[setting].value;
+}
+
+static const char *value_now(Setting setting) {
+    const char *text = __atomic_load_n(&chosen[setting].value, __ATOMIC_ACQUIRE);
+    return text && *text ? text : setting_usual(setting);
 }
 
 static u64 number_of(Setting setting, const char *value) { return strtoull(value && *value ? value : setting_usual(setting), NULL, 0); }
@@ -48,6 +70,8 @@ static u64 number_of(Setting setting, const char *value) { return strtoull(value
 static void setting_choose(Setting setting, const char *value) {
     __atomic_store_n(&chosen[setting].value, value, __ATOMIC_RELEASE);
     __atomic_store_n(&chosen[setting].number, number_of(setting, value), __ATOMIC_RELEASE);
+    const SettingGroup *group = group_led_by(setting);
+    for (u32 k = 0; group && k < group->count; ++k) setting_choose(group->parts[k], chosen[group->parts[k]].value);
 }
 
 static const char *key_of(Setting setting, char *out) {
@@ -101,20 +125,32 @@ void settings_start(void) {
 
 const char *setting_name(Setting setting) { return settings[setting].name; }
 
-void setting_try(Setting setting, const char *value) { setting_choose(setting, value); }
+bool setting_mixed(Setting step) {
+    const SettingGroup *group = group_led_by(step);
+    for (u32 k = 0; group && k < group->count; ++k)
+        if (strcmp(value_now(group->parts[k]), setting_usual(group->parts[k]))) return true;
+    return false;
+}
+
+void setting_try(Setting setting, const char *value) {
+    const SettingGroup *group = group_led_by(setting);
+    for (u32 k = 0; group && k < group->count; ++k) setting_choose(group->parts[k], NULL);
+    setting_choose(setting, value);
+}
 
 void setting_set(Setting setting, const char *value) {
     const char *path = host_settings_file();
+    const SettingGroup *group = group_led_by(setting);
     setting_try(setting, value);
     say("setting %s = %s from the menu", settings[setting].name, value);
     char *text = setting_put(file_text(path), setting, value);
+    for (u32 k = 0; group && k < group->count; ++k) text = setting_put(text, group->parts[k], setting_usual(group->parts[k]));
     if (!toml_write(path, text)) say("%s was not written", path);
     free(text);
 }
 
 const char *option_text(Setting setting) {
-    const char *text = __atomic_load_n(&chosen[setting].value, __ATOMIC_ACQUIRE);
-    if (!text || !*text) text = setting_usual(setting);
+    const char *text = value_now(setting);
     return *text ? text : NULL;
 }
 

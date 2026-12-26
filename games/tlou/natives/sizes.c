@@ -8,7 +8,7 @@
 
 enum { COLOURS = 182, COLOUR = 0x58, COLOUR_SIZE = 0x44, DEPTHS = 26, DEPTH = 0x60, DEPTH_SIZE = 0x4C, SIZE_BYTES = 12, DEPTHS_AT = COLOURS * COLOUR, FIELDS_AT = 0x7A44, FIELDS = 12, TABLE = 0x7A58 };
 enum { TARGETS = 0x17A1290, ADDRESS_HIGH = 0x3F, PITCH_SHIFT = 13, PITCH_MASK = 0x3FFF };
-enum { HEAPS = 0x1512C28, HEAP_COUNT = 0x44, HEAP_STATE = 0x50, SCREEN_DEPTH = 0x19, SETS = 7, STEPS = 256 };
+enum { HEAPS = 0x1512C28, HEAP_COUNT = 0x44, HEAP_STATE = 0x50, SCREEN_DEPTH = 0x19, SETS = 4, STEPS = 256 };
 
 typedef struct {
     u64 position, end, start, flags;
@@ -19,7 +19,7 @@ typedef struct {
 } Places;
 
 typedef struct {
-    u64 shadow, corner;
+    u64 step;
     u8 table[TABLE];
 } Set;
 
@@ -72,10 +72,8 @@ GUEST Ret f_0abcfa0(u64 targets, u64 heap, u64 out, u64 target, u64 width, u64 h
 }
 
 static void sizes_choose(u32 which) {
-    static const char *const kinds[SETS - 1][2] = {{"100", "3"}, {"75", "3"}, {"50", "3"}, {"100", "2"}, {"100", "1"}, {"50", "1"}};
-    bool own = which == SETS - 1;
-    setting_try(SET_SHADOW_SIZE, own ? measure_own(SET_SHADOW_SIZE) : kinds[which][0]);
-    setting_try(SET_CORNER_SHADE, own ? measure_own(SET_CORNER_SHADE) : kinds[which][1]);
+    static const char *const steps[SETS - 1] = {"3", "2", "1"};
+    setting_try(SET_SHADOWS, which < SETS - 1 ? steps[which] : measure_own(SET_SHADOWS));
 }
 
 static void entries_take(const Set *from, u32 at, u32 count, u32 bytes, u32 size_at) {
@@ -87,10 +85,10 @@ static void entries_take(const Set *from, u32 at, u32 count, u32 bytes, u32 size
 
 void sizes_changed(void) {
     if (!sets) return scene_again();
-    u64 shadow = option(SET_SHADOW_SIZE), corner = option(SET_CORNER_SHADE);
+    u64 step = option(SET_SHADOWS);
     u32 which = 0;
-    while (which < SETS && (sets[which].shadow != shadow || sets[which].corner != corner)) ++which;
-    if (which == SETS) stop("no targets were made for shadows of %llu %% and the corner shade %llu", shadow, corner);
+    while (which < SETS && sets[which].step != step) ++which;
+    if (which == SETS) stop("no targets were made for the shadows of step %llu", step);
     entries_take(&sets[which], 0, COLOURS, COLOUR, COLOUR_SIZE);
     entries_take(&sets[which], DEPTHS_AT, DEPTHS, DEPTH, DEPTH_SIZE);
     memcpy((void *)(table + FIELDS_AT), sets[which].table + FIELDS_AT, FIELDS);
@@ -132,7 +130,7 @@ GUEST Ret f_0ad4210(u64 targets, u64 heap, u64 rdx, u64 rcx, u64 r8, u64 r9, u64
         shadows_shrink(targets);
         made = f_0ad4210_original(targets, heap, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
         if (first) places_keep(&last);
-        sets[which].shadow = option(SET_SHADOW_SIZE), sets[which].corner = option(SET_CORNER_SHADE);
+        sets[which].step = option(SET_SHADOWS);
         memcpy(sets[which].table, (void *)targets, TABLE);
     }
     sizes_end(&last);

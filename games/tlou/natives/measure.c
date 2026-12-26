@@ -23,15 +23,10 @@ static void small_ones_changed(void) {
 
 const MeasuredSetting measured_settings[] = {
     {SET_EXTRA_WORK, "0", {"3000"}, NULL, EVERYWHERE | ROAD | NO_PICTURE},
-    {SET_CLOTH, "3", {"2", "1"}, cloth_changed, MOVING},
-    {SET_CORNER_SHADE, "3", {"2", "1"}, sizes_changed, EVERYWHERE | ROAD},
-    {SET_SHADOW_SIZE, "100", {"75", "50"}, sizes_changed, EVERYWHERE | ROAD},
-    {SET_ANISOTROPY, "8", {"4", "1"}, NULL, EVERYWHERE},
-    {SET_SHADOW_DISTANCE, "100", {"50", "25"}, NULL, STREET | ROAD},
-    {SET_LATE_SHADOWS, "0", {"1"}, NULL, STREET | ROAD},
-    {SET_LATE_PEOPLE, "0", {"1"}, NULL, STREET},
-    {SET_FAR_DETAILS, "100", {"75", "50"}, NULL, STREET | ROAD},
-    {SET_MOTION_BLUR, "1", {"0"}, NULL, EVERYWHERE},
+    {SET_SHADOWS, "1", {"2", "3"}, sizes_changed, EVERYWHERE | ROAD},
+    {SET_DENSITY, "1", {"2"}, NULL, STREET | ROAD},
+    {SET_DETAILS, "1", {"2", "3"}, cloth_changed, EVERYWHERE | ROAD},
+    {SET_MOTION_BLUR, "0", {"1"}, NULL, EVERYWHERE},
     {SET_ANTIALIASING, "1", {"2", "0"}, NULL, EVERYWHERE | ROAD},
     {SET_IDLE_SLEEP, "1", {"0"}, NULL, EVERYWHERE | ROAD | NO_PICTURE},
     {SET_SKIP_UNREAD, "1", {"0"}, NULL, EVERYWHERE | NO_PICTURE},
@@ -54,7 +49,6 @@ const MeasuredSetting measured_settings[] = {
     {SET_CLEAN_ONCE, "1", {"0"}, NULL, STREET | ROAD | NO_PICTURE},
     {SET_REST_PICTURES, "1", {"0"}, NULL, STREET | ROAD | NO_PICTURE},
     {SET_SHORT_COPIES, "1", {"0"}, NULL, STREET | NO_PICTURE},
-    {SET_FOOT_RAYS, "1", {"0", "1", "0"}, NULL, ROAD | NO_PICTURE},
     {SET_UPSCALER, "3", {"2", "1", "0"}, NULL, SIZES},
     {SET_SCENE_HEIGHT, "504", {"720", "648", "576", "540", "432"}, NULL, SIZES},
 };
