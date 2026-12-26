@@ -91,8 +91,13 @@ does not find there; everything else in it stays as it is. An environment variab
 
 A setting nobody changed stands there as a comment, `# frame_limit = 60`, so a new usual value of the port takes effect by itself
 and the comment follows it. A line without the `#` counts. The menu takes the `#` away when it changes a setting and puts it back
-with the usual value. The journal starts with everything that differs from the usual, and says whether it came from the file or
-the environment.
+with the usual value.
+
+Several settings can stand behind one step of the menu. `setting_groups` of the game says which value every part takes at every
+step. The parts are in `[debug]`, and a line for one of them in the file wins over the step. Choosing a step in the menu takes
+such lines out; while the parts agree with no step the menu calls them its own.
+
+The journal starts with everything that differs from the usual, and says whether it came from the file or the environment.
 
 A risky change goes in with a line in this list as its switch. When it has proved itself the switch is deleted; when it has
 lost, the code is.
@@ -102,12 +107,12 @@ lost, the code is.
 L + R + Minus opens the settings over the running game. The game sees a released pad until the menu is closed and every button
 is up. `menu = false` in the file turns the menu off.
 
-One entry is one record: page, setting, name and hint in two languages, choices, whether it waits for a restart, and a function
-to call after a change when the code does not read the setting every time. Common entries are in `base/menu/items.c`, those of a
+One entry is one record: page, setting, name and hint in two languages, choices, whether it waits for a restart, a function that
+says when the entry has nothing to change, and one to call after a change when the code does not read the setting every time. Common entries are in `base/menu/items.c`, those of a
 game in `games/<name>/natives/menu.c`:
 
 ```c
-{PAGE_PICTURE, SET_NEW_THING, {"New thing", "Новое"}, {"What it does.", "Что оно делает."}, OFF_ON, false, NULL},
+{PAGE_PICTURE, SET_NEW_THING, {"New thing", "Новое"}, {"What it does.", "Что оно делает."}, OFF_ON, false, NULL, NULL},
 ```
 
 A choice goes to the file at once and changes one value there. Switches of risky changes are for the file only, not for the menu.

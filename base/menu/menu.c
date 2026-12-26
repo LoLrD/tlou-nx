@@ -7,7 +7,7 @@
 
 enum { LEFT_X = 40, WIDTH = 896, RIGHT_X = WIDTH - LEFT_X };
 enum { TAB_SIZE = 30, TAB_LINE = 50, TAB_GAP = 36, TAB_END = 66 };
-enum { FEWEST_ROWS = 3, ROWS = 7, ROW_TOP = 84, ROW_HEIGHT = 46, ROW_SIZE = 26, ROW_LINE = 32 };
+enum { FEWEST_ROWS = 3, ROWS = 9, ROW_TOP = 84, ROW_HEIGHT = 46, ROW_SIZE = 26, ROW_LINE = 32 };
 enum { ABOUT_LINE = 34, ABOUT_SIZE = 22, KEYS_LINE = 118, KEYS_SIZE = 20, ABOUT_HEIGHT = 140 };
 enum { BACK = 0xEB110E0Cu, BAND = 0xF2262A2Cu, RULE = 0xFF363A3Cu, ACCENT = 0xFF5AB4E8u, TEXT = 0xFFE0E8ECu, DIM = 0xFF8A9296u };
 enum { UP = 0x10, RIGHT = 0x20, DOWN = 0x40, LEFT = 0x80, L1 = 0x400, R1 = 0x800, CIRCLE = 0x2000, CROSS = 0x4000, OPTIONS = 8, TOUCH = 0x100000 };
@@ -24,9 +24,10 @@ static bool russian;
 static Canvas canvas = {NULL, WIDTH, 0};
 static Panel panel = {(SCREEN_WIDTH - WIDTH) / 2, 0, WIDTH, 0, 0, NULL};
 
-static const Words page_names[PAGES] = {{"Game", "Игра"}, {"Picture", "Картинка"}};
+static const Words page_names[PAGES] = {{"Picture", "Картинка"}, {"Controls", "Управление"}};
 static const Words after_restart = {"Takes effect after a restart.", "Подействует после перезапуска игры."};
 static const Words keys = {"A  change      B  close", "A  изменить      B  закрыть"}, page_keys = {"      L  R  page", "      L  R  страница"};
+static const Words mixed = {"Own", "Своё"};
 
 static const char *words(Words both) { return russian ? both.russian : both.english; }
 
@@ -59,7 +60,10 @@ static bool one_page(void) {
 
 static const char *value_of(const MenuItem *item) { return option_text(item->setting) ?: ""; }
 
+static bool idle(const MenuItem *item) { return item->idle && item->idle(); }
+
 static const Choice *choice_of(const MenuItem *item) {
+    if (setting_mixed(item->setting)) return NULL;
     for (const Choice *choice = item->choices; choice->value; ++choice)
         if (!strcmp(choice->value, value_of(item))) return choice;
     return NULL;
@@ -78,12 +82,17 @@ static void tabs_draw(void) {
     }
 }
 
-static void value_draw(const MenuItem *item, u32 baseline, bool chosen) {
+static const char *value_text(const MenuItem *item) {
     const Choice *choice = choice_of(item);
-    const char *text = choice && choice->name.english ? words(choice->name) : value_of(item);
+    if (choice && choice->name.english) return words(choice->name);
+    return setting_mixed(item->setting) ? words(mixed) : value_of(item);
+}
+
+static void value_draw(const MenuItem *item, u32 baseline, bool chosen) {
+    const char *text = value_text(item);
     u32 arrow = text_width(ROW_SIZE, "‹") + 12, x = RIGHT_X - arrow - text_width(ROW_SIZE, text);
-    canvas_text(&canvas, x, baseline, ROW_SIZE, chosen ? ACCENT : TEXT, text);
-    if (!chosen) return;
+    canvas_text(&canvas, x, baseline, ROW_SIZE, idle(item) ? DIM : chosen ? ACCENT : TEXT, text);
+    if (!chosen || idle(item)) return;
     canvas_text(&canvas, x - arrow, baseline, ROW_SIZE, ACCENT, "‹");
     canvas_text(&canvas, RIGHT_X - arrow + 12, baseline, ROW_SIZE, ACCENT, "›");
 }
@@ -93,7 +102,7 @@ static void row_draw(const MenuItem *item, u32 y, bool chosen) {
         canvas_fill(&canvas, 0, y, WIDTH, ROW_HEIGHT, BAND);
         canvas_fill(&canvas, 0, y, 4, ROW_HEIGHT, ACCENT);
     }
-    u32 width = canvas_text(&canvas, LEFT_X, y + ROW_LINE, ROW_SIZE, TEXT, words(item->name));
+    u32 width = canvas_text(&canvas, LEFT_X, y + ROW_LINE, ROW_SIZE, idle(item) ? DIM : TEXT, words(item->name));
     if (waits_restart(item)) canvas_text(&canvas, LEFT_X + width + 10, y + ROW_LINE, ROW_SIZE, ACCENT, "*");
     value_draw(item, y + ROW_LINE, chosen);
 }
@@ -111,6 +120,7 @@ static void about_draw(void) {
     if (item->restart) canvas_text(&canvas, LEFT_X, y, ABOUT_SIZE, ACCENT, words(after_restart));
     u32 width = canvas_text(&canvas, LEFT_X, about_top + KEYS_LINE, KEYS_SIZE, DIM, words(keys));
     if (!one_page()) canvas_text(&canvas, LEFT_X + width, about_top + KEYS_LINE, KEYS_SIZE, DIM, words(page_keys));
+    if (page == PAGE_PICTURE) canvas_text(&canvas, RIGHT_X - text_width(KEYS_SIZE, words(game_note)), about_top + KEYS_LINE, KEYS_SIZE, DIM, words(game_note));
 }
 
 void panel_drawn(Panel *drawn, u64 began) {
@@ -135,6 +145,7 @@ static void row_move(u32 by) { rows[page] = (rows[page] + by) % item_count(page)
 
 static void value_step(i32 by) {
     const MenuItem *item = item_at(page, rows[page]);
+    if (idle(item)) return;
     const Choice *now = choice_of(item);
     i32 count = 0;
     while (item->choices[count].value) ++count;

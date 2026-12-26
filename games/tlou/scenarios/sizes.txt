@@ -1,1 +1,1 @@
-60:l1,60:r1,60:touch,62:r1,64-124/10:right,126-166/2:right,170:cross
+60:l1,60:r1,60:touch,64-124/10:right,126-166/2:right,170:cross

@@ -12,7 +12,7 @@ typedef struct {
     Words name;
 } Choice;
 
-typedef enum { PAGE_GAME, PAGE_PICTURE, PAGES } Page;
+typedef enum { PAGE_PICTURE, PAGE_CONTROLS, PAGES } Page;
 
 typedef struct {
     Page page;
@@ -20,14 +20,16 @@ typedef struct {
     Words name, about;
     const Choice *choices;
     bool restart;
+    bool (*idle)(void);
     void (*changed)(void);
 } MenuItem;
 
 #define CHOICES(...) (const Choice[]) { __VA_ARGS__, {0} }
-#define OFF_ON CHOICES({"0", {"Off", "Выкл."}}, {"1", {"On", "Вкл."}})
+#define OFF_ON CHOICES({"0", {"Off", "Выкл"}}, {"1", {"On", "Вкл"}})
 
 extern const MenuItem base_items[], game_items[];
 extern const u32 base_item_count, game_item_count;
+extern const Words game_note;
 
 void menu_frame(void);
 void icons_changed(void);
