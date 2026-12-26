@@ -139,6 +139,10 @@ images, samplers and buffers that fit what the code does with them. The kind of 
 channels of a written image matter to the translator; sizes and addresses do not. A shader no level draws is marked rare: its programs
 stay on the card until somebody draws them.
 
+Keep every record a run wrote, on the Mac or on the console, in `../shader-records/<name>` beside the port, or in the folder `MET`
+names. After packing, `pack.sh` looks for each of them in the set the way the console does and says no when one is not there, with the
+reason: either the list of states misses something or the set is of another translator.
+
 For The Last of Us the list comes from:
 
 - `effects.py` and `pak.py`, the packages of the levels: the techniques of every effect with their code;

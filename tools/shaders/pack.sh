@@ -42,3 +42,9 @@ if [ -n "${UAM_FLAGS:-}" ]; then
   ln -sfn ../shaders/cache "$PACKS/cache"
 fi
 nice -n 10 out/tools/pack "$PACKS" "${PACKERS:-4}" "$RECORDED" "$FORESEEN" "${SHADER_LEVELS:-}" "$GAME_FOLDER/shaders" whole
+MET="${MET:-$ROOT/../shader-records/$GAME}"
+if [ -d "$MET" ]; then
+  nice -n 10 out/tools/met "$PACKS/all.bin" "$MET" "${PACKERS:-4}"
+else
+  echo "not checked against the states met in the game: no $MET"
+fi
