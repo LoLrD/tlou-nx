@@ -73,7 +73,7 @@ After the first six it says for the first time what it thinks: `needed` after th
 runs play only these. `changed COMMIT` asks what the files changed since that commit can break and plays only those runs: the table is
 `CHANGED` in `verdict.py`, a file it does not know asks for all that look at the code. The stand is built again only when something in it changed.
 `quick` is for the minutes before a build goes to the console: the marks of the build and its shaders, the first pictures, the menu and the first room.
-A run stops by itself when it has seen enough: `run.sh NAME --mark "a line" --more 40` stops 40 seconds after the line comes.
+`LASTS=300` lets every run go on for 300 seconds. A run stops by itself when it has seen enough: `run.sh NAME --mark "a line" --more 40` stops 40 seconds after the line comes.
 The stand counts memory as the console does: everything the port, the game and deko3d ask the heap for, and every 2 MB of the game somebody
 touched. Both live in 3093 MB, `STAND_MEMORY_MB` changes it, and the port stops with the line of the console when they meet.
 `STAND_SPARE_MB=4000` tells the port that there is no room to spare, though there is: it then waits before every new block of pictures.

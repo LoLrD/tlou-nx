@@ -58,6 +58,7 @@ play() {
   read -r scenario seconds library settings <<< "$(asked "$run")"
   settings="$GAME_FOLDER/scenarios/$settings.env"
   IFS=$'\n' read -r -d '' -a enough < <(python3 tools/stand/verdict.py stop-after "$run" "$GAME_FOLDER/scenarios/$scenario.stages") || true
+  [ -z "${LASTS:-}" ] || seconds="$LASTS" enough=()
   rm -rf "$folder" "out/runs/$NAME-$run"
   mkdir -p "$folder/player"
   case "$run" in
