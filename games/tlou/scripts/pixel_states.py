@@ -7,6 +7,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
+from itertools import product
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -115,16 +116,18 @@ class Pixels:
             for key, several in new.items():
                 own[key] |= several
 
-    def kind_of(self, code: bytes, name: str) -> tuple[int, int]:
+    def kinds_of(self, code: bytes, name: str) -> list[tuple[int, int]]:
         if name in ENGINE:
-            return ENGINE[name]
-        kinds = {kind for own, kind in self.bound[code] if own == name} or self.usual[name]
-        return KINDS[min(kinds, default=1)]
+            return [ENGINE[name]]
+        kinds = {kind for own, kind in self.bound[code] if own == name} or self.usual[name] or {1}
+        return [KINDS[kind] for kind in sorted(kinds)]
 
-    def images(self, code: bytes) -> Images:
-        kinds = {at: self.kind_of(code, name) for at, name in sorted(self.names[code])}
-        told = kinds if CUBE in kinds.values() else {at: kind for at, kind in kinds.items() if kind != PLAIN}
-        return tuple(Stream(place(0, at), *kind) for at, kind in told.items())
+    def images(self, code: bytes) -> Iterator[Images]:
+        places = sorted(self.names[code])
+        for several in product(*(self.kinds_of(code, name) for _, name in places)):
+            kinds = {at: kind for (at, _), kind in zip(places, several)}
+            told = kinds if CUBE in several else {at: kind for at, kind in kinds.items() if kind != PLAIN}
+            yield tuple(Stream(place(0, at), *kind) for at, kind in told.items())
 
 
 def pixels_of(path: Path) -> Pixels:
@@ -157,7 +160,7 @@ def main() -> int:
     args = parser.parse_args()
     pixels = game_pixels(args.game)
     for code, hashes in sorted(pixels.hashes.items(), key=lambda pair: min(pair[1])):
-        images = [f"{image.slot >> 12 & 0xFFF}:{image.format >> 28}" for image in pixels.images(code)]
+        images = [",".join(f"{image.slot >> 12 & 0xFFF}:{image.format >> 28}" for image in streams) for streams in pixels.images(code)]
         for shader in sorted(hashes):
             print(f"{shader:016x}", *sorted(map(said, pixels.runtimes[code])), "|", *images)
     return 0

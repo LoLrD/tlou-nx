@@ -49,8 +49,8 @@ def vertex_states(shader: Shader, layouts: set[Layout]) -> list[State]:
 
 
 def pixel_states(shader: Shader, pixels: Pixels) -> list[State]:
-    images = pixels.images(shader.code) + constants(shader)
-    return [State(PIXEL, NO_USER, b"", runtime, images) for runtime in sorted(pixels.runtimes[shader.code])]
+    streams = [images + constants(shader) for images in pixels.images(shader.code)]
+    return [State(PIXEL, NO_USER, b"", runtime, several) for several in streams for runtime in sorted(pixels.runtimes[shader.code])]
 
 
 def level_programs(game: Path, paths: list[Path]) -> Iterator[Program]:
