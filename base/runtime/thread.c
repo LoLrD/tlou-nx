@@ -308,6 +308,22 @@ static bool take_for(u32 *word, u64 ns) {
     return true;
 }
 
+static bool taken_while_looking(u32 *word, u64 ns) {
+    if (!ns) return false;
+    for (u64 end = host_now() + ns; host_now() < end;) {
+        u32 seen = 0;
+        if (!__atomic_load_n(word, __ATOMIC_RELAXED) && __atomic_compare_exchange_n(word, &seen, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return true;
+        __asm__ volatile("yield");
+    }
+    return false;
+}
+
+static void lock_take_looking(u32 *word) {
+    u32 seen = 0;
+    if (__atomic_compare_exchange_n(word, &seen, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
+    if (!taken_while_looking(word, option(SET_LOCK_LOOKS_NS))) lock_take(word);
+}
+
 static i32 mutex_lock(Mutex **slot, u64 ns, bool try) {
     Mutex *mutex = mutex_of(slot);
     u32 self = thread_current()->id;
@@ -319,6 +335,8 @@ static i32 mutex_lock(Mutex **slot, u64 ns, bool try) {
     if (try) {
         u32 seen = 0;
         if (!__atomic_compare_exchange_n(&mutex->word, &seen, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return GUEST_EBUSY;
+    } else if (ns == HOST_FOREVER && mutex->kind == KIND_ADAPTIVE) {
+        lock_take_looking(&mutex->word);
     } else if (ns == HOST_FOREVER) {
         lock_take(&mutex->word);
     } else if (!take_for(&mutex->word, ns)) {
