@@ -6,7 +6,7 @@
 
 enum { STACK = 64 << 10, LOOK_NS = 1000000, STOPPED_NS = 100000000, WATCHED_NS = 2000000000 };
 
-static uint32_t stops, bell, movies, held;
+static uint32_t stops, movies, held;
 static uint64_t left_at, seen_at;
 static bool away, unstopped, resumed;
 static Mutex mode_lock;
@@ -20,8 +20,6 @@ static void focus_changed(void) {
     bool left = !host_focused();
     left_at = seen_at = left ? host_now() : 0;
     resumed = false;
-    __atomic_fetch_add(&bell, 1, __ATOMIC_RELEASE);
-    host_wake(&bell, true);
     tell(left ? "the game is not in front" : "the game is in front");
 }
 
@@ -122,9 +120,4 @@ void switch_applet_start(void) {
 
 bool host_docked(void) { return appletGetOperationMode() == AppletOperationMode_Console; }
 bool host_focused(void) { return appletGetFocusState() == AppletFocusState_InFocus; }
-bool host_focus_wait(uint64_t ns) {
-    uint32_t seen = __atomic_load_n(&bell, __ATOMIC_ACQUIRE);
-    if (!host_focused()) host_wait(&bell, seen, ns);
-    return host_focused();
-}
 uint32_t host_stops(void) { return __atomic_load_n(&stops, __ATOMIC_ACQUIRE); }

@@ -189,7 +189,6 @@ void host_rumble(const HostRumble *left, const HostRumble *right) {
     (void)right;
 }
 bool host_focused(void) { return true; }
-bool host_focus_wait(uint64_t ns) { return true; }
 uint32_t host_stops(void) { return 0; }
 int32_t host_language(void) { return 1; }
 bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool real) {
