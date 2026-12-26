@@ -5,7 +5,7 @@ f_0c87c10
 armDCacheClean_L0
 svcSendSyncRequest
 svcSignalToAddress
-f_0b79a20
+f_0b79a20_original
 _malloc_r
 memmove
 f_0b74860_original

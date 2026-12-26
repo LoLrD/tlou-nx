@@ -19,7 +19,7 @@ extern "C" {
     X(PICTURE, FRAME_COUNTER, SWITCH, "0", "Frame rate in the corner of the screen") \
     X(PICTURE, CORNER_SHADE, NUMBER, "3", "Size of the picture with the shade of corners, for games that can change it: 3 as on the PS4, 2 two thirds of its side, 1 half") \
     X(PICTURE, CLOTH, NUMBER, "3", "Physics of hair and cloth, for games that can change it: 3 as on the PS4, 2 with longer steps, 1 with the longest") \
-    X(PICTURE, FAR_DETAILS, NUMBER, "100", "How far small things are drawn in percent of the distance on the PS4, for games that can change it: 100, 75, 50") \
+    X(PICTURE, FAR_DETAILS, NUMBER, "100", "How far small things are drawn in percent of the distance on the PS4, but nothing nearer than HIDE_BEYOND is hidden, for games that can change it: 100, 75, 50") \
     X(PICTURE, CROWD, NUMBER, "0", "Most passers-by at once, for games that can change it: 0 as many as the game wants, 45, 30") \
     X(PICTURE, LATE_SHADOWS, SWITCH, "0", "Draw the shadow maps of the sun, the moon and the lamps in every second frame only, for games that can wait") \
     X(PICTURE, LATE_PEOPLE, SWITCH, "0", "Give passers-by further than 20 m a new pose in every second frame only, for games that can wait") \
@@ -110,6 +110,7 @@ extern "C" {
     X(DEBUG, ARGUMENTS, TEXT, "", "Command line of the game, words with spaces between them") \
     X(DEBUG, TRACE_FILES, SWITCH, "0", "Print every file the game opens") \
     X(DEBUG, TRACE_MEMORY, SWITCH, "0", "Print every memory request of the game") \
+    X(DEBUG, HIDE_BEYOND, NUMBER, "50", "Metres within which FAR_DETAILS hides nothing that the PS4 shows there") \
     X(MAC, SOUND_FILE, TEXT, "", "File for the sound of the main port") \
     X(MAC, SHOT_FOLDER, TEXT, "", "Folder for pictures, set by tools/mac/run_guard.py") \
     X(MAC, SHOT_EVERY, NUMBER, "0", "Save every so many frames as a picture") \

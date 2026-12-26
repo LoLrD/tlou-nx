@@ -1,7 +1,6 @@
 #include "runtime.h"
 #include "sizes.h"
 
-enum { OPTIONS = 0x181A770, DETAILS = 0x38C, DETAILS_OF_THE_GAME = 0x398 };
 enum { REPORT_FRAMES = 600 };
 enum { FRAME_SETTINGS = 0xE0, SUN_SHADOWS = 0xF0, SUN_NEAR = 0x3A8, SUN_FAR = 0x3AC };
 
@@ -22,8 +21,6 @@ static void crowd_report(u64 rsp, Thread *c) {
 
 GUEST Ret f_0007830(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     Ret done = f_0007830_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
-    u64 options = (u64)game_image() + OPTIONS;
-    *(float *)(options + DETAILS) = *(const float *)(options + DETAILS_OF_THE_GAME) * part(SET_FAR_DETAILS, 100);
     crowd_report(rsp, c);
     return done;
 }
