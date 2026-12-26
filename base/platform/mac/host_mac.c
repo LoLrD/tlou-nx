@@ -184,7 +184,10 @@ bool host_turning(float *left, float *up) {
     (void)up;
     return false;
 }
-void host_rumble(HostRumble wanted) { (void)wanted; }
+void host_rumble(const HostRumble *left, const HostRumble *right) {
+    (void)left;
+    (void)right;
+}
 bool host_focused(void) { return true; }
 int32_t host_language(void) { return 1; }
 bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool real) {

@@ -320,7 +320,7 @@ int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at) {
 
 _Noreturn void host_abort(void) {
     char text[512];
-    host_rumble((HostRumble){0});
+    host_rumble(&(HostRumble){0}, &(HostRumble){0});
     switch_memory_describe(text, sizeof text - 1);
     strcat(text, "\n");
     host_log(text, strlen(text));

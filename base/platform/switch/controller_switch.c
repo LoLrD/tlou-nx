@@ -41,22 +41,29 @@ static void tell(const char *what, const Controller *controller, Result result) 
         if (kinds[kind].style == controller->style) host_log(text, (size_t)snprintf(text, sizeof text, "%s of %s: %#x\n", what, kinds[kind].name, result));
 }
 
-void host_rumble(HostRumble wanted) {
+static bool silent(const HostRumble *hand) { return hand->low <= 0 && hand->high <= 0; }
+
+static HidVibrationValue fitted(const HostRumble *low, const HostRumble *high) {
+    float whole = fmaxf(1, low->low + high->high);
+    return (HidVibrationValue){low->low / whole, low->low > 0 ? low->low_hz : LOW_HZ, high->high / whole, high->high > 0 ? high->high_hz : HIGH_HZ};
+}
+
+void host_rumble(const HostRumble *left, const HostRumble *right) {
     static Controller known;
     static HidVibrationDeviceHandle motors[SIDES];
-    static HidVibrationValue sent;
+    static HidVibrationValue sent[SIDES];
     static bool ready, settled;
     Controller now = controller_now();
-    if (!now.sides || (!known.sides && wanted.low <= 0 && wanted.high <= 0)) return;
+    if (!now.sides || (!known.sides && silent(left) && silent(right))) return;
     if (!ready || !same(&now, &known)) {
         Result result = hidInitializeVibrationDevices(motors, now.sides, now.id, now.style);
         if (!same(&now, &known)) tell("vibration", &now, result);
         ready = R_SUCCEEDED(result), settled = false, known = now;
     }
-    const HidVibrationValue value = {wanted.low, LOW_HZ, wanted.high, HIGH_HZ}, both[SIDES] = {value, value};
-    if (!ready || (settled && !memcmp(&value, &sent, sizeof value))) return;
-    settled = R_SUCCEEDED(hidSendVibrationValues(motors, both, now.sides));
-    sent = value;
+    const HidVibrationValue values[SIDES] = {fitted(left, now.sides == SIDES ? left : right), fitted(right, right)};
+    if (!ready || (settled && !memcmp(values, sent, sizeof *values * (size_t)now.sides))) return;
+    settled = R_SUCCEEDED(hidSendVibrationValues(motors, values, now.sides));
+    memcpy(sent, values, sizeof sent);
 }
 
 bool host_focused(void) { return appletGetFocusState() == AppletFocusState_InFocus; }
