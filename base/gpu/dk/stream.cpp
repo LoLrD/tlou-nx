@@ -7,7 +7,7 @@ extern "C" _Noreturn void stop(const char *format, ...);
 
 namespace {
 
-constexpr u64 ROOM = 4 << 20, BATCH = 16 << 10, PART = 64 << 10, LINE = 64, AHEAD = 512;
+constexpr u64 ROOM = 4 << 20, BATCH = 64 << 10, PART = 64 << 10, LINE = 64, AHEAD = 512;
 
 alignas(64) u64 written;
 alignas(64) u64 done;
