@@ -7,7 +7,7 @@ extern "C" _Noreturn void stop(const char *format, ...);
 
 namespace {
 
-constexpr u64 ROOM = 4 << 20, BATCH = 16 << 10, LINE = 64, AHEAD = 512;
+constexpr u64 ROOM = 4 << 20, BATCH = 16 << 10, PART = 64 << 10, LINE = 64, AHEAD = 512;
 
 alignas(64) u64 written;
 alignas(64) u64 done;
@@ -38,22 +38,22 @@ template <bool STEPS>
 void worker(void *unused) {
     u64 at = 0;
     for (;;) {
-        u64 end = __atomic_load_n(&written, __ATOMIC_ACQUIRE);
-        if (at == end) {
+        u64 last = __atomic_load_n(&written, __ATOMIC_ACQUIRE), end = std::min(last, at + PART);
+        if (at == last) {
             u32 seen = __atomic_load_n(&bell, __ATOMIC_SEQ_CST);
             __atomic_store_n(&recorder.asleep, 1, __ATOMIC_SEQ_CST);
             if (__atomic_load_n(&written, __ATOMIC_SEQ_CST) == at) host_wait(&bell, seen, HOST_FOREVER);
             __atomic_store_n(&recorder.asleep, 0, __ATOMIC_SEQ_CST);
             continue;
         }
-        while (at != end) {
+        while (at < end) {
             Record *record = (Record *)(fixed.ring + at % ROOM);
             u32 size = record->size;
-            if (at + size != end) __builtin_prefetch(fixed.ring + (at + size) % ROOM);
+            if (at + size < end) __builtin_prefetch(fixed.ring + (at + size) % ROOM);
             if (record->run) run<STEPS>(record);
             at += size;
-            __atomic_store_n(&done, at, __ATOMIC_RELEASE);
         }
+        __atomic_store_n(&done, at, __ATOMIC_RELEASE);
     }
 }
 
