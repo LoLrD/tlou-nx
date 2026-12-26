@@ -25,6 +25,7 @@
 
 The program for the Switch is linked with [libnx](https://github.com/switchbrew/libnx) (ISC), [deko3d](https://github.com/devkitPro/deko3d)
 (zlib) and the libraries of devkitA64 from the `devkitpro/devkita64` image. The tools and the program for the Mac are linked with
-[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) (Apache-2.0) from the Vulkan SDK.
+[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) (Apache-2.0) from the Vulkan SDK, or from its own repository in the build
+with Docker. That build also takes LLVM, FFmpeg and the other tools named in `tools/docker/Dockerfile` from where they are published.
 
 No file of the game, no key and no picture or sound of it are here.
