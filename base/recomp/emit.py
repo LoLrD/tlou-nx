@@ -78,7 +78,8 @@ SHIFTS = {
 }
 PLAIN_MOVES = {"VMOVUPS", "VMOVAPS", "VMOVUPD", "VMOVAPD", "VMOVDQU", "VMOVDQA", "VLDDQU", "VMOVNTPS", "VMOVNTDQ", "VMOVNTPD", "VMOVNTDQA"}
 FENCES = {"MFENCE": "__atomic_thread_fence(__ATOMIC_SEQ_CST);", "SFENCE": "GUEST_SFENCE();", "LFENCE": "GUEST_LFENCE();"}
-NOTHING = {"NOP", "PREFETCHNTA", "PREFETCHT0", "PREFETCHT1", "PREFETCHT2", "PREFETCHW", "CLD", "EMMS", "VZEROUPPER", "ENDBR64", "WAIT"}
+FETCHES = {"PREFETCHNTA": "0, 0", "PREFETCHT0": "0, 3", "PREFETCHT1": "0, 2", "PREFETCHT2": "0, 1", "PREFETCHW": "1, 3"}
+NOTHING = {"NOP", "CLD", "EMMS", "VZEROUPPER", "ENDBR64", "WAIT"}
 
 
 class Unsupported(Exception):
@@ -450,6 +451,10 @@ def address_of(e: Emitter, ins: Instruction, name: str) -> list[str]:
     if ins.is_ip_rel_memory_operand:
         return [e.write(ins, 0, e.world.address(ins.ip_rel_memory_address))]
     return [e.write(ins, 0, e.address(ins))]
+
+
+def fetch(e: Emitter, ins: Instruction, name: str) -> list[str]:
+    return [f"__builtin_prefetch((const void *)({e.address(ins)}), {FETCHES[name]});"]
 
 
 def push(e: Emitter, ins: Instruction, name: str) -> list[str]:
@@ -1263,6 +1268,7 @@ HANDLERS: dict[str, Callable[[Emitter, Instruction, str], list[str]]] = {
     "VMOVD": move_general, "VMOVQ": move_general, "VMOVSS": move_scalar, "VMOVSD": move_scalar,
 }
 HANDLERS |= dict.fromkeys(("ADD", "SUB", "CMP", "AND", "TEST", "OR", "XOR"), arithmetic)
+HANDLERS |= dict.fromkeys(FETCHES, fetch)
 HANDLERS |= dict.fromkeys(("CDQ", "CQO", "CDQE", "CWDE", "CBW", "CWD"), widen)
 HANDLERS |= dict.fromkeys(("BT", "BTS", "BTR", "BTC"), bit_test)
 HANDLERS |= dict.fromkeys(("ANDN", "BEXTR", "BLSI", "BLSR", "BLSMSK"), bit_extract)
