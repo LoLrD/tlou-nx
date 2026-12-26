@@ -1,5 +1,6 @@
 #include "stream.h"
 
+#include <algorithm>
 #include <stdlib.h>
 
 extern "C" _Noreturn void stop(const char *format, ...);
@@ -19,7 +20,7 @@ struct alignas(64) {
 } fixed;
 
 struct alignas(64) {
-    u64 reserved, announced, finished, waits;
+    u64 reserved, announced, finished, waits, wakes, behind;
 } writer;
 
 struct alignas(64) {
@@ -72,7 +73,7 @@ void lines_take(u64 from, u32 size) {
 }
 
 void stream_target(DkCmdBuf commands) { recorder.target = commands; }
-u64 stream_waits(void) { return writer.waits; }
+StreamCounts stream_counts(void) { return {writer.reserved, writer.waits, writer.wakes, writer.behind}; }
 
 void *stream_room(u32 size) {
     if (!fixed.threaded) {
@@ -103,8 +104,10 @@ void stream_publish(void) {
 void stream_flush(void) {
     if (!fixed.threaded || writer.announced == writer.reserved) return;
     writer.announced = writer.reserved;
+    writer.behind = std::max(writer.behind, writer.reserved - __atomic_load_n(&done, __ATOMIC_RELAXED));
     __atomic_store_n(&written, writer.reserved, __ATOMIC_SEQ_CST);
     if (!__atomic_load_n(&recorder.asleep, __ATOMIC_SEQ_CST)) return;
+    ++writer.wakes;
     __atomic_add_fetch(&bell, 1, __ATOMIC_SEQ_CST);
     host_wake(&bell, false);
 }

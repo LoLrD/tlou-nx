@@ -12,12 +12,16 @@ struct Record {
     u32 size, call;
 };
 
+struct StreamCounts {
+    u64 bytes, waits, wakes, behind;
+};
+
 void *stream_room(u32 size);
 void stream_publish(void);
 void stream_flush(void);
 void stream_start(bool second_thread, void (*after_call)(DkCmdBuf commands, u32 number));
 void stream_target(DkCmdBuf commands);
-u64 stream_waits(void);
+StreamCounts stream_counts(void);
 
 template <typename Work>
 void put(Work work, u32 call = 0) {
