@@ -45,7 +45,7 @@ The scene is drawn a little smaller than the screen and sharpened to 720p. Text,
 
 - **The rest of the story.** Nobody has played it through on the console yet.
 - **TV mode.** Everything was tried and measured in handheld mode only.
-- Factions, the online part of the game, and the store. They are not planned.
+- Factions, the online part of the game, and the store. They are not planned, and the port takes them out of the menu of the game.
 
 Known problem: the game may stop while it loads a place, rarely. A fix is in, but it is too early to say that it was the only
 reason. Start the game again and go on from the last save.
