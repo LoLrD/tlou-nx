@@ -56,17 +56,27 @@ reason. Start the game again and go on from the last save.
 - **Your own copy of The Last of Us Remastered for the PS4,** disc `CUSA00557` with update **1.11**, decrypted on your own
   console. The port knows the places of this exact version by heart, another one will not do.
 - **A first generation Nintendo Switch that can run homebrew,** with about 27 GB free on the card.
-- **A Mac with Apple silicon** and about 80 GB free to build it. The port was built on macOS only.
+- **A computer with Windows, Linux or macOS,** 16 GB of memory, [Docker](https://docs.docker.com/get-started/get-docker/) and about
+  45 GB free besides the game.
 
 ## Build and install
 
-1. Put the files of your copy beside this folder.
-2. Install the tools, one time.
-3. Pack the game: it becomes smaller and faster to read.
-4. Make the shaders, the longest step, then the program.
-5. Copy the finished folder to the card and start the game from the HOME menu.
+One command checks your files, builds everything and makes a folder for the card. Windows:
 
-Every command, one by one: **[docs/building.md](docs/building.md)**.
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1 "D:\The Last of Us"
+```
+
+Linux and macOS:
+
+```bash
+./build.sh "/path/to/The Last of Us"
+```
+
+It takes hours the first time, and goes on from where it was if you stop it. Then copy `out/sd/switch` to the card.
+
+This command is new and **not run from start to finish yet**. If it stops on your computer, please open an issue with its last lines
+and your system. All of it, the icon for the HOME menu and the steps for developers: **[docs/building.md](docs/building.md)**.
 
 ## Settings
 
@@ -93,7 +103,7 @@ Never attach files of the game.
 | Translator | `base/recomp` | turns the x86-64 code of the game into C |
 | Runtime | `base/runtime`, `base/platform` | does what the system of the PS4 did: memory, threads, files, sound, controller |
 | Picture | `base/gpu` | reads the drawing commands of the game and gives them to deko3d, or to Metal on the Mac |
-| Shader translator | `base/third_party/gcn-recompiler`, `base/third_party/uam` | turns the shaders of the game into shaders of the Switch, on the Mac, before the game starts |
+| Shader translator | `base/third_party/gcn-recompiler`, `base/third_party/uam` | turns the shaders of the game into shaders of the Switch, on your computer, before the game starts |
 | This game | `games/tlou` | everything that belongs to this game alone |
 | Tools | `tools` | builds, packing, checks |
 

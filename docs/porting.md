@@ -34,10 +34,13 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 | `TITLE`, `RUSSIAN_TITLE`, `ICON`, `RUSSIAN_ICON` | names and pictures of the program on the HOME menu, pictures from `sce_sys` |
 | `AUTHOR`, `VERSION` | shown for the NRO |
 | `DISC`, `DATA` | folder of the disc and the folder it lies in |
+| `UPDATE`, `EXECUTABLE_SUM` | version of the update and the SHA-256 of `eboot.bin`, `build.sh` checks the dump of the player with them |
 | `APP` | name of the NRO and of its folder in `/switch` on the card |
 | `PROGRAM` | program ID of the forwarder, `01…000`, not used by anything else |
 | `WORDS` | more names that must not get into the base |
 | `MOVIES`, `MOVIE_FILES` | folder and pattern of the movies |
+
+`games/<name>/files.txt` lists the files of the dump the build needs, one line for each: its size and its path in the dump.
 
 `games/<name>/config` steers the translation:
 
