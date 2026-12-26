@@ -231,7 +231,7 @@ tlou: **Wide reads past buffer 16 and rows of three words** (`mesa-imported/code
 knows an address read from uniform buffer 1, so `Result::wide` has bits 16 to 31. With `triples` of `compileWide` three words of
 a row that starts at a multiple of 16 are one load of 16 bytes, the fourth register is spare; `DeadCodeElim` leaves such a load
 whole. The packer asks for it only where a shader has more than 16 storage buffers, the cloth and the hair: 36 % and 41 % fewer
-loads.
+loads. Loads of a `coherent` buffer are joined the same way: both have the same cache mode, and a barrier ends the row.
 
 tlou: **Reads stay on their side of a barrier** (`mesa-imported/glsl/opt_tree_grafting.cpp`). The pass puts an expression where its
 only use is, and `barrier()` did not stop it: a read of shared memory or of a storage buffer could move past the barrier, where

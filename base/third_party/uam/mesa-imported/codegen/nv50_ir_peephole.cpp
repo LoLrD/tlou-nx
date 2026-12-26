@@ -3599,7 +3599,7 @@ MemoryOpt::combineLd(Record *rec, Instruction *ld)
        ((size == 0xc || triple) && (MIN2(offLd, offRc) & 0xf)))
       return false;
    const bool wide = (g_banjo_flags2 & WIDE_READS) && ld->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL && rec->rel[0] &&
-      !rec->rel[1] && ld->cache == CACHE_CA && rec->insn->cache == CACHE_CA && wideAllowed(prog, rec->rel[0], size);
+      !rec->rel[1] && ld->cache == rec->insn->cache && ld->cache != CACHE_CV && wideAllowed(prog, rec->rel[0], size);
    // for compute indirect loads are not guaranteed to be aligned
    if (prog->getType() == Program::TYPE_COMPUTE && rec->rel[0] && !wide)
       return false;
