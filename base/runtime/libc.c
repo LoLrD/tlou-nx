@@ -1,6 +1,8 @@
 #include "runtime.h"
 
+#include <float.h>
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,8 +10,18 @@
 char IMPORT(_Stdout)[512] __attribute__((aligned(16)));
 char IMPORT(_Stderr)[512] __attribute__((aligned(16)));
 u64 IMPORT(Need_sceLibc)[2];
-u64 IMPORT(_Flt)[32];
 u64 IMPORT(__stack_chk_guard)[2] = {0x5AFE57AC4B1D0000ull};
+
+typedef struct {
+    i32 digits, mantissa_digits, largest_ten, largest_two, smallest_ten, smallest_two;
+    _Alignas(16) float epsilon;
+    _Alignas(16) float largest;
+    _Alignas(16) float smallest;
+} FloatLimits;
+
+_Static_assert(offsetof(FloatLimits, epsilon) == 0x20, "limits of a float as the library of the PS4 lays them out");
+
+const FloatLimits IMPORT(_Flt) = {FLT_DIG, FLT_MANT_DIG, FLT_MAX_10_EXP, FLT_MAX_EXP, FLT_MIN_10_EXP, FLT_MIN_EXP, FLT_EPSILON, FLT_MAX, FLT_MIN};
 
 void *IMPORT(malloc)(u64 size) { return malloc(size ? size : 1); }
 void IMPORT(free)(void *at) { free(at); }
