@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import os
+import re
 import struct
 import sys
 from collections import defaultdict
@@ -45,6 +46,7 @@ PASSES = {
 PARTICLES, SECOND, OUTPUTS, FIRST_INPUT, FIRST_TARGET = {"Particle", "BasicParticle"}, 0xF0, 11, PIXEL_AT + 12, PIXEL_AT + 140
 PLAIN, CUBE, DEPTH, DEPTHS, STENCIL = (10 << 20, 0x90000FAC), (10 << 20, 0xB0000FAC), (2 << 20, 0x90000FAC), (2 << 20, 0xD0000FAC), (1 << 20 | 4 << 26, 0x90000924)
 KINDS = {1: PLAIN, 2: CUBE}
+HELD, HELD_BY, OVER_THE_SCREEN = re.compile(r"(firefly-pendant-\d[^/]*|[^/]*-hud)-tstrm\.pak$"), "Standard", ((RGB11F,),)
 ENGINE = {"g_tShadow0": DEPTHS, "g_tFlashlightShadowTexture": DEPTHS, "g_tRainOccluderShadow": DEPTH, "g_tSnowOrRainDepthMap": DEPTH, "g_tCurrentStencil": STENCIL, "g_tPrimaryStencilMap": STENCIL}
 
 Target = tuple[int, int, tuple[int, ...]]
@@ -52,9 +54,9 @@ Targets = tuple[Target | None, ...]
 Images = tuple[Stream, ...]
 
 
-def targets_of(technique: Technique) -> Iterator[Targets]:
+def targets_of(technique: Technique, held: bool) -> Iterator[Targets]:
     several = SURFACES if technique.name in PARTICLES and technique.pixel.header[COLOR_OUT] & SECOND else PASSES.get(technique.name, MAIN)
-    for targets in several:
+    for targets in several + OVER_THE_SCREEN * (held and technique.name == HELD_BY):
         kept = [target if technique.written >> 4 * k & 15 else None for k, target in enumerate(targets)]
         while kept and kept[-1] is None:
             kept.pop()
@@ -66,11 +68,11 @@ def last_halves(header: tuple[int, ...], count: int) -> list[int]:
     return [words[k // 2] >> 16 * (k % 2) & 0xFFFF for k in range(count)]
 
 
-def runtimes_of(technique: Technique) -> Iterator[bytes]:
+def runtimes_of(technique: Technique, held: bool) -> Iterator[bytes]:
     vertex, header = technique.vertex.header, technique.pixel.header
     outputs = {pair & 0xFF: pair >> 8 for pair in last_halves(vertex, vertex[OUTPUTS] >> 8 & 0xFF)}
     labels = last_halves(header, header[LABELS] & 0xFF)
-    for targets in targets_of(technique):
+    for targets in targets_of(technique, held):
         runtime = bytearray(pixel_runtime(header, [outputs.get(label, 0) for label in labels], targets, not header[DEPTH_CONTROL] & DISCARD))
         for k, label in enumerate(labels):
             runtime[FIRST_INPUT + 4 * k + 1] = label not in outputs
@@ -96,13 +98,13 @@ class Pixels:
     bound: dict[bytes, set[tuple[str, int]]] = field(default_factory=lambda: defaultdict(set))
     usual: dict[str, set[int]] = field(default_factory=lambda: defaultdict(set))
 
-    def add(self, pak: Pak) -> None:
+    def add(self, pak: Pak, held: bool) -> None:
         effects = effects_of(pak)
         for technique in (technique for techniques in effects.values() for technique in techniques if technique.pixel):
             shader = technique.pixel
             self.shaders[shader.code] = shader
             self.hashes[shader.code].add(shader.hash)
-            self.runtimes[shader.code] |= set(runtimes_of(technique))
+            self.runtimes[shader.code] |= set(runtimes_of(technique, held))
             self.names[shader.code] |= set(shader.textures)
         for geometry in (Geometry(pak, item.at, effects) for item in pak.items() if item.kind == "GEOMETRY_1"):
             for key, name, kind in kinds_in(pak, geometry):
@@ -137,7 +139,7 @@ def pixels_of(path: Path) -> Pixels:
         if entry.name.endswith(".pak"):
             data = archive.read(entry)
             if Pak.holds(data):
-                result.add(Pak(data))
+                result.add(Pak(data), bool(HELD.search(entry.name)))
     return result
 
 
