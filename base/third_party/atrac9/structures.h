@@ -55,7 +55,7 @@ typedef struct {
 	int Size;
 	double Scale;
 	double ImdctPrevious[MAX_FRAME_SAMPLES];
-	/* gow3 (A289): the overlap of the single-precision IMDCT (imdct.c RunImdctF32). Its values are float products,
+	/* the overlap of the single-precision IMDCT (imdct.c RunImdctF32). Its values are float products,
 	 * so a float holds them exactly: half the memory of the double array, the decoder's hottest load on the Switch */
 	float ImdctPreviousF[MAX_FRAME_SAMPLES];
 	double* Window;

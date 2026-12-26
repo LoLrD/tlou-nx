@@ -31,8 +31,8 @@ At9Status InitDecoder(Atrac9Handle* handle, unsigned char* configData, int wleng
 {
 	ERROR_CHECK(InitConfigData(&handle->Config, configData));
 	ERROR_CHECK(InitFrame(handle));
-	/* gow3 (A190): these tables are global and the same for every decoder, and the game makes a decoder for each sound
-	 * it starts (the trig tables, Huffman lookups and gradient curves were ~2% of its audio thread in fights): built
+	/* these tables are global and the same for every decoder, and a game can make a decoder for each sound it starts
+	 * (the trig tables, Huffman lookups and gradient curves were ~2% of the audio thread in fights of another game): built
 	 * once, the windows once per frame size. Two threads building them at once write the same values. */
 	static volatile int s_tables_ready;
 	static volatile int s_windows_ready[16];

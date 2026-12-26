@@ -7,7 +7,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-/* gow3 (A194): the small helpers inline (called per spectral value, across files) */
+/* the small helpers inline (called per spectral value, across files) */
 static inline int Max(int a, int b) { return a > b ? a : b; }
 static inline int Min(int a, int b) { return a > b ? b : a; }
 unsigned int BitReverse32(unsigned int value, int bitCount);

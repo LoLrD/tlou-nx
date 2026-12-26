@@ -6,10 +6,10 @@
 static void Dct4(Mdct* mdct, double* input, double* output);
 static void RunImdctF32(Mdct* mdct, const double* input, double* output);
 
-/* gow3 (log 212): the inverse MDCT in single precision on four lanes at a time (NEON on the
- * Switch, SSE on a PC build), ~4.4% of the CPU in fights was ATRAC9 decoding in double precision.
- * The output becomes 16-bit PCM; the error stays far below its step (tools/at9_imdct_test.c).
- * g_at9_imdct_f32 = 0 (live_cmd "at9f 0") runs the original double version below. */
+/* the inverse MDCT in single precision on four lanes at a time (NEON on the
+ * Switch, SSE on a PC build), ~4.4% of the CPU in fights of another game was ATRAC9 decoding in double precision.
+ * The output becomes 16-bit PCM; the error stays far below its step.
+ * g_at9_imdct_f32 = 0 runs the original double version below. */
 volatile int g_at9_imdct_f32 = 1;
 
 void RunImdct(Mdct* mdct, double* input, double* output)
@@ -95,7 +95,7 @@ static void Dct4(Mdct* mdct, double* input, double* output)
 		output[i] = dctTemp[shuffleTable[i]];
 	}
 }
-/* ---- single precision version (gow3) ---- */
+/* ---- single precision version ---- */
 #ifdef __aarch64__
 #include <arm_neon.h>
 /* lanes 3 2 1 0 */

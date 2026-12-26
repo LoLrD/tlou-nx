@@ -53,8 +53,8 @@ void PcmFloatToShort(Frame* frame, short* pcmOut)
 	Channel** channels = frame->Channels;
 	int i = 0;
 #ifdef __aarch64__
-	/* gow3 (log 214): Clamp16(Round(x)) = floor(x + 0.5) saturated to 16 bits, two samples per
-	 * NEON instruction (the per-sample double path was ~0.8% of the CPU in fights) */
+	/* Clamp16(Round(x)) = floor(x + 0.5) saturated to 16 bits, two samples per
+	 * NEON instruction (the per-sample double path was ~0.8% of the CPU in fights of another game) */
 	if (channelCount == 2 && !(sampleCount & 1))
 	{
 		const double* l = channels[0]->Pcm;

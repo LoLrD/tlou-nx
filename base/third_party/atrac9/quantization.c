@@ -18,7 +18,7 @@ void DequantizeSpectra(Block* block)
 		{
 			DequantizeQuantUnit(channel, j);
 		}
-		/* gow3 (A289): the coded units fill [0, their end) (QuantUnitToCoeffIndex: contiguous); only the rest zeroed */
+		/* the coded units fill [0, their end) (QuantUnitToCoeffIndex: contiguous); only the rest zeroed */
 		const int end = QuantUnitToCoeffIndex[channel->CodedQuantUnits];
 		memset(channel->Spectra + end, 0, sizeof(channel->Spectra) - sizeof(double) * end);
 	}

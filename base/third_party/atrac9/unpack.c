@@ -353,7 +353,7 @@ static void CalculateSpectrumCodebookIndex(Channel* channel)
 	sf[quantUnits] = originalScaleTmp;
 }
 
-/* gow3 (A289): the reader's position and the codebook's fields in locals (the build's -fno-strict-aliasing reloaded
+/* the reader's position and the codebook's fields in locals (the build's -fno-strict-aliasing reloaded
  * them all and stored the position after every value: ReadHuffmanValue was ~13% of the decoding on the Switch), each
  * value unpacked at once into its coefficients (DecodeHuffmanValues). The same bits read, the same coefficients.
  * Only the coded units are written: DequantizeSpectra reads no further (its tail zeroed there), so no memset. */

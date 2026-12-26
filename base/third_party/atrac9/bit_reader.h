@@ -13,7 +13,7 @@ void InitBitReaderCxt(BitReaderCxt* br, const void * buffer);
 int PeekIntFallback(BitReaderCxt* br, int bitCount);
 void AlignPosition(BitReaderCxt* br, const unsigned int multiple);
 
-/* gow3 (A194): the readers inline (ReadHuffmanValue and PeekInt were ~3.5% of a core in the crowded fights) */
+/* the readers inline (ReadHuffmanValue and PeekInt were ~3.5% of a core in the crowded fights of another game) */
 static inline int PeekInt(BitReaderCxt* br, const int bits)
 {
 	const int byteIndex = br->Position / 8;
