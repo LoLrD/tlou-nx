@@ -44,9 +44,9 @@ def constants(shader: Shader) -> Layout:
 
 
 def vertex_states(shader: Shader, layouts: set[Layout]) -> list[State]:
-    used, runtime = set(fetched(shader.code)), vertex_runtime(shader.header)
+    used, runtimes = set(fetched(shader.code)), [vertex_runtime(shader.header, rectangles) for rectangles in ((False, True) if shader.fetched else (False,))]
     kept = {tuple(Stream(place(0, stream.slot), stream.stride, stream.format) for stream in layout if stream.slot in used) for layout in layouts}
-    return [State(VERTEX, NO_USER, b"", runtime, layout + constants(shader)) for layout in sorted(kept, key=str)]
+    return [State(VERTEX, NO_USER, b"", runtime, layout + constants(shader)) for layout in sorted(kept, key=str) for runtime in runtimes]
 
 
 def pixel_states(shader: Shader, pixels: Pixels) -> list[State]:

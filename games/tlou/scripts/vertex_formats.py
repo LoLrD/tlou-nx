@@ -26,9 +26,10 @@ FORMATS = {0x02: 0xFAC70E, 0x06: 0x3AC70D, 0x0A: 0xFAC70C, 0x10: 0x22C70B, 0x22:
 ONE, TWO, THREE, FOUR, HALF_TWO, HALF_FOUR = 0x29, 0x10, 0x06, 0x02, 0x22, 0x0A
 FLOATS, BYTES = {4: ONE, 8: TWO, 12: THREE, 16: FOUR}, {ONE: 4, TWO: 8, THREE: 12, FOUR: 16, HALF_TWO: 4, HALF_FOUR: 8}
 MISSING = 16, FOUR
-MOVING, PARTICLES, FLAT = "MotionBlur", {"Particle", "BasicParticle"}, "InGame"
+MOVING, PARTICLES, FLAT, CLOUDS = "MotionBlur", {"Particle", "BasicParticle"}, "InGame", "CloudShadow"
 PARTICLE = {0: THREE, 1: HALF_TWO, 2: HALF_FOUR, 3: HALF_FOUR, 4: HALF_FOUR, 5: HALF_FOUR, 6: FOUR, 7: FOUR, 9: HALF_FOUR, 10: THREE}
 FLARE = {0: TWO, 1: TWO, 4: FOUR}
+SCREEN = {0: THREE, 1: TWO}
 QUAD_STRIDE, QUAD = 64, {"position": FOUR, "uv": TWO, "uv0": TWO, "uv1": TWO, "color": FOUR, "color0": FOUR, "indirectLighting": FOUR}
 
 Layout = tuple[Stream, ...]
@@ -146,8 +147,8 @@ def quad_layout(inputs: tuple[tuple[str, int], ...]) -> Layout:
     return laid_out((QUAD_STRIDE, QUAD[name]) for name, _ in inputs)
 
 
-def flare_layout(inputs: tuple[tuple[str, int], ...]) -> Layout:
-    return laid_out(packed({meaning: FLARE[meaning] for _, meaning in inputs}).values())
+def packed_layout(inputs: tuple[tuple[str, int], ...], forms: dict[int, int]) -> Layout:
+    return laid_out(packed({meaning: forms[meaning] for _, meaning in inputs}).values())
 
 
 def drawn_by_code(techniques: list[Technique]) -> Iterator[tuple[Technique, Layout]]:
@@ -158,7 +159,9 @@ def drawn_by_code(techniques: list[Technique]) -> Iterator[tuple[Technique, Layo
         if technique.name == FLAT and all(name in QUAD for name, _ in technique.inputs):
             yield technique, quad_layout(technique.inputs)
         if technique.name in PARTICLES | {FLAT} and all(meaning in FLARE for _, meaning in technique.inputs):
-            yield technique, flare_layout(technique.inputs)
+            yield technique, packed_layout(technique.inputs, FLARE)
+        if technique.name == CLOUDS:
+            yield technique, packed_layout(technique.inputs, SCREEN)
 
 
 @dataclass
