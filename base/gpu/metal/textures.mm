@@ -496,7 +496,6 @@ static Place image_search(const u32 *words, bool written, bool *kept) {
 }
 
 Place image_of(const u32 *words, bool written) {
-    static const bool keeps = option(SET_KEEP_IMAGES);
     bool kept = true;
     if (written) return image_search(words, true, &kept);
     u64 hash = 0;
@@ -506,7 +505,7 @@ Place image_of(const u32 *words, bool written) {
     bool same = image && altered[last.slot] == last.altered && !memcmp(last.words, words, sizeof last.words) && !image->stale;
     if (same && touched[last.page] <= last.order && touched_last(image->address, image->bytes) <= last.order) {
         if (last.frame == frame_number) return last.place;
-        if (keeps && !image->is_depth) {
+        if (ways.images && !image->is_depth) {
             refresh(last.place.image, READ);
             last.frame = frame_number, last.order = work_order, last.altered = altered[last.slot];
             return last.place;

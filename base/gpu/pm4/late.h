@@ -7,7 +7,7 @@
 
 #include "gcn_recompiler.h"
 #include "render.h"
-#include "settings.h"
+#include "ways.h"
 
 struct LateRange {
     u64 at, size;
@@ -232,17 +232,13 @@ class Late {
         piece->placed = true;
     }
 
-    static bool sooner(void) {
-        static const bool on = option(SET_LATE_SOONER);
-        return on;
-    }
 
     void seen_drawn(Piece *piece) {
         *piece->drawn = gpu_frame;
         if (!piece->waits) return;
         if (piece->frame < gpu_frame) return void(++closed);
-        if (alone == (sooner() ? ALONE_SOONER : ALONE)) call_all(piece->frame);
-        else if (sooner()) ++alone, call_body(*piece);
+        if (alone == (ways.sooner ? ALONE_SOONER : ALONE)) call_all(piece->frame);
+        else if (ways.sooner) ++alone, call_body(*piece);
         else ++alone, ++made_alone, call(piece);
     }
 
@@ -303,7 +299,7 @@ class Late {
         Copies &copy = copies[positions.at];
         if (copy.frame != gpu_frame) copy = {gpu_frame, 0};
         u64 key = positions.at * 0x9E3779B97F4A7C15ull ^ copy.count++, *last = &drawn.try_emplace(key, gpu_frame).first->second;
-        bool waits = *last + (sooner() ? KEEP_SOONER : KEEP) < gpu_frame && readable && is_calm(counts) && is_calm(positions) && is_calm(weights);
+        bool waits = *last + (ways.sooner ? KEEP_SOONER : KEEP) < gpu_frame && readable && is_calm(counts) && is_calm(positions) && is_calm(weights);
         Piece *piece = take();
         piece->out = out;
         piece->key = key;
@@ -371,10 +367,8 @@ public:
     u64 seen = 0, left = 0, made_alone = 0, made_together = 0, made_before = 0, together = 0, thrown = 0, closed = 0, cut = 0;
 
     bool put_off(const Stage &stage, const u32 *groups) {
-        static const bool on = option(SET_LATE_SKINNING);
-        static const bool cloth_on = option(SET_LATE_CLOTH);
-        const SkinShader *skin = on && groups ? gpu_shader_skin(stage.shader->info.pgm_hash) : nullptr;
-        const ClothShader *cloth = on && cloth_on && groups && !skin ? gpu_shader_cloth(stage.shader->info.pgm_hash) : nullptr;
+        const SkinShader *skin = ways.skins && groups ? gpu_shader_skin(stage.shader->info.pgm_hash) : nullptr;
+        const ClothShader *cloth = ways.skins && ways.cloth && groups && !skin ? gpu_shader_cloth(stage.shader->info.pgm_hash) : nullptr;
         if (cloth) return put_off_cloth(stage, groups, *cloth);
         if (!skin) return false;
         LateRange ranges[MOST_BUFFERS];

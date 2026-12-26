@@ -107,10 +107,10 @@ void dispatch_send(const GpuState *state, Stage &stage, const Bound &bound, cons
     hazards_place(!groups);
     gpu_stamp(stage.shader->pack->hash, 6, 0, 0);
     u32 split = stage.shader->pack->split;
-    bool fast = stage.shader->fast && aligned && (groups || split == 1);
+    bool fast = stage.shader->fast() && aligned && (groups || split == 1);
     dispatched_fast += fast;
-    unaligned += stage.shader->fast && !aligned;
-    const DkShader *code = fast ? stage.shader->fast : stage.shader->code;
+    unaligned += stage.shader->fast() && !aligned;
+    const DkShader *code = fast ? stage.shader->fast() : stage.shader->code;
     u32 x = counts[0] * (fast ? split : 1), y = counts[1], z = counts[2];
     u32 call = call_add({.kind = CALL_COMPUTE, .count = x, .width = y, .height = z, .hash = stage.shader->pack->hash, .arguments = arguments, .fast = fast});
     put([=](DkCmdBuf to) {
@@ -182,12 +182,11 @@ void render_draw(const GpuState *state, const Draw *draw) {
     for (const Bound &bound : bounds) layers_settle(bound);
     bool continues = pass_continues(pass, bounds);
     if (!continues) pass_begin(pass);
-    static const bool unfiltered = option(SET_PLAIN_SHADOWS);
-    bool sharp = !unfiltered || !pass.shadow();
+    bool sharp = !ways.shadows || !pass.shadow();
     const DkShader *codes[2] = {};
     auto bind = [&] {
         for (u32 k = 0; k < 2; ++k)
-            if (Built *shader = stages[k].shader) codes[k] = stage_bind(state, stages[k], bounds[k], k ? DkStage_Fragment : DkStage_Vertex, 0, sharp) && shader->fast ? shader->fast : shader->code;
+            if (Built *shader = stages[k].shader) codes[k] = stage_bind(state, stages[k], bounds[k], k ? DkStage_Fragment : DkStage_Vertex, 0, sharp) && shader->fast() ? shader->fast() : shader->code;
         for (const Target &color : pass.colors)
             if (color.image) hazards.image(color.image->marks, Use::Draw);
         if (pass.depth.image) hazards.image(pass.depth.image->marks, pass.depth_write || registers.depth_control.stencil_enable ? Use::Draw : Use::Sample);
@@ -196,8 +195,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
     };
     bind();
     if (late.wanted()) late.cut += continues, late_launch(), bind();
-    static const bool light = option(SET_LIGHT_WAITS);
-    hazards_place(draw->indirect || (draw->indexed && !light));
+    hazards_place(draw->indirect || (draw->indexed && !ways.waits));
     gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
     u32 call = call_add({.kind = CALL_DRAW,
                          .count = draw->indirect ? draws : draw->count,
@@ -206,7 +204,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
                          .hash = stages[1].shader ? stages[1].shader->pack->hash : 0,
                          .other = stages[0].shader->pack->hash,
                          .arguments = draw->indirect ? draw->arguments : 0,
-                         .fast = stages[1].shader && codes[1] == stages[1].shader->fast});
+                         .fast = stages[1].shader && codes[1] == stages[1].shader->fast()});
     state_set(registers, pass);
     programs_set(codes[0], codes[1]);
     DkPrimitive shape = primitive(registers.primitive_type);
@@ -253,7 +251,6 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     bound.sampled.clear();
     textures_prepare(stage, bound);
     layers_settle(bound);
-    static const bool skips = option(SET_SKIP_FILLS);
     Fill fill = fill_of(stage, groups);
     bool tables = false;
     late.uses(stage, copy.size || fill.whole || gpu_shader_skin(stage.shader->info.pgm_hash));
@@ -271,8 +268,8 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     if (copy.size && filled.copied(copy.from, copy.size, &fill.value)) tables = true, fill.at = copy.to, fill.size = copy.size, fill.whole = true;
     if (late.put_off(stage, groups)) return;
     if (late.wanted()) late_launch();
-    tables = tables && skips && fill.whole;
-    if (tables && filled.holds(fill.at, fill.size, fill.value)) return images_written(fill.at, fill.size), images_fill(fill);
+    tables = tables && fill.whole;
+    if (tables && ways.fills && filled.holds(fill.at, fill.size, fill.value)) return images_written(fill.at, fill.size), images_fill(fill);
     DkGpuAddr indirect = 0;
     if (!groups && (indirect = guest_gpu(arguments, 12, false)) == DK_GPU_ADDR_INVALID) return void(++skipped[SKIP_KIND]);
     if (copy.size) guest_copying(copy.to, copy.from, copy.size);
@@ -283,6 +280,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
 
 void render_present(const Screen *screen) {
     ++frame_number;
+    ways_read();
     late.frame();
     shaders_frame();
     frame_end(screen);

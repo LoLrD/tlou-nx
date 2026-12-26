@@ -103,7 +103,7 @@ constexpr u64 FLYING = 64;
 u8 *mapped;
 SystemMap *maps;
 u64 mapped_chunks, image_bytes, arena_count, short_times, blocks_made, blocks_given, inside_found, inside_none;
-bool lists_known, light_cache;
+bool lists_known;
 constexpr u32 PASSED = 2 * sizeof(Stamp), LOOKED = 3 * sizeof(Stamp), SAMPLES = 4 * sizeof(Stamp), MOST_SAMPLES = 4096 / sizeof(Stamp) - 4;
 constexpr u32 UNCACHED = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached;
 constexpr u64 RAISE_NS = 2000000000, STOPPING_NS = 10000000000, HUNG_NS = 4000000000;
@@ -387,7 +387,8 @@ void cache_ready(u64 at, u64 size) {
 void cache_clean_now(u64 at, u64 size) {
     batch_open();
     cleaned_bytes += size;
-    put([=](DkCmdBuf) { light_cache ? system_cache_clean((const void *)at, size) : system_cache_flush((const void *)at, size); });
+    bool light = ways.cache;
+    put([=](DkCmdBuf) { light ? system_cache_clean((const void *)at, size) : system_cache_flush((const void *)at, size); });
 }
 
 void batch_open(void) {
@@ -569,7 +570,7 @@ DkGpuAddr guest_gpu(u64 at, u64 size, bool write) {
 
 DkGpuAddr guest_gpu(u64 at, u64 size, bool write, u64 end) {
     if (at - space_base >= WINDOW) return DK_GPU_ADDR_INVALID;
-    u64 clean_end = light_cache && !write && size > end - at ? at + BOUNDLESS : end;
+    u64 clean_end = !write && size > end - at && ways.cache ? at + BOUNDLESS : end;
     size = size ? std::min(size, end - at) : 1;
     for (u64 chunk = at & ~(u64)(SWITCH_CHUNK - 1); chunk < at + size; chunk += SWITCH_CHUNK) {
         chunk_ready(chunk, write);
@@ -841,7 +842,7 @@ bool render_start(void) {
         queue_commands = {block, dkMemBlockGetGpuAddr(block), (u8 *)dkMemBlockGetCpuAddr(block)};
         memory_add(block, QUEUE_ROOM, MEMORY_COMMANDS);
     }
-    light_cache = option(SET_LIGHT_CACHE);
+    ways_read();
     lists_known = lists_check();
     say(lists_known ? "deko3d: command lists reuse their memory" : "deko3d: command lists have another layout and lose their memory");
     stream_start(option(SET_RENDER_THREADS) > 1, calls_start());

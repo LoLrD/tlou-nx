@@ -148,8 +148,7 @@ bool targets_search(const AmdGpu::Regs &registers, Pass &pass) {
 
 bool targets_find(const GpuState *state, Pass &pass) {
     const AmdGpu::Regs &registers = registers_of(state);
-    static const bool keeps = option(SET_KEEP_IMAGES);
-    if (keeps && asked.holds(registers)) pass = asked.pass;
+    if (ways.images && asked.holds(registers)) pass = asked.pass;
     else asked.keep(registers, pass, targets_search(registers, pass));
     if (pass.depth_write || pass.depth.clear) pass.depth.image->blank_slices &= ~(1u << (registers.depth_view.slice_start & 31));
     return asked.any;

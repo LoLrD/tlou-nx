@@ -10,6 +10,7 @@
 #include "../pm4/held.h"
 #include "../pm4/render.h"
 #include "../pm4/tiling.h"
+#include "../pm4/ways.h"
 #include "gcn_recompiler.h"
 #include "settings.h"
 #include "video_core/amdgpu/regs.h"

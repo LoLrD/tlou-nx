@@ -409,9 +409,8 @@ void render_draw(const GpuState *state, const Draw *draw) {
         if (!pass_continues(pass, bounds)) pass_begin(pass);
         pass_samples(pass, bounds);
         state_set(registers, pass);
-        static const bool unfiltered = option(SET_PLAIN_SHADOWS);
         for (u32 k = 0; k < 2; ++k)
-            if (stages[k].shader) stage_bind(state, stages[k], bounds[k], k, !unfiltered || !pass.shadow());
+            if (stages[k].shader) stage_bind(state, stages[k], bounds[k], k, !ways.shadows || !pass.shadow());
         if (rectangle) {
             if (!rectangles(state, pass, stages, draw)) return void(++skipped[SKIP_KIND]);
         } else {
@@ -463,7 +462,6 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         Bound bound = {};
         textures_prepare(stage, bound);
         layers_settle(bound);
-        static const bool skips = option(SET_SKIP_FILLS);
         Fill fill = fill_of(stage, groups);
         bool tables = false;
         late.uses(stage, copy.size || fill.whole || gpu_shader_skin(stage.shader->info.pgm_hash));
@@ -481,8 +479,8 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (copy.size && filled.copied(copy.from, copy.size, &fill.value)) tables = true, fill.at = copy.to, fill.size = copy.size, fill.whole = true;
         if (late.put_off(stage, groups)) return noise(stage);
         if (late.wanted()) late_launch();
-        tables = tables && skips && fill.whole;
-        if (tables && filled.holds(fill.at, fill.size, fill.value)) return images_written(fill.at, fill.size), images_fill(fill);
+        tables = tables && fill.whole;
+        if (tables && ways.fills && filled.holds(fill.at, fill.size, fill.value)) return images_written(fill.at, fill.size), images_fill(fill);
         if (copy.size) guest_copying(copy.to, copy.from, copy.size);
         if (!dispatch_send(state, stage, bound, groups, arguments)) return void(++skipped[SKIP_KIND]);
         if (tables) filled.add(fill.at, fill.size, fill.value);
@@ -496,6 +494,7 @@ void render_present(const Screen *screen) {
         static u64 every = option(SET_SHOT_EVERY);
         static u64 second = option(SET_WATCH_SECOND), began = host_now();
         ++frame_number;
+        ways_read();
         late.frame();
         if (frame_number % 600 == 0) late.print();
         static u64 dispatches_before;

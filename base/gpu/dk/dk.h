@@ -11,6 +11,7 @@
 #include "../pm4/held.h"
 #include "../pm4/render.h"
 #include "../pm4/tiling.h"
+#include "../pm4/ways.h"
 #include "../shader/pack.h"
 #include "gcn_recompiler.h"
 #include "settings.h"
@@ -80,7 +81,9 @@ struct Built {
     std::vector<gcn_image_binding> images;
     std::vector<gcn_sampler_binding> samplers;
     const PackEntry *pack;
-    const DkShader *code, *fast;
+    const DkShader *code, *quick;
+
+    const DkShader *fast(void) const { return (pack->stage == GCN_HW_CS ? ways.compute : ways.pixels) ? quick : nullptr; }
 };
 
 struct Stage {

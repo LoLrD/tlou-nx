@@ -57,7 +57,7 @@ void constants_fill(Span block, u32 at, u64 from, u64 room, u32 bytes) {
 bool table_ready(const Stage &stage, u64 *at) {
     const PackEntry *pack = stage.shader->pack;
     u64 start, end;
-    if (!stage.shader->fast || !pack->table_words) return false;
+    if (!stage.shader->fast() || !pack->table_words) return false;
     if (pack->table_slot != PACK_POINTER) return true;
     *at = stage.flat[pack->table_from] | (u64)stage.flat[pack->table_from + 1] << 32;
     return !(*at & 3) && guest_piece(*at, &start, &end) && end - *at >= pack->table_words * 4;
@@ -184,7 +184,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
                 if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = size;
                 break;
             }
-            const void *latest = shader->fast && pack->wide >> slot & 1 && about.base_address & 12 && !(about.base_address & 3) && !binding.is_written && size <= COPIED_MOST ? guest_latest(about.base_address, size) : nullptr;
+            const void *latest = shader->fast() && pack->wide >> slot & 1 && about.base_address & 12 && !(about.base_address & 3) && !binding.is_written && size <= COPIED_MOST ? guest_latest(about.base_address, size) : nullptr;
             if (latest) {
                 extents[slot] = {upload(latest, size).gpu, size};
                 if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = size;
@@ -251,7 +251,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
     if (pack->storage_count) put_list(storage, pack->storage_count, [=](DkCmdBuf to, const DkResHandle *list, u32 count) { dkCmdBufBindImages(to, where, 0, list, count); });
     for (Image *image : bound.sampled) hazards.image(image->marks, Use::Sample);
     for (Image *image : bound.written) hazards.image(image->marks, Use::Store);
-    bool shares = where == DkStage_Compute && shader->fast && parts.meet();
+    bool shares = where == DkStage_Compute && shader->fast() && parts.meet();
     sharing += shares;
     return aligned && !shares && tabled == (pack->table_words > 0);
 }

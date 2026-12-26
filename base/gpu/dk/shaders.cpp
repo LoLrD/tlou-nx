@@ -129,7 +129,7 @@ Built *build(const PackEntry *entry, const PackProgram *from, const u8 *data, u6
     shader->pack = new PackEntry(*entry);
     Room &room = from->scene ? scene_room : common_room;
     shader->code = code_place(room, data + entry->code_at, PACK_PLACE(from->at, entry->code_at), entry->code_size);
-    shader->fast = option(entry->stage == GCN_HW_CS ? SET_FAST_COMPUTE : SET_FAST_PIXELS) ? code_place(room, data + entry->fast_at, PACK_PLACE(from->at, entry->fast_at), entry->fast_size) : nullptr;
+    shader->quick = option(entry->stage == GCN_HW_CS ? SET_FAST_COMPUTE : SET_FAST_PIXELS) ? code_place(room, data + entry->fast_at, PACK_PLACE(from->at, entry->fast_at), entry->fast_size) : nullptr;
     if (!shader->code && broken.insert({entry->hash, entry->variant}).second) say("BROKEN shader %016llx variant %u has no code, its calls are left out", entry->hash, entry->variant);
     gcn_shader_release_code(shader->shader, 1);
     ++built_count;

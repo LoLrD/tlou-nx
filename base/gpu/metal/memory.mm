@@ -364,6 +364,7 @@ bool render_start(void) {
     if (!device) return false;
     queue = [device newCommandQueueWithMaxCommandBufferCount:256];
     fence = [device newFence];
+    ways_read();
     images_start();
     say("Metal: %s, buffers up to %llu MB", device.name.UTF8String, (u64)device.maxBufferLength >> 20);
     return true;
