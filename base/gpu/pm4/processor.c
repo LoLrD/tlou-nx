@@ -296,7 +296,10 @@ static bool advance(Line *line, Cursor *cursor) {
         span->at += count + 1;
         counters.words += count + 1;
         switch (operation) {
-        case OP_NOP: case OP_CONTEXT_CONTROL: case OP_PFP_SYNC_ME: case OP_SURFACE_SYNC: case OP_ACQUIRE_MEM: case OP_REWIND:
+        case OP_NOP:
+            if (rendering && count == LAYER_WORDS && body[0] == LAYER_MARK) render_layer(state, body[1], pair(body + 2));
+            break;
+        case OP_CONTEXT_CONTROL: case OP_PFP_SYNC_ME: case OP_SURFACE_SYNC: case OP_ACQUIRE_MEM: case OP_REWIND:
         case OP_INCREMENT_CE: case OP_INCREMENT_DE: case OP_WAIT_CE: case OP_WAIT_DE_DIFF: case OP_CLEAR_STATE:
             break;
         case OP_SET_CONTEXT: set(state, CONTEXT_BASE, body, count); break;

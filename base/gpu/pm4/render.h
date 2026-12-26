@@ -8,6 +8,7 @@ extern "C" {
 
 enum { REGISTERS = 0xD000, CONFIG_BASE = 0x2000, SHADER_BASE = 0x2C00, CONTEXT_BASE = 0xA000, UCONFIG_BASE = 0xC000 };
 enum { GLOBAL_STORE = 65536 };
+enum { LAYER_MARK = 0x4C415952, LAYER_WORDS = 4, LAYER_SAVE = 1, LAYER_TAKE = 2 };
 enum { LABEL_32 = 1, LABEL_64 = 2, LABEL_CLOCK = 3, LABEL_SAMPLES = 8 };
 
 typedef struct {
@@ -61,6 +62,8 @@ void render_fill(u64 to, u32 value, u64 size);
 void render_store_set(u32 place, u32 value);
 void render_store_get(u64 to, u32 place);
 void render_samples(u64 to);
+void render_layer(const GpuState *state, u32 action, u64 key);
+bool gpu_layer_saved(u64 key);
 void render_submit(void);
 void screen_refreshed(void);
 bool render_makes_frames(void);

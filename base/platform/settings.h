@@ -69,6 +69,7 @@ extern "C" {
     X(SYSTEM, SKIP_LAST_COPY, SWITCH, "1", "Switch: show the finished picture itself instead of the copy the game makes of it for the screen") \
     X(SYSTEM, SWAP_COPIES, SWITCH, "1", "Switch: hand a picture over to its copy instead of copying it when the game draws over the first one right after") \
     X(SYSTEM, LEND_DEPTH, SWITCH, "1", "Switch: read the depth itself instead of copying the copy of it while nothing changes it") \
+    X(SYSTEM, STILL_LAMPS, SWITCH, "1", "Keep what stands still in the shadow maps of lamps from frame to frame and draw only what moves") \
     X(SYSTEM, SHARP_SIGNS, SWITCH, "1", "Draw signs and menus in 720 lines over the scene, off draws them into the scene and stretches both, for games that can change it") \
     X(SYSTEM, PLAIN_SHADOWS, SWITCH, "1", "Read textures without anisotropic filtering while drawing shadow maps") \
     X(SYSTEM, LATE_SKINNING, SWITCH, "1", "Leave the meshes nobody draws unbent until somebody draws them") \

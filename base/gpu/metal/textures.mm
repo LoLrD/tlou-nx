@@ -82,6 +82,7 @@ void levels_remember(Image *image) {
 }
 
 void retire(Image *image) {
+    if (image->is_depth) layers_forget(image);
     alter(image->address);
     if (image->stencil) std::erase(stencilled, image);
     levels_forget(image);
@@ -106,6 +107,7 @@ void reason(const char *what, const Image *image, const Image *other) {
 }
 
 void load(Image *image) {
+    if (image->is_depth) layers_forget(image);
     if (!image->filled) leaving.finish(image->address, image->bytes), guest_wait(image->address, image->bytes);
     const Surface &surface = image->surface;
     const u8 *from = (const u8 *)image->address;
@@ -208,6 +210,7 @@ void clean(void) {
     static const bool late = option(SET_LATE_WRITE_BACK);
     bool full = false;
     leaving.step();
+    layers_step();
     if (frame_number < cleaned + CLEAN_FRAMES) return;
     cleaned = frame_number;
     std::vector<Image *> old;
@@ -276,6 +279,7 @@ bool fits(const Image *image, const Surface &wanted, const Level &level, MTLPixe
 u32 levels_most(const Surface &surface) { return 32 - (u32)__builtin_clz(MAX(MAX(surface.width, surface.height), surface.volume ? surface.depth : 1)); }
 
 void resize(Image *image, const Surface &wanted) {
+    if (image->is_depth) layers_forget(image);
     Surface surface = image->surface;
     u32 layers = surface.layers;
     surface.width = wanted.width;
@@ -768,6 +772,7 @@ void images_filled(u64 at, u64 size, u32 value) {
 }
 
 void images_print(void) {
+    layers_print();
     say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown);
     if (cubes_torn) say("  a cube without six square faces was read as black %llu times, the last one at %llx", cubes_torn, cube_torn);
     u64 kinds[3] = {}, top = 0;

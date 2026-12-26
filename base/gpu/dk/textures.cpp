@@ -122,6 +122,7 @@ void retire(Image *image) {
     if (image == moved.empty) moved = {};
     if (image == moved.holder) move_back();
     if (loan.gone(image)) lend_back();
+    if (image->is_depth) layers_forget(image);
     if (image == finished.screen || image == finished.shown.image) finished = {};
     alter(image->address);
     if (image->stencil) std::erase(stencilled, image);
@@ -334,6 +335,7 @@ void clean(void) {
     static const bool late = option(SET_LATE_WRITE_BACK);
     bool full = false;
     leaving.step();
+    layers_step();
     if (frame_number < cleaned + CLEAN_FRAMES) return;
     cleaned = frame_number;
     std::vector<Image *> old;
@@ -871,7 +873,7 @@ void image_read(const Image *image) {
 
 void image_used(Image *image) {
     if (image == moved.empty || image == moved.holder) move_back();
-    if (image->is_depth) depth_written(image, Loaned::ALL);
+    if (image->is_depth) depth_written(image, Loaned::ALL), layers_forget(image);
 }
 
 void image_covered(const Image *image) {
@@ -1024,6 +1026,7 @@ void images_spare(void) {
 
 void images_print(void) {
     if (squeezing()) squeezed_print();
+    layers_print();
     say("copies: %llu pictures handed over instead, %llu of them copied back, %llu depths lent, %llu of them copied after all, %llu read too late", swaps, returns, loan.given, loan.returned, loan.missed);
     say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown);
     if (cubes_torn) say("  a cube without six square faces was read as black %llu times, the last one at %llx", cubes_torn, cube_torn);
