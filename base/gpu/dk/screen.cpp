@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr u32 IMAGES = 3, COPIES = 3, REFRESH_RATE = 60, HELD_MOST = 4;
+constexpr u32 IMAGES = 3, COPIES = 3, REFRESH_RATE = 60, HELD_MOST = 4, SHOWS = 8, SHOWS_TOLD = 150, HOLDS = 4;
 
 struct Cover {
     DkImage images[COPIES];
@@ -20,7 +20,14 @@ struct Cover {
     u32 size, version, turn;
 };
 
+struct Show {
+    DkFence ready;
+    u32 held;
+};
+
 DkSwapchain swapchain;
+Show shows[SHOWS];
+u64 presented;
 DkImage images[IMAGES];
 u64 shown;
 int slot;
@@ -142,9 +149,30 @@ void frame_end(const Screen *screen) {
     put([width, height, held](DkCmdBuf) {
         static u32 before = 1;
         if (held != before) dkSwapchainSetSwapInterval(swapchain, before = held);
+        Show &show = shows[presented % SHOWS];
+        show.held = held;
+        dkQueueSignalFence(queue_main(), &show.ready, false);
         dkQueuePresentImage(queue_main(), swapchain, slot);
+        __atomic_store_n(&presented, presented + 1, __ATOMIC_RELEASE);
         switch_monitor_frame(width, height);
     });
     stream_flush();
     if (!shown++) say("the first picture is on the screen");
+}
+
+void screen_refreshed(void) {
+    static u64 seen, times[HOLDS];
+    static u32 held, least, longest;
+    ++held;
+    if (seen == __atomic_load_n(&presented, __ATOMIC_ACQUIRE)) return;
+    Show &next = shows[seen % SHOWS];
+    if (held < least || dkFenceWait(&next.ready, 0) != DkResult_Success) return;
+    ++times[std::min(held, (u32)HOLDS) - 1];
+    longest = std::max(longest, held);
+    least = next.held;
+    held = 0;
+    if (++seen % SHOWS_TOLD) return;
+    say("screen: %u pictures held for 1 refresh %llu, 2: %llu, 3: %llu, more: %llu; the longest for %u", SHOWS_TOLD, times[0], times[1], times[2], times[3], longest);
+    memset(times, 0, sizeof times);
+    longest = 0;
 }

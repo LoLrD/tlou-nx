@@ -14,7 +14,7 @@
 
 #define FOLDER "sdmc:/switch/" GAME_NAME
 
-enum { SMALLEST_STACK = 256 << 10, OWN_CORES = 3, PRIORITY_HIGH = 0x2C, PRIORITY_READY = 0x3A, PRIORITY_GAME = 0x3B, LINKS = 48, THREADS_SEEN = 96, REFRESH_LATEST = 50000000, REFRESHES_MISSED = 3 };
+enum { SMALLEST_STACK = 256 << 10, OWN_CORES = 3, PRIORITY_HIGH = 0x2C, PRIORITY_READY = 0x3A, PRIORITY_GAME = 0x3B, LINKS = 48, THREADS_SEEN = 96, REFRESH_LATEST = 50000000, REFRESH_AHEAD = 16600000, REFRESHES_MISSED = 3 };
 
 typedef struct Started {
     Thread thread;
@@ -81,11 +81,19 @@ static uint64_t ticks_of(Handle thread) {
     return ticks;
 }
 uint64_t host_thread_time(void) { return armTicksToNs(ticks_of(threadGetCurHandle())); }
+static ViDisplay window_display;
+
+Result __real_viOpenDisplay(const char *name, ViDisplay *out);
+Result __wrap_viOpenDisplay(const char *name, ViDisplay *out) {
+    Result opened = __real_viOpenDisplay(name, out);
+    if (R_SUCCEEDED(opened)) window_display = *out;
+    return opened;
+}
+
 static bool refresh_open(Event *out) {
-    ViDisplay display;
-    Result opened = viOpenDefaultDisplay(&display), asked = R_SUCCEEDED(opened) ? viGetDisplayVsyncEvent(&display, out) : opened;
+    Result asked = viGetDisplayVsyncEvent(&window_display, out);
     char text[80];
-    host_log(text, (size_t)snprintf(text, sizeof text, "screen: its own refresh %s, %#x %#x\n", R_SUCCEEDED(asked) ? "leads" : "is not given", opened, asked));
+    host_log(text, (size_t)snprintf(text, sizeof text, "screen: its own refresh %s, display %llu, %#x\n", R_SUCCEEDED(asked) ? "leads" : "is not given", (unsigned long long)window_display.display_id, asked));
     return R_SUCCEEDED(asked);
 }
 
@@ -100,6 +108,8 @@ bool host_refresh_wait(void) {
     if (++missed == REFRESHES_MISSED) given = false, host_log(silent, sizeof silent - 1);
     return false;
 }
+
+uint64_t host_refresh_length(void) { return REFRESH_AHEAD; }
 
 bool host_docked(void) { return appletGetOperationMode() == AppletOperationMode_Console; }
 

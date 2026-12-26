@@ -141,6 +141,7 @@ void batch_wait(u64 number) {
 
 void render_job(void) {}
 void render_pace(void) { render_submit(); }
+void screen_refreshed(void) {}
 
 void render_stuck(void) {}
 

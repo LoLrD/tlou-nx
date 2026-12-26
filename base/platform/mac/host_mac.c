@@ -49,6 +49,7 @@ bool host_clocks(HostClocks *out) {
 }
 
 bool host_refresh_wait(void) { return false; }
+uint64_t host_refresh_length(void) { return 16683350; }
 void host_sleep(uint64_t ns) {
     struct timespec left = {(time_t)(ns / 1000000000), (long)(ns % 1000000000)};
     while (nanosleep(&left, &left) && errno == EINTR) {

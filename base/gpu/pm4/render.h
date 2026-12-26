@@ -61,6 +61,7 @@ void render_store_set(u32 place, u32 value);
 void render_store_get(u64 to, u32 place);
 void render_samples(u64 to);
 void render_submit(void);
+void screen_refreshed(void);
 void render_job(void);
 void render_pace(void);
 void render_drain(void);

@@ -65,7 +65,7 @@ static u64 refresh_next(u64 before) {
         rate_tell(now);
         return now;
     }
-    u64 next = before + REFRESH_NS, now = host_now();
+    u64 next = before + (option(SET_SCREEN_LEADS) ? host_refresh_length() : REFRESH_NS), now = host_now();
     if (next <= now) return now;
     host_sleep(next - now);
     return next;
@@ -75,6 +75,7 @@ static void refresh(void *unused) {
     u64 next = host_now(), due = 0;
     for (u64 tick = 0;; ++tick) {
         next = refresh_next(next);
+        screen_refreshed();
         if (tick < due) continue;
         i64 argument = 0;
         bool flipped = false;

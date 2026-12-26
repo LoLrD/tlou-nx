@@ -36,6 +36,7 @@ bool host_docked(void);
 bool host_clocks(HostClocks *out);
 void host_sleep(uint64_t ns);
 bool host_refresh_wait(void);
+uint64_t host_refresh_length(void);
 bool host_wait(uint32_t *at, uint32_t expected, uint64_t ns);
 void host_wake(uint32_t *at, bool all);
 void host_yield(void);
