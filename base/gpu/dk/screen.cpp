@@ -165,7 +165,7 @@ void frame_end(const Screen *screen) {
     else blit(image, screen, blue_first);
     for (u32 k = 0; k < PANELS; ++k)
         if (const Panel *panel = panel_shown(k)) cover_place(covers[k], panel);
-    if (between_on()) between_make(blue_first);
+    if (between_on()) between_make();
     render_submit();
     between_on() ? between_hand(image->surface.width, image->surface.height) : present(image->surface.width, image->surface.height);
     stream_flush();

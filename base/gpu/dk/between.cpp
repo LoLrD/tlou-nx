@@ -38,7 +38,7 @@ DkQueue queue;
 const DkShader *signs;
 std::array<DkResHandle, SLOTS> scene_handles, whole_handles;
 Job next;
-bool on, scene_known, blue_before;
+bool on, scene_known;
 u32 cut_left;
 alignas(64) u32 handed;
 alignas(64) u32 shown;
@@ -217,7 +217,6 @@ void between_scene(const Image *scene) {
     DkImageView from = view_of(scene->image), to = view_of(&pictures.scenes[generator_turn()]);
     from.type = DkImageType_2D;
     from.layerCount = from.mipLevelCount = 1;
-    if (blue_before) to.format = DkImageFormat_BGRA8_Unorm;
     put([=](DkCmdBuf list) { blit(list, from, to); }, call_add({.kind = CALL_SCREEN, .width = SCREEN_WIDTH, .height = SCREEN_HEIGHT}));
     scene_known = true;
 }
@@ -229,14 +228,13 @@ const DkImage *between_open(void) {
     return &pictures.whole[slot];
 }
 
-void between_make(bool blue_first) {
+void between_make(void) {
     u64 length = length_of(), usual = usual_of(length);
     u32 slot = generator_turn();
     bool resting = rests(length, usual), jumped = cut();
     next = {!resting && !jumped && scene_known ? generator_make() : generator_skip(), usual / 2};
     if (next.made) signs_draw(slot);
     scene_known = false;
-    blue_before = blue_first;
 }
 
 void between_hand(u32 width, u32 height) {

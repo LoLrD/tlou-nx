@@ -12,5 +12,5 @@ void between_start(const Swap &swap);
 bool between_on(void);
 void between_scene(const Image *scene);
 const DkImage *between_open(void);
-void between_make(bool blue_first);
+void between_make(void);
 void between_hand(u32 width, u32 height);
