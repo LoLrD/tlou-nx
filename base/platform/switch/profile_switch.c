@@ -96,15 +96,14 @@ static void run(void *unused) {
     for (;;) {
         svcSleepThread(1000000);
         uint64_t now = armGetSystemTick();
-        if (now - second >= frequency) {
-            threads_refresh(now - second);
-            second = now;
-        }
-        sample();
         bool last = __atomic_load_n(&finishing, __ATOMIC_ACQUIRE);
+        sample();
+        if (now - second < frequency && !last) continue;
+        threads_refresh(now - second);
+        second = now;
         if (now - began < period * frequency && !last) continue;
         report(now - began);
-        began = armGetSystemTick();
+        began = now;
         if (last) __atomic_store_n(&finishing, 0, __ATOMIC_RELEASE);
     }
 }
