@@ -12,8 +12,11 @@
 enum { ABORT_READ = 0x24, ABORT_WRITE = 0x25, NOT_MAPPED = 1, NOT_ALLOWED = 3 };
 enum { SPACE = 6, HEAP_ROOM = 16 << 20, HEAP_SPARE = 64 << 20, SPARES = 2048, SLOW_TICKS = 40 };
 
+static const uint64_t KERNEL_ROOM = 64ull << 30;
+
 extern char *fake_heap_start, *fake_heap_end;
 bool switch_memory_clear(void *at, uint64_t size);
+void say(const char *format, ...);
 _Noreturn void stop(const char *format, ...);
 struct _reent *__getreent(void);
 
@@ -108,8 +111,13 @@ static bool overlaps(uint64_t start, uint64_t end, InfoType address, InfoType le
     return size && start < at + size && end > at;
 }
 
+static bool kernel_may_use(uint64_t start, uint64_t end) {
+    uint64_t page = (uint64_t)armGetTls();
+    return start < page + KERNEL_ROOM && end + KERNEL_ROOM > page;
+}
+
 static bool is_free(uint64_t start, uint64_t end) {
-    if (overlaps(start, end, InfoType_AliasRegionAddress, InfoType_AliasRegionSize) || overlaps(start, end, InfoType_HeapRegionAddress, InfoType_HeapRegionSize) ||
+    if (kernel_may_use(start, end) || overlaps(start, end, InfoType_AliasRegionAddress, InfoType_AliasRegionSize) || overlaps(start, end, InfoType_HeapRegionAddress, InfoType_HeapRegionSize) ||
         overlaps(start, end, InfoType_StackRegionAddress, InfoType_StackRegionSize))
         return false;
     MemoryInfo about;
@@ -141,13 +149,32 @@ static bool wanted(uint64_t start, uint64_t end) {
     return false;
 }
 
+static void chunk_describe(const char *name, uint64_t at) {
+    MemoryInfo about;
+    u32 page;
+    for (uint64_t next = at; next < at + SWITCH_CHUNK && R_SUCCEEDED(svcQueryMemory(&about, &page, next)); next = about.addr + about.size)
+        say("  %s: %#llx, %llu KB of type %#x, access %u, marks %#x, lent %u times, %u times to devices", name, (unsigned long long)about.addr, (unsigned long long)about.size >> 10, about.type, about.perm, about.attr, about.ipc_refcount, about.device_refcount);
+}
+
+static _Noreturn void chunk_refused(const char *call, uint64_t at, const void *source) {
+    chunk_describe("the place", at);
+    chunk_describe("the memory", (uint64_t)source);
+    stop("the system refused memory for the game at %#llx: %#x from %s, the memory at %#llx", (unsigned long long)at, last_result, call, (unsigned long long)source);
+}
+
+void switch_memory_thread(void) {
+    uint64_t page = (uint64_t)armGetTls();
+    if (page - space.base < space.size) say("the kernel put the page of a thread at %#llx, inside the memory of the game", (unsigned long long)page);
+}
+
 static void chunk_map(uint64_t at, uint64_t slot) {
     void *source = chunk_take();
     if (!source) stop("out of memory: nothing left for the game at %#llx", (unsigned long long)at);
     lost += !switch_memory_clear(source, SWITCH_CHUNK);
     last_result = svcMapProcessCodeMemory(process, at, (uint64_t)source, SWITCH_CHUNK);
-    if (R_SUCCEEDED(last_result)) last_result = svcSetProcessMemoryPermission(process, at, SWITCH_CHUNK, Perm_Rw);
-    if (R_FAILED(last_result)) stop("the system refused memory for the game at %#llx: %#x", (unsigned long long)at, last_result);
+    if (R_FAILED(last_result)) chunk_refused("svcMapProcessCodeMemory", at, source);
+    last_result = svcSetProcessMemoryPermission(process, at, SWITCH_CHUNK, Perm_Rw);
+    if (R_FAILED(last_result)) chunk_refused("svcSetProcessMemoryPermission", at, source);
     sources[slot] = source;
     __atomic_store_n(&states[slot], 1, __ATOMIC_RELEASE);
     __atomic_add_fetch(&changes, 1, __ATOMIC_RELEASE);
@@ -204,6 +231,6 @@ void host_memory_describe(char *out, size_t size) {
 }
 
 void switch_memory_describe(char *out, size_t size) {
-    snprintf(out, size, "game memory %u MB in %u chunks, %u faults; heap %llu MB used, %llu MB free between; space %#llx; last result %#x, process handle %#x", chunks_used * 2, chunks_used, faults,
-             (unsigned long long)heap_used() >> 20, (unsigned long long)heap_left() >> 20, (unsigned long long)space.base, last_result, process);
+    snprintf(out, size, "game memory %u MB in %u chunks, %u faults; heap %llu MB used, %llu MB free between; space %#llx, page of this thread %#llx; last result %#x, process handle %#x", chunks_used * 2, chunks_used, faults,
+             (unsigned long long)heap_used() >> 20, (unsigned long long)heap_left() >> 20, (unsigned long long)space.base, (unsigned long long)armGetTls(), last_result, process);
 }

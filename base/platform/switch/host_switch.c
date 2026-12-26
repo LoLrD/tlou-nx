@@ -149,6 +149,7 @@ void host_yield(void) { svcSleepThread(YieldType_WithCoreMigration); }
 
 static void thread_main(void *argument) {
     Started *started = argument;
+    switch_memory_thread();
     started->run(started->argument);
     host_thread_exit();
 }
