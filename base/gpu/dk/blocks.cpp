@@ -83,6 +83,13 @@ extern "C" void block_known(u32 handle, const void *cpu, u32 size) {
     lock_give(&guard);
 }
 
+extern "C" void block_forgotten(u32 handle) {
+    lock_take(&guard);
+    auto at = std::lower_bound(backings.begin(), backings.end(), handle, [](const auto &one, u32 wanted) { return one.first < wanted; });
+    if (at != backings.end() && at->first == handle) backings.erase(at);
+    lock_give(&guard);
+}
+
 extern "C" void block_mapped(u32 handle, u64 gpu) {
     lock_take(&guard);
     auto at = std::lower_bound(backings.begin(), backings.end(), handle, [](const auto &one, u32 wanted) { return one.first < wanted; });

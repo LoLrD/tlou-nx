@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { WAITING = 16, KEPT = 64, LAST = 8, SYNCPOINTS = 192, FINISH_US = 1000000, STAND_TRIES = 1000, LOOK_NS = 1000000, CLOCK_MOST = -1000 };
+enum { WAITING = 16, KEPT = 64, LAST = 8, SYNCPOINTS = 192, FINISH_US = 1000000, STAND_TRIES = 1000, LOOK_NS = 1000000, CLOCK_MOST = -1000, ROW = 256, PAGE = 4096 };
 
 struct HostVideo {
     AVCodecContext *codec;
@@ -23,7 +23,8 @@ struct HostVideo {
     uint8_t *chroma;
     size_t chroma_size, kept_count, waiting_count;
     int64_t given;
-    bool ending, cut;
+    uint64_t copied, copy_time;
+    bool ending, cut, by_hand;
     HostVideo *next;
 };
 
@@ -59,6 +60,11 @@ static void unit_enter(void) {
     rwlockReadLock(&unit);
 }
 
+static void copies_tell(const HostVideo *video) {
+    char text[128];
+    if (video->copied) host_log(text, (size_t)snprintf(text, sizeof text, "movies: the video unit copied %llu pictures, %llu us each\n", (unsigned long long)video->copied, (unsigned long long)(video->copy_time / video->copied / 1000)));
+}
+
 static enum AVPixelFormat choose(AVCodecContext *codec, const enum AVPixelFormat *formats) {
     for (const enum AVPixelFormat *at = formats; *at != AV_PIX_FMT_NONE; ++at) {
         bool unit = av_pix_fmt_desc_get(*at)->flags & AV_PIX_FMT_FLAG_HWACCEL;
@@ -79,11 +85,19 @@ static void codec_open(HostVideo *video) {
     if (problem < 0) tell("the decoder did not open:", problem);
 }
 
+static AVNVTegraDeviceContext *units_of(const AVBufferRef *device) { return ((AVHWDeviceContext *)device->data)->hwctx; }
+
+static void clock_ask(AVNVTegraChannel *channel, int32_t rate) {
+    if (R_FAILED(mmuRequestSetAndWait(&channel->mmu_request, (u32)rate, -1))) tell("a clock of the video unit was not changed", 0);
+}
+
 static int unit_open(AVBufferRef **device) {
     static AVBufferRef *driver;
     if (!option(SET_FAST_MOVIES)) return AVERROR(ENOSYS);
     if (!driver) driver = av_nvtegra_driver_init();
-    return av_hwdevice_ctx_create(device, AV_HWDEVICE_TYPE_NVTEGRA, NULL, NULL, 0);
+    int problem = av_hwdevice_ctx_create(device, AV_HWDEVICE_TYPE_NVTEGRA, NULL, NULL, 0);
+    if (problem >= 0) clock_ask(&units_of(*device)->vic_channel, CLOCK_MOST);
+    return problem;
 }
 
 HostVideo *host_video_open(uint32_t width, uint32_t height) {
@@ -119,6 +133,7 @@ void host_video_close(HostVideo *video) {
     while (*at != video) at = &(*at)->next;
     *at = video->next;
     unit_finish();
+    copies_tell(video);
     kept_clear(video);
     waiting_clear(video);
     avcodec_free_context(&video->codec);
@@ -232,8 +247,37 @@ static bool frame_next(HostVideo *video) {
     return true;
 }
 
+static void room_free(void *unused, uint8_t *room) { free(room); }
+
+static void plain_make(AVFrame *plain, int width, int height) {
+    if (plain->buf[0] && plain->width == width && plain->height == height) return;
+    av_frame_unref(plain);
+    size_t pitch = FFALIGN((size_t)width, ROW), luma = pitch * FFALIGN((size_t)height, 2), size = FFALIGN(luma * 3 / 2, PAGE);
+    uint8_t *room = aligned_alloc(PAGE, size);
+    plain->buf[0] = av_buffer_create(room, size, room_free, NULL, 0);
+    plain->format = AV_PIX_FMT_NV12;
+    plain->width = width;
+    plain->height = height;
+    plain->data[0] = room;
+    plain->data[1] = room + luma;
+    plain->linesize[0] = plain->linesize[1] = (int)pitch;
+}
+
+static bool unit_copies(HostVideo *video) {
+    if (video->by_hand) return false;
+    uint64_t began = host_now();
+    plain_make(video->plain, video->frame->width, video->frame->height);
+    int problem = av_hwframe_transfer_data(video->plain, video->frame, 0);
+    armDCacheFlush(video->plain->data[0], video->plain->buf[0]->size);
+    video->copy_time += host_now() - began;
+    ++video->copied;
+    if (problem < 0) video->by_hand = true, tell("the video unit does not copy its pictures, the processor does:", problem);
+    return problem >= 0;
+}
+
 static const AVFrame *frame_plain(HostVideo *video) {
     if (video->frame->format != AV_PIX_FMT_NVTEGRA) return video->frame;
+    if (unit_copies(video)) return video->plain;
     av_frame_unref(video->plain);
     int problem = av_hwframe_transfer_data(video->plain, video->frame, 0);
     if (problem >= 0) return video->plain;
@@ -271,8 +315,8 @@ bool host_video_pull(HostVideo *video, bool rest, void (*take)(const HostPicture
 static void clocks_ask(int32_t rate) {
     for (HostVideo *video = videos; video; video = video->next) {
         if (!video->device) continue;
-        AVNVTegraDeviceContext *units = ((AVHWDeviceContext *)video->device->data)->hwctx;
-        if (R_FAILED(mmuRequestSetAndWait(&units->nvdec_channel.mmu_request, (u32)rate, -1))) tell("the clock of the video unit was not changed", 0);
+        clock_ask(&units_of(video->device)->nvdec_channel, rate);
+        clock_ask(&units_of(video->device)->vic_channel, rate);
     }
 }
 
@@ -282,7 +326,7 @@ bool switch_movies_hold(void) {
     unit_finish();
     tell("the video unit is free", 0);
     clocks_ask(0);
-    tell("its clock is given back", 0);
+    tell("its clocks are given back", 0);
     return true;
 }
 

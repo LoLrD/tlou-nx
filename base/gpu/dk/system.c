@@ -19,6 +19,12 @@ Result __wrap_nvMapCreate(NvMap *map, void *cpu, u32 size, u32 align, NvKind kin
     return result;
 }
 
+void __real_nvMapClose(NvMap *map);
+void __wrap_nvMapClose(NvMap *map) {
+    block_forgotten(nvMapGetHandle(map));
+    __real_nvMapClose(map);
+}
+
 Result __real_nvAddressSpaceMap(NvAddressSpace *space, u32 handle, bool cached, NvKind kind, iova_t *gpu);
 Result __wrap_nvAddressSpaceMap(NvAddressSpace *space, u32 handle, bool cached, NvKind kind, iova_t *gpu) {
     Result result = __real_nvAddressSpaceMap(space, handle, cached, kind, gpu);
