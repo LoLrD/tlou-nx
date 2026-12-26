@@ -1,5 +1,4 @@
 #include "passes.h"
-#include "shade.h"
 
 #include <math.h>
 #include <string.h>
@@ -216,7 +215,6 @@ GUEST Ret f_0b23b50(u64 rdi, u64 figures, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 
     bool wanted = option(SET_SKIP_UNSEEN) != 0;
     scene = figures - LIT_FIGURES;
     early_depth_frame();
-    shade_frame(scene);
     ++frame, watched_count = 0;
     if (used > SLOTS / 2 || wanted != active) slots_forget(), newcomers_count = 0;
     active = wanted;
@@ -289,7 +287,7 @@ GUEST Ret f_0ab33a0(u64 rdi, u64 rsi, u64 rdx, u64 pass, u64 view, u64 r9, u64 r
     if ((u32)pass == MIRROR_PASS && mirror_outside(LS64(rsp + ARGUMENT_SHOT))) return (Ret){0};
     early_depth_pass((u32)pass, (u32)view, LS64(rsp + ARGUMENT_FIGURES) == scene + LIT_FIGURES);
     if (short_list((u32)view, LS64(rsp + ARGUMENT_FIGURES))) SS64(rsp + ARGUMENT_FIGURES, list_shortened(scene + LIT_FIGURES));
-    if (shade_rests((u32)pass, (u32)view) || (active && (u32)pass == EMPTY_PASS)) SS64(rsp + ARGUMENT_FIGURES, (u64)nobody), SS64(rsp + ARGUMENT_PLACES, (u64)nobody);
+    if (active && (u32)pass == EMPTY_PASS) SS64(rsp + ARGUMENT_FIGURES, (u64)nobody), SS64(rsp + ARGUMENT_PLACES, (u64)nobody);
     return f_0ab33a0_original(rdi, rsi, rdx, pass, view, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }
 
