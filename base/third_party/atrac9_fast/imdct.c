@@ -5,8 +5,6 @@
 #include "imdct.h"
 #include "tables.h"
 
-enum { FRACTION = 14, LOUDEST = 65536 };
-
 static float Sin[9][256] __attribute__((aligned(16)));
 static float Cos[9][256] __attribute__((aligned(16)));
 static float Window[3][256] __attribute__((aligned(16)));
@@ -45,8 +43,8 @@ static void Rotate(int bits, const float* input, float* re, float* im)
 		const float32x4_t c = vld1q_f32(Cos[bits] + k), s = vld1q_f32(Sin[bits] + k);
 		const float32x4_t a = vld2q_f32(input + 2 * k).val[0], odd = vld2q_f32(input + last - 2 * k - 7).val[1];
 		const float32x4_t turned = vrev64q_f32(odd), b = vextq_f32(turned, turned, 2);
-		vst1q_f32(re + k, vaddq_f32(vmulq_f32(a, c), vmulq_f32(b, s)));
-		vst1q_f32(im + k, vsubq_f32(vmulq_f32(a, s), vmulq_f32(b, c)));
+		vst1q_f32(re + k, vfmaq_f32(vmulq_f32(a, c), b, s));
+		vst1q_f32(im + k, vfmsq_f32(vmulq_f32(a, s), b, c));
 	}
 }
 
@@ -60,7 +58,7 @@ static inline Pair Sum(Pair a, Pair b) { return (Pair){vaddq_f32(a.re, b.re), va
 static inline Pair Turn(Pair x, Pair y, float32x4_t s, float32x4_t c)
 {
 	const float32x4_t a = vsubq_f32(x.re, y.re), b = vsubq_f32(x.im, y.im);
-	return (Pair){vaddq_f32(vmulq_f32(a, c), vmulq_f32(b, s)), vsubq_f32(vmulq_f32(a, s), vmulq_f32(b, c))};
+	return (Pair){vfmaq_f32(vmulq_f32(a, c), b, s), vfmsq_f32(vmulq_f32(a, s), b, c)};
 }
 
 static void TwoStages(float* re, float* im, int count, int bits)
@@ -124,23 +122,7 @@ static void Dct4(int bits, const float* input, float* output)
 	for (int i = 0; i < size; i++) output[i] = parts[shuffle[i]];
 }
 
-static void WriteExactly(const float* window, const float* turned, const float* previous, int half, short* output)
-{
-	for (int i = 0; i < half; i++)
-	{
-		const double first = (double)(window[i] * turned[i + half]) + previous[i] + 0.5, second = (double)(window[i + half] * -turned[2 * half - 1 - i]) - previous[i + half] + 0.5;
-		output[i] = vqmovns_s32(vqmovnd_s64(vcvtmd_s64_f64(first)));
-		output[i + half] = vqmovns_s32(vqmovnd_s64(vcvtmd_s64_f64(second)));
-	}
-}
-
-static inline uint32x4_t Doubtful(float32x4_t a, float32x4_t b, int32x4_t sum)
-{
-	const float32x4_t loudest = vdupq_n_f32(LOUDEST);
-	const int32x4_t rounded = vaddq_s32(sum, vdupq_n_s32((1 << (FRACTION - 1)) + 2));
-	const uint32x4_t close = vcltq_s32(vandq_s32(rounded, vdupq_n_s32((1 << FRACTION) - 1)), vdupq_n_s32(4));
-	return vorrq_u32(close, vorrq_u32(vcageq_f32(a, loudest), vcageq_f32(b, loudest)));
-}
+static inline int16x4_t Sample(float32x4_t value) { return vqmovn_s32(vcvtaq_s32_f32(value)); }
 
 void RunImdct(Mdct* mdct, const float* input, short* output)
 {
@@ -149,19 +131,13 @@ void RunImdct(Mdct* mdct, const float* input, short* output)
 	float* previous = mdct->Previous;
 	float turned[MAX_FRAME_SAMPLES] __attribute__((aligned(16)));
 	Dct4(bits, input, turned);
-	uint32x4_t doubtful = vdupq_n_u32(0);
 	for (int i = 0; i < half; i += 4)
 	{
-		const float32x4_t first = vmulq_f32(vld1q_f32(window + i), vld1q_f32(turned + i + half));
-		const float32x4_t second = vmulq_f32(vld1q_f32(window + i + half), vnegq_f32(Reversed(turned + size - 4 - i)));
-		const float32x4_t before = vld1q_f32(previous + i), later = vld1q_f32(previous + i + half);
-		const int32x4_t a = vaddq_s32(vcvtq_n_s32_f32(first, FRACTION), vcvtq_n_s32_f32(before, FRACTION));
-		const int32x4_t b = vsubq_s32(vcvtq_n_s32_f32(second, FRACTION), vcvtq_n_s32_f32(later, FRACTION));
-		doubtful = vorrq_u32(doubtful, vorrq_u32(Doubtful(first, before, a), Doubtful(second, later, b)));
-		vst1_s16(output + i, vqrshrn_n_s32(a, FRACTION));
-		vst1_s16(output + i + half, vqrshrn_n_s32(b, FRACTION));
+		const float32x4_t first = vfmaq_f32(vld1q_f32(previous + i), vld1q_f32(window + i), vld1q_f32(turned + i + half));
+		const float32x4_t second = vfmaq_f32(vld1q_f32(previous + i + half), vld1q_f32(window + i + half), Reversed(turned + size - 4 - i));
+		vst1_s16(output + i, Sample(first));
+		vst1_s16(output + i + half, Sample(vnegq_f32(second)));
 	}
-	if (vmaxvq_u32(doubtful)) WriteExactly(window, turned, previous, half, output);
 	for (int i = 0; i < half; i += 4)
 	{
 		vst1q_f32(previous + i, vmulq_f32(Reversed(window + size - 4 - i), vnegq_f32(Reversed(turned + half - 4 - i))));

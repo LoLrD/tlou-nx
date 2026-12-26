@@ -46,7 +46,7 @@ extern "C" {
     X(SYSTEM, FAST_COMPUTE, SWITCH, "1", "Switch: read the buffers of compute shaders sixteen bytes at a time and split their groups") \
     X(SYSTEM, FAST_PIXELS, SWITCH, "1", "Switch: use the second, faster code of pixel shaders, with small tables of game memory in constants") \
     X(SYSTEM, SHADERS_KEPT, NUMBER, "3000", "Switch: with more shaders than this in memory those unused for shaders_idle frames leave it, the oldest first, 0 keeps them all") \
-    X(SYSTEM, FAST_SOUND, SWITCH, "1", "Decode the sound of the game with vector instructions, the samples are the same") \
+    X(SYSTEM, FAST_SOUND, SWITCH, "1", "Decode the sound of the game with vector instructions, one sample in ten thousand differs by one") \
     X(SYSTEM, LOCK_LOOKS_NS, NUMBER, "3000", "How long a thread looks at a busy lock before it sleeps, for the locks the game asks to look first, 0 sleeps at once") \
     X(SYSTEM, IDLE_SLEEP, SWITCH, "1", "Let the threads of the game sleep until there is work instead of looking for it again and again, for games that say when it comes") \
     X(SYSTEM, SOUND_KEPT_MB, NUMBER, "32", "Decoded sound kept for the next time the game plays the same, 0 decodes everything again") \
