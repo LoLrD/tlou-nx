@@ -37,6 +37,8 @@ SEEN(nvGpuChannelAppendEntry, NvGpuChannel *channel, iova_t at, size_t count, u3
 SEEN(nvioctlChannel_AllocGpfifoEx2, u32 fd, u32 entries, u32 flags, u32 first, u32 second, u32 third, u32 fourth, nvioctl_fence *fence)
 SEEN(nvioctlChannel_KickoffPb, u32 fd, nvioctl_gpfifo_entry *entries, u32 count, u32 flags, nvioctl_fence *fence)
 #undef SEEN
+void __real_nvMapClose(NvMap *map);
+__attribute__((weak_import)) void __wrap_nvMapClose(NvMap *map);
 }
 
 namespace {
@@ -204,7 +206,8 @@ Result __real_nvMapCreate(NvMap *map, void *cpu, u32 size, u32 align, NvKind kin
     return 0;
 }
 Result nvMapCreate(NvMap *map, void *cpu, u32 size, u32 align, NvKind kind, bool cached) { return (__wrap_nvMapCreate ? __wrap_nvMapCreate : __real_nvMapCreate)(map, cpu, size, align, kind, cached); }
-void nvMapClose(NvMap *map) { map->has_init = false; }
+void __real_nvMapClose(NvMap *map) { map->has_init = false; }
+void nvMapClose(NvMap *map) { (__wrap_nvMapClose ? __wrap_nvMapClose : __real_nvMapClose)(map); }
 
 Result nvAddressSpaceCreate(NvAddressSpace *space, u32 page) { return kind_page = page, space->has_init = true, 0; }
 void nvAddressSpaceClose(NvAddressSpace *space) {}
