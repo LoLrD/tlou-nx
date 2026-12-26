@@ -29,17 +29,18 @@ RUNS = {
     "measure": ("the port measuring by itself", r"MEASURE the saves are as they were", 30),
     "sizes": ("the size of the scene changed in the menu", r"scene: \d+x\d+ on a screen", 120),
     "town": ("a crowded street on a slow GPU that stands still for 4 s", r"the job hangs on purpose", 100),
+    "boston": ("the tunnel in Boston where batch 10 ran out of memory", r"of images in .*short 0 times", 60),
     "stop": ("a screen that keeps its pictures, on purpose", r"STAND: after \d+ pictures the screen keeps every picture", 0),
     "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 20),
 }
 WHOLE, PRINTED_EVERY = {"sizes", "measure", "scale"}, 12
 MEASURES, MEASURES_END = {"measure", "scale"}, "the settings of the player are back"
-ORDER = ("continue", "slow", "town", "movie", "stop", "whole", "long", "sizes", "small", "plain", "scale", "measure")
-ALWAYS, ALL_CODE = {"continue", "slow", "whole"}, {"continue", "slow", "whole", "town", "movie", "stop", "plain"}
+ORDER = ("continue", "slow", "town", "movie", "stop", "whole", "boston", "long", "sizes", "small", "plain", "scale", "measure")
+ALWAYS, ALL_CODE = {"continue", "slow", "whole"}, {"continue", "slow", "whole", "boston", "town", "movie", "stop", "plain"}
 LOOKED_AT = re.compile(r"^(base|games|tools/shaders|tools/stand)/")
 NOT_SEEN = re.compile(r"^base/gpu/(metal|none)/|^base/platform/mac/|^games/\w+/(scripts|scenarios)/|^tools/stand/(check\.sh|verdict\.py)$")
 CHANGED = (
-    (r"^base/gpu/(dk|pm4)/|^base/platform/(host\.h|switch/)|^base/runtime/(thread|fiber|queue|graphics|video)\.c", {"town", "stop"}),
+    (r"^base/gpu/(dk|pm4)/|^base/platform/(host\.h|switch/)|^base/runtime/(thread|fiber|queue|graphics|video|memory)\.c", {"town", "stop", "boston"}),
     (r"^base/gpu/shader/|^base/gpu/dk/(shaders|library|draw|bind)|gcn-recompiler/|^games/\w+/shaders/|^tools/shaders/", {"town", "long", "small"}),
     (r"video|movies|decoder|/avc|/sound|atrac9|minimp3", {"movie"}),
     (r"settings\.[ch]$|^games/\w+/natives/", {"plain"}),

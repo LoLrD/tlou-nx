@@ -52,6 +52,7 @@ Switch with the video unit of the Mac behind it, when there is an ffmpeg. Twelve
 | `movie` | a new game with an empty user folder and its first movie |
 | `slow` | the same as `continue` on a slow GPU that stands still for four seconds in the first big batches |
 | `town` | a crowded street on a slow GPU that stands still too |
+| `boston` | the tunnel where a player of batch 10 ran out of memory: large pictures come one after another |
 | `stop` | the screen keeps its pictures on purpose: the journal has to say so and to show where every thread stands |
 | `measure`, `scale` | the port measuring by itself the settings and every size of the scene |
 | `sizes` | the size of the scene changed from the menu of the port, all of them and then twenty times in a hurry |

@@ -17,7 +17,7 @@ done
 for elf in "$BUILD"/*.elf; do
   [ ! -f "$elf" ] || python3 tools/stand/same_translator.py "$elf" "$BUILD/shaders.bin" "$BUILD/all.bin" || { echo "NO: do not put this build on the console"; exit 1; }
 done
-NEEDED="continue slow town movie stop whole" REST="long sizes small plain scale measure"
+NEEDED="continue slow town movie stop whole boston" REST="long sizes small plain scale measure"
 case "$PART" in
   all) RUNS="$NEEDED $REST" ;;
   needed) RUNS="$NEEDED" ;;
@@ -44,6 +44,7 @@ asked() {
   case "$1" in
     continue | slow) echo "continue 170 $BUILD/all.bin $1" ;;
     town | movie | sizes) echo "$1 200 $BUILD/all.bin $1" ;;
+    boston) echo "boston 120 $BUILD/all.bin boston" ;;
     stop) echo "stop 60 $BUILD/all.bin stop" ;;
     whole) echo "$SCENARIO 150 $BUILD/all.bin $SCENARIO" ;;
     small) echo "$SCENARIO 150 none small" ;;
