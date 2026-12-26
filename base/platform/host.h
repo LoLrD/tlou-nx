@@ -36,7 +36,13 @@ typedef struct {
     uint32_t processor, video, memory;
 } HostClocks;
 
+typedef struct {
+    uint64_t journal, profile;
+    uint32_t part, sample;
+} HostNotes;
+
 void host_start(void);
+void host_notes(HostNotes *out);
 uint64_t host_now(void);
 uint64_t host_thread_time(void);
 uint64_t host_process_time(void);

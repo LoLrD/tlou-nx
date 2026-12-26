@@ -146,6 +146,8 @@ void spent(u64 time) {
     longest_time = std::max(longest_time, frame_time);
     made_time += time;
     ++made_programs;
+    beside(BESIDE_SHADERS, 1);
+    beside(BESIDE_SHADER_TIME, time);
 }
 
 void fill(Program &program, const PackProgram *known, u64 code) {

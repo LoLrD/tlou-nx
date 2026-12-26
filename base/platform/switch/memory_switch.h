@@ -20,6 +20,7 @@ void switch_movie_counted(bool opened);
 bool switch_movies_hold(void);
 void switch_movies_go(void);
 void switch_movies_wait(void);
+uint64_t switch_journal_size(void);
 void switch_journal_start(void);
 void switch_journal_background(void);
 void switch_journal_write(void);

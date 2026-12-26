@@ -1,4 +1,5 @@
 #include "edits.h"
+#include "long_frame.h"
 #include "packed.h"
 
 #include <dirent.h>
@@ -198,6 +199,13 @@ static i64 read_file_at(i32 id, void *out, u64 size, i64 at) {
     File *file = file_of(id);
     return file && file->packed ? read_packed(file, out, size, (u64)at) : host_read_at(host_file(id), out, size, at);
 }
+static i64 read_counted(i32 id, void *out, u64 size, i64 at) {
+    u64 began = host_now();
+    i64 got = at < 0 ? read_file(id, out, size) : read_file_at(id, out, size, at);
+    if (got > 0) beside(BESIDE_READ, (u64)got);
+    beside(BESIDE_READ_TIME, host_now() - began);
+    return got;
+}
 static i64 seek_file(i32 id, i64 at, i32 from) {
     File *file = file_of(id);
     if (!file || !file->packed) return lseek(host_file(id), at, from);
@@ -205,9 +213,9 @@ static i64 seek_file(i32 id, i64 at, i32 from) {
     return (i64)(file->at = start + (u64)at);
 }
 
-i64 IMPORT(sceKernelRead)(i32 id, void *out, u64 size) { return done(read_file(id, out, size), false); }
-i64 IMPORT(read)(i32 id, void *out, u64 size) { return done(read_file(id, out, size), true); }
-i64 IMPORT(sceKernelPread)(i32 id, void *out, u64 size, i64 at) { return done(read_file_at(id, out, size, at), false); }
+i64 IMPORT(sceKernelRead)(i32 id, void *out, u64 size) { return done(read_counted(id, out, size, -1), false); }
+i64 IMPORT(read)(i32 id, void *out, u64 size) { return done(read_counted(id, out, size, -1), true); }
+i64 IMPORT(sceKernelPread)(i32 id, void *out, u64 size, i64 at) { return done(read_counted(id, out, size, at), false); }
 i64 IMPORT(sceKernelWrite)(i32 id, const void *in, u64 size) {
     if (id == 1 || id == 2) return host_log(in, size), (i64)size;
     return done(write(host_file(id), in, size), false);

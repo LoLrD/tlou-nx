@@ -10,6 +10,7 @@
 #include <unordered_map>
 
 #include "../../third_party/lz4/lz4.h"
+#include "../../runtime/long_frame.h"
 #include "../pm4/render.h"
 #include "gcn_recompiler.h"
 #include "memory_switch.h"
@@ -69,6 +70,7 @@ std::vector<const PackProgram *> matching(const std::vector<u32> &order, u64 wan
 
 void read_at(u64 at, void *out, u64 size) {
     if (host_read_at(pack.file, out, size, (int64_t)at) != (int64_t)size) stop("cannot read %llu KB of shaders at %#llx", size >> 10, at);
+    beside(BESIDE_READ, size);
 }
 
 Pack opened(const char *path) {

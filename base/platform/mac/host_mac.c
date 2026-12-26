@@ -43,6 +43,7 @@ uint64_t host_now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 uint64_t host_thread_time(void) { return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID); }
 uint64_t host_process_time(void) { return clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID); }
 bool host_docked(void) { return false; }
+void host_notes(HostNotes *out) { *out = (HostNotes){0}; }
 bool host_clocks(HostClocks *out) {
     (void)out;
     return false;

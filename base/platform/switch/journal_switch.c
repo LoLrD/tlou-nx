@@ -83,6 +83,8 @@ void switch_journal_background(void) {
     if (journal_open && host_thread_start(writer, NULL, 0, "journal", HOST_PRIORITY_NORMAL, HOST_ANY_CORE)) __atomic_store_n(&direct, false, __ATOMIC_RELEASE);
 }
 
+uint64_t switch_journal_size(void) { return __atomic_load_n(&put, __ATOMIC_RELAXED); }
+
 void switch_journal_write(void) {
     if (journal_open) drain();
 }

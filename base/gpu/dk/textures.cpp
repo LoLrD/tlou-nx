@@ -179,6 +179,7 @@ void load(Image *image) {
     image->blank_slices = 0;
     image->filled = 0;
     ++loads;
+    beside(BESIDE_IMAGES, 1);
 }
 
 template <typename Each>

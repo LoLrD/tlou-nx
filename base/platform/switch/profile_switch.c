@@ -24,7 +24,8 @@ extern char _start[];
 static Thread sampler;
 static alignas(0x1000) uint8_t stack[STACK];
 static Watched watched[THREADS];
-static uint32_t watched_count, samples_count, period, finishing;
+static uint32_t watched_count, samples_count, period, finishing, reports;
+static uint64_t reported;
 static uint64_t game_ticks[CORES], idle_ticks[CORES], own_ticks;
 static Sample samples[SAMPLES];
 
@@ -106,9 +107,9 @@ static void cores_tell(uint32_t number, uint64_t passed) {
 }
 
 static void report(uint64_t passed) {
-    static uint32_t number;
     char text[160];
-    FILE *file = fopen(FOLDER "/profile.bin", number++ ? "ab" : "wb");
+    FILE *file = fopen(FOLDER "/profile.bin", reports++ ? "ab" : "wb");
+    const uint32_t number = reports;
     if (!file) return;
     for (uint32_t k = 0; k < watched_count; ++k) {
         Watched *one = &watched[k];
@@ -122,6 +123,7 @@ static void report(uint64_t passed) {
     fprintf(file, "S %u %u\n", number, samples_count);
     fwrite(samples, sizeof *samples, samples_count, file);
     fputc('\n', file);
+    reported += sizeof *samples * samples_count;
     fclose(file);
     samples_count = 0;
 }
@@ -182,6 +184,8 @@ static void run(void *unused) {
         if (last) __atomic_store_n(&finishing, 0, __ATOMIC_RELEASE);
     }
 }
+
+void host_notes(HostNotes *out) { *out = (HostNotes){switch_journal_size(), reported, period ? reports + 1 : 0, samples_count}; }
 
 void switch_profile_start(uint32_t seconds) {
     if (!seconds) return;

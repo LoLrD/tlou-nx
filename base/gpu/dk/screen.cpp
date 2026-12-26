@@ -12,7 +12,7 @@
 
 namespace {
 
-constexpr u32 IMAGES = 3, COPIES = 3, REFRESH_RATE = 60, HELD_MOST = 4, SHOWS = 8, SHOWS_TOLD = 150, HOLDS = 4;
+constexpr u32 IMAGES = 3, COPIES = 3, REFRESH_RATE = 60, HELD_MOST = 4, SHOWS = 8, SHOWS_TOLD = 150, HOLDS = 4, HELD_LONG = 6;
 
 struct Cover {
     DkImage images[COPIES];
@@ -180,6 +180,7 @@ void screen_refreshed(void) {
     if (held < least || dkFenceWait(&next.ready, 0) != DkResult_Success) return;
     ++times[std::min(held, (u32)HOLDS) - 1];
     longest = std::max(longest, held);
+    if (held >= HELD_LONG) picture_held(held);
     least = next.held;
     held = 0;
     if (++seen % SHOWS_TOLD) return;

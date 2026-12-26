@@ -1,3 +1,4 @@
+#include "long_frame.h"
 #include "stacks.h"
 
 #include <stdlib.h>
@@ -201,6 +202,7 @@ static i32 create(GuestThread **out, Attributes **attributes, GuestFn *entry, u6
     thread->affinity = values.affinity;
     *out = thread;
     if (!host_thread_start(thread_run, thread, option(SET_THREAD_STACK_KB) << 10, thread->name, thread->priority, thread->affinity)) return GUEST_EAGAIN;
+    beside(BESIDE_THREADS, 1);
     say("thread %s: stack %llu KB, priority %u, cores %#llx", thread->name, thread->stack_size >> 10, thread->priority, thread->affinity);
     return 0;
 }

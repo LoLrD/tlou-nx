@@ -180,11 +180,14 @@ Batch *batch_make(void) {
 }
 
 void wait_batch(u64 number) {
+    if (batch_done() >= number) return;
+    u64 began = host_now();
     for (;;) {
         u32 seen = __atomic_load_n(&finished_word, __ATOMIC_SEQ_CST);
-        if (__atomic_load_n(&completed, __ATOMIC_ACQUIRE) >= number) return;
+        if (batch_done() >= number) break;
         host_wait(&finished_word, seen, HOST_FOREVER);
     }
+    beside(BESIDE_GPU_WAIT, host_now() - began);
 }
 
 void batch_begin(void) {
@@ -361,6 +364,7 @@ bool chunk_ready(u64 at, bool write) {
     if (problem) stop("the GPU refused game memory at %#llx: %#x", space_base + offset, problem);
     mapped[slot] = 1;
     ++mapped_chunks;
+    beside(BESIDE_CHUNKS, 1);
     return true;
 }
 
@@ -757,6 +761,7 @@ static void image_block_add(u32 size, void *place) {
     if (at == image_blocks.end()) at = image_blocks.insert(at, ImageBlock{});
     *at = {memory, place, size, {{0, size}}, true};
     ++blocks_made;
+    beside(BESIDE_BLOCKS, 1);
     give(&guard);
 }
 

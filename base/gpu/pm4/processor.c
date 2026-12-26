@@ -1,5 +1,6 @@
 #include "pm4.h"
 #include "../../menu/menu.h"
+#include "../../runtime/long_frame.h"
 #include "../../runtime/measure.h"
 #include "../shader/edit.h"
 
@@ -395,6 +396,7 @@ static bool step(Line *line) {
             Screen screen;
             extra_work();
             measure_frame();
+            long_frame_look();
             menu_frame();
             if (rendering && video_screen(job.index, &screen)) render_present(&screen);
             video_submit(job.index, job.argument);
