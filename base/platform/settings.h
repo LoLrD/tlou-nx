@@ -105,7 +105,7 @@ extern "C" {
     X(SYSTEM, JOINED_FILTERS, SWITCH, "1", "Run the filters of a voice two at a time instead of one after another, for games that shape a sound with several") \
     X(SYSTEM, LONG_BLOCKS, SWITCH, "1", "Mix the sound 512 samples at a time instead of 256, half as many rounds with the same delay, for games that can change it; needs a restart") \
     X(SYSTEM, LAZY_PICTURES, SWITCH, "1", "Switch: leave the memory below a picture alone until the game or the GPU writes to it") \
-    X(SYSTEM, SQUEEZE_TARGETS, SWITCH, "0", "Switch: let the GPU keep the colour pictures the game draws into compressed, off when the picture has spots or squares") \
+    X(SYSTEM, SQUEEZE_TARGETS, SWITCH, "1", "Switch: let the GPU keep the colour pictures the game draws into compressed, turn it off if the picture has spots or squares") \
     X(SYSTEM, SKIP_LEVEL_FROM, NUMBER, "512", "Switch: compressed textures of this size and larger lose their top level, 0 keeps it") \
     X(DEBUG, RENDER, SWITCH, "1", "Draw the picture") \
     X(DEBUG, SHADOW_SIZE, NUMBER, "100", "Side of the shadow maps in percent of the size on the PS4, for games that can change it: 100, 75, 50") \
