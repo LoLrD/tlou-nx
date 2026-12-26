@@ -69,6 +69,7 @@ int64_t host_read_at(int file, void *out, uint64_t size, int64_t at);
 int64_t host_write_at(int file, const void *data, uint64_t size, int64_t at);
 bool host_pad(HostPad *out);
 bool host_motion(HostMotion *out);
+bool host_turning(float *left, float *up);
 void host_rumble(HostRumble wanted);
 bool host_focused(void);
 int32_t host_language(void);

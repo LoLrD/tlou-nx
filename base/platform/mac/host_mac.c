@@ -179,6 +179,11 @@ bool host_motion(HostMotion *out) {
     (void)out;
     return false;
 }
+bool host_turning(float *left, float *up) {
+    (void)left;
+    (void)up;
+    return false;
+}
 void host_rumble(HostRumble wanted) { (void)wanted; }
 bool host_focused(void) { return true; }
 int32_t host_language(void) { return 1; }

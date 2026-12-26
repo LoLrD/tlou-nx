@@ -3,11 +3,14 @@
 #include "measure.h"
 #include "rumble.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { HANDLE = 1, STEPS = 256, CIRCLE = 0x2000, CROSS = 0x4000, SWING_NS = 125000000, SWINGS = 6 };
+enum { HANDLE = 1, STEPS = 256, CIRCLE = 0x2000, CROSS = 0x4000, SWING_NS = 125000000, SWINGS = 6, AIM = 0x100, TURN_GAP_NS = 200000000, FASTEST = 3 };
+
+static const float TURN_SPEEDS[FASTEST + 1] = {0, 0.7f, 1.2f, 2.0f}, STILL = 0.4f, MOVING = 1.6f;
 
 typedef struct {
     u32 buttons;
@@ -24,7 +27,7 @@ typedef struct {
     char event[12];
     u64 start, end, period;
     u32 buttons;
-    i32 stick, value;
+    i32 stick, turn, value;
 } Step;
 
 _Static_assert(sizeof(PadState) == 120, "pad layout");
@@ -34,6 +37,8 @@ static u32 step_count;
 static char event[12] = "boot";
 static u64 event_at;
 static bool away;
+static u32 held;
+static float scripted_turn[2];
 
 static const struct {
     const char *name;
@@ -42,7 +47,7 @@ static const struct {
     {"cross", 0x4000}, {"circle", 0x2000}, {"square", 0x8000}, {"triangle", 0x1000}, {"options", 8}, {"up", 0x10}, {"right", 0x20}, {"down", 0x40}, {"left", 0x80},
     {"l1", 0x400}, {"r1", 0x800}, {"l2", 0x100}, {"r2", 0x200}, {"l3", 2}, {"r3", 4}, {"touch", 0x100000},
 };
-static const char *const sticks[] = {"lx", "ly", "rx", "ry"};
+static const char *const sticks[] = {"lx", "ly", "rx", "ry"}, *const turns[] = {"turn", "tilt"};
 
 static u32 button_of(const char *name) {
     for (size_t k = 0; k < sizeof names / sizeof *names; ++k)
@@ -66,7 +71,7 @@ void input_start(void) {
     while (at && *at) {
         char *next, name[16];
         if (step_count == STEPS) stop("the input script is longer than %d steps", STEPS);
-        Step step = {.event = "boot", .stick = -1};
+        Step step = {.event = "boot", .stick = -1, .turn = -1};
         const char *plus = strpbrk(at, "+,");
         if (plus && *plus == '+') {
             snprintf(step.event, sizeof step.event, "%.*s", (int)(plus - at), at);
@@ -83,7 +88,9 @@ void input_start(void) {
         step.buttons = button_of(name);
         for (i32 k = 0; k < 4; ++k)
             if (!strcmp(name, sticks[k])) step.stick = k;
-        if (!step.buttons && step.stick < 0) stop("input script: %s is not a button", name);
+        for (i32 k = 0; k < 2; ++k)
+            if (!strcmp(name, turns[k])) step.turn = k;
+        if (!step.buttons && step.stick < 0 && step.turn < 0) stop("input script: %s is not a button", name);
         if (*next == '=') step.value = (i32)strtol(next + 1, &next, 10);
         steps[step_count++] = step;
         at = next + strspn(next, ", ");
@@ -92,12 +99,14 @@ void input_start(void) {
 
 static void scripted(PadState *out) {
     u64 now = (host_now() - event_at) / 1000000;
+    memset(scripted_turn, 0, sizeof scripted_turn);
     for (u32 k = 0; k < step_count; ++k) {
         if (now < steps[k].start || now >= steps[k].end || strcmp(steps[k].event, event)) continue;
         if (steps[k].period && (now - steps[k].start) % steps[k].period >= 250) continue;
         out->buttons |= steps[k].buttons;
         if (steps[k].buttons == 0x100) out->triggers[0] = 255;
         if (steps[k].buttons == 0x200) out->triggers[1] = 255;
+        if (steps[k].turn >= 0) scripted_turn[steps[k].turn] = (float)steps[k].value;
         if (steps[k].stick >= 0) (steps[k].stick < 2 ? out->left : out->right)[steps[k].stick & 1] = (u8)steps[k].value;
     }
 }
@@ -152,6 +161,23 @@ static void pad_read(PadState *out) {
     if (away) released(out);
     away |= measuring();
     motion_read(out);
+    held = out->buttons;
+}
+
+bool input_turned(float *left, float *up) {
+    static u64 before;
+    u64 now = host_now(), gap = now - before, speed = option(SET_GYRO_SPEED);
+    float rate[2] = {0};
+    before = now;
+    host_turning(&rate[0], &rate[1]);
+    if (away || gap > TURN_GAP_NS || !(held & AIM) || !option(SET_GYRO)) return false;
+    for (u32 k = 0; k < 2; ++k) rate[k] += scripted_turn[k];
+    float whole = hypotf(rate[0], rate[1]), share = (whole - STILL) / (MOVING - STILL);
+    if (share <= 0) return false;
+    float seconds = (float)gap / 1e9f * TURN_SPEEDS[speed > FASTEST ? FASTEST : speed] * fminf(share, 1);
+    *left = rate[0] * seconds;
+    *up = rate[1] * seconds;
+    return true;
 }
 
 i32 IMPORT(scePadInit)(void) { return 0; }

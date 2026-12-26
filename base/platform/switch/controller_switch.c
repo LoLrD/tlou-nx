@@ -5,7 +5,7 @@
 #include <string.h>
 #include <switch.h>
 
-enum { SIDES = 2, LOW_HZ = 160, HIGH_HZ = 320 };
+enum { SIDES = 2, SAMPLES = 16, SETTLED = 32, LOW_HZ = 160, HIGH_HZ = 320 };
 
 typedef struct {
     HidNpadIdType id;
@@ -70,17 +70,23 @@ static bool sensors_start(HidSixAxisSensorHandle *sensors, const Controller *con
     return R_SUCCEEDED(result);
 }
 
-bool host_motion(HostMotion *out) {
+static s32 sensors_now(const HidSixAxisSensorHandle **out) {
     static Controller known;
     static HidSixAxisSensorHandle sensors[SIDES];
     static bool ready;
     Controller now = controller_now();
     s32 count = now.style == HidNpadStyleTag_NpadJoyDual ? SIDES : 1;
-    if (!now.sides) return false;
+    if (!now.sides) return 0;
     if (!same(&now, &known)) ready = sensors_start(sensors, &now, count), known = now;
+    *out = sensors;
+    return ready ? count : 0;
+}
+
+bool host_motion(HostMotion *out) {
+    const HidSixAxisSensorHandle *sensors;
     HidSixAxisSensorState state, best;
     bool found = false;
-    for (s32 side = count - 1; side >= 0 && ready; --side) {
+    for (s32 side = sensors_now(&sensors) - 1; side >= 0; --side) {
         if (!hidGetSixAxisSensorStates(sensors[side], &state, 1) || !(state.attributes & HidSixAxisSensorAttribute_IsConnected)) continue;
         if (!found) best = state;
         else if (shaken(&state.acceleration) > shaken(&best.acceleration)) best.acceleration = state.acceleration;
@@ -90,5 +96,49 @@ bool host_motion(HostMotion *out) {
     const HidVector *force = &best.acceleration, *turn = &best.angular_velocity;
     const float circle = 2 * (float)M_PI;
     *out = (HostMotion){{-force->x, -force->z, force->y}, {turn->x * circle, turn->z * circle, -turn->y * circle}};
+    return true;
+}
+
+static void weigh(HidVector *weight, const HidVector *force) {
+    weight->x += (force->x - weight->x) / SETTLED;
+    weight->y += (force->y - weight->y) / SETTLED;
+    weight->z += (force->z - weight->z) / SETTLED;
+}
+
+static float around_weight(const HidVector *weight, const HidVector *turn) {
+    float length = sqrtf(weight->x * weight->x + weight->y * weight->y + weight->z * weight->z);
+    return length > 0 ? -(turn->x * weight->x + turn->y * weight->y + turn->z * weight->z) / length : 0;
+}
+
+bool host_turning(float *left, float *up) {
+    static HidSixAxisSensorHandle known;
+    static HidVector weight = {0, 0, -1};
+    static u64 last;
+    const HidSixAxisSensorHandle *sensors;
+    HidSixAxisSensorState states[SAMPLES];
+    size_t count = 0;
+    s32 side = sensors_now(&sensors);
+    while (!count && --side >= 0) {
+        count = hidGetSixAxisSensorStates(sensors[side], states, SAMPLES);
+        if (count && !(states->attributes & HidSixAxisSensorAttribute_IsConnected)) count = 0;
+    }
+    if (!count) return false;
+    bool other = sensors[side].type_value != known.type_value;
+    if (other || states[count - 1].sampling_number > last + 1) weight = states[count - 1].acceleration;
+    float turned[2] = {0};
+    int fresh = 0;
+    for (size_t k = count; k-- > 0;) {
+        if (!other && states[k].sampling_number <= last) continue;
+        const HidVector *turn = &states[k].angular_velocity;
+        weigh(&weight, &states[k].acceleration);
+        turned[0] += around_weight(&weight, turn);
+        turned[1] += turn->x;
+        ++fresh;
+    }
+    last = states->sampling_number;
+    known = sensors[side];
+    if (!fresh) return false;
+    *left = turned[0] / (float)fresh * 360;
+    *up = turned[1] / (float)fresh * 360;
     return true;
 }
