@@ -46,6 +46,8 @@ def take(store: Path, key: str, output: Path) -> int | None:
         return None
     output.mkdir(parents=True, exist_ok=True)
     changed = [name for name, known in sums.items() if not (output / name).is_file() or sum_of(output / name) != known]
+    for name in changed:
+        os.utime(folder / name)
     clone([folder / name for name in changed], output)
     os.utime(folder)
     return len(changed)
