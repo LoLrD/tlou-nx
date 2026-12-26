@@ -10,7 +10,7 @@ source tools/shaders/library.sh
 build_queue "pack shaders $GAME"
 mkdir -p out
 build_library
-prepare out/tools -S tools/shaders -DSDK="$SDK" -DLZ4="$(brew --prefix lz4)" -DRECOMPILER="$ROOT/out/shader/libgcn_recompiler.a" -DGAME_SHADERS="$GAME_FOLDER/natives/shaders.c"
+prepare out/tools -S tools/shaders -DSDK="$SDK" -DLZ4="${LZ4:-$(brew --prefix lz4)}" -DRECOMPILER="$ROOT/out/shader/libgcn_recompiler.a" -DGAME_SHADERS="$GAME_FOLDER/natives/shaders.c"
 build out/tools pack
 EVERY="$GAME_FOLDER/scripts/every_shader.py"
 STATES=out/shaders/states.xz

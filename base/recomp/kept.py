@@ -29,7 +29,7 @@ def sum_of(path: Path) -> str:
 
 def clone(files: list[Path], folder: Path) -> None:
     if files:
-        subprocess.run(["cp", "-c", *map(str, files), str(folder)], check=True)
+        subprocess.run(["cp", *(["-c"] if sys.platform == "darwin" else []), *map(str, files), str(folder)], check=True)
 
 
 def is_whole(folder: Path, sums: dict[str, str]) -> bool:

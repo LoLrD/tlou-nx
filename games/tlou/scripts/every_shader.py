@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tools" / "shaders")]
 
 from effects import Shader, effects_of
+from game import workers
 from pak import Pak
 from pixel_states import Pixels, game_pixels
 from psarc import Archive
@@ -55,7 +56,7 @@ def pixel_states(shader: Shader, pixels: Pixels) -> list[State]:
 
 def level_programs(game: Path, paths: list[Path]) -> Iterator[Program]:
     places: dict = {}
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(workers()) as pool:
         for path, found in zip(paths, pool.map(shaders_in, paths)):
             for key, (entry, shader) in found.items():
                 places.setdefault(key, (str(path.relative_to(game)).removesuffix(".lz4b"), entry, shader))

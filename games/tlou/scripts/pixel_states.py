@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tools" / "shaders")]
 
 from effects import Shader, Technique, effects_of
+from game import workers
 from pak import Pak
 from psarc import Archive
 from shader_files import COLOR_OUT, DEPTH_CONTROL, DISCARD, LABELS, PIXEL_AT, pixel_runtime
@@ -142,7 +143,7 @@ def pixels_of(path: Path) -> Pixels:
 
 def game_pixels(game: Path) -> Pixels:
     paths, result = [path for pattern in ARCHIVES for path in sorted(game.glob(pattern)) if "-textures" not in path.name], Pixels()
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(workers()) as pool:
         for pixels in pool.map(pixels_of, paths):
             result.join(pixels)
     return result

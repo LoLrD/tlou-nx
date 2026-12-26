@@ -1,4 +1,4 @@
-SDK="$(ls -d "$HOME"/VulkanSDK/*/macOS | tail -1)"
+SDK="${SDK:-$(ls -d "$HOME"/VulkanSDK/*/macOS | tail -1)}"
 
 prepare() {
   local folder="$1"

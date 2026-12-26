@@ -18,6 +18,10 @@ def facts(folder: Path) -> dict[str, str]:
     return dict(re.findall(r'^([A-Z_]+)="([^"]*)"$', (folder / "game.env").read_text(), re.M))
 
 
+def workers() -> int:
+    return int(os.environ.get("JOBS") or os.cpu_count())
+
+
 def load() -> Game:
     name = os.environ.get("GAME") or (ROOT / "games" / "default.txt").read_text().strip()
     folder = ROOT / "games" / name

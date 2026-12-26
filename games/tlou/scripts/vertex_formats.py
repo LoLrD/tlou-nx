@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tools" / "shaders")]
 
 from effects import Effects, Technique, effects_of
+from game import workers
 from pak import Pak
 from psarc import Archive
 from states import Stream
@@ -207,7 +208,7 @@ def formats_of(path: Path) -> Formats:
 
 def game_formats(game: Path) -> dict[int, set[Layout]]:
     paths = [path for pattern in ARCHIVES for path in sorted(game.glob(pattern)) if "-textures" not in path.name]
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(workers()) as pool:
         return reduce(or_, pool.map(formats_of, paths), nothing()).by_shader()
 
 

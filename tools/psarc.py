@@ -2,12 +2,14 @@
 import argparse
 import ctypes
 import hashlib
+import os
 import struct
 import subprocess
 import sys
 import zlib
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import cache
 from itertools import accumulate
 from pathlib import Path
 
@@ -21,10 +23,15 @@ class Entry:
     offset: int
 
 
+@cache
+def lz4() -> ctypes.CDLL:
+    folder = os.environ.get("LZ4") or subprocess.run(["brew", "--prefix", "lz4"], capture_output=True, text=True, check=True).stdout.strip()
+    return ctypes.CDLL(f"{folder}/lib/liblz4.{'dylib' if sys.platform == 'darwin' else 'so'}")
+
+
 class Packed:
     def __init__(self, path: Path):
-        prefix = subprocess.run(["brew", "--prefix", "lz4"], capture_output=True, text=True, check=True).stdout.strip()
-        self.unpack = ctypes.CDLL(f"{prefix}/lib/liblz4.dylib").LZ4_decompress_safe
+        self.unpack = lz4().LZ4_decompress_safe
         self.file = path.open("rb")
         mark, version, self.block, self.size, count, _ = struct.unpack("<8sIIQII", self.file.read(32))
         if mark != b"RXLZ4BLK" or version != 1:

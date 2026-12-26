@@ -56,9 +56,11 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("target", choices=TARGETS)
     parser.add_argument("--ordered", action="store_true")
+    parser.add_argument("--no-werror", action="store_true")
     parser.add_argument("--renderer", choices=("metal", "dk", "none"))
     args = parser.parse_args()
     args.renderer = args.renderer or ("metal" if args.target == "mac" else "dk")
+    strict = [flag for flag in STRICT if not args.no_werror or flag != "-Werror"]
     game = load()
     folder = ROOT / "out" / args.target
     folder.mkdir(parents=True, exist_ok=True)
@@ -69,7 +71,7 @@ def main() -> int:
     lines = ["ninja_required_version = 1.10", f"flags = {' '.join(flags)}", "",
              "rule quiet", f"  command = {cache}clang $flags {' '.join(QUIET)} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
-             "rule strict", f"  command = {cache}clang $flags {' '.join(STRICT)}{' -Wno-format ' + SAMPLED + ' -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} $guided -DGAME_NAME='\"{game.app}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
+             "rule strict", f"  command = {cache}clang $flags {' '.join(strict)}{' -Wno-format ' + SAMPLED + ' -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} $guided -DGAME_NAME='\"{game.app}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
              "rule metal", f"  command = {cache}clang++ -std=c++23 -target arm64-apple-macos15 -O2 -g -fobjc-arc -fno-strict-aliasing -DHOST_MAC=1 {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
              "  depfile = $out.d", "  deps = gcc", "  description = $in",

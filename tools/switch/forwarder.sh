@@ -8,6 +8,7 @@ LOADER_FROM="${LOADER_FROM:-https://github.com/switchbrew/nx-hbloader.git}"
 LOADER_COMMIT="82b95122c5ae8dc059bf23893ba7623c72c86773"
 
 source "$ROOT/tools/mac/queues.sh"
+source "$ROOT/tools/switch/image.sh"
 build_queue "forwarder $GAME"
 [ -d "$SOURCE/.git" ] || git clone -q "$LOADER_FROM" "$SOURCE"
 git -C "$SOURCE" checkout -q --force "$LOADER_COMMIT"
@@ -33,7 +34,7 @@ for old, new in edits:
 open(path, "w").write(text)
 PY
 
-docker run --rm --cpus 4 -v "$SOURCE:/w" -w /w devkitpro/devkita64:20260219 make -j4 > /dev/null
+in_switch_image "$SOURCE" make -j4 > /dev/null
 "${FORWARDER_PYTHON:-$ROOT/../venv/bin/python}" "$ROOT/tools/switch/build_forwarder.py" \
   --loader "$SOURCE/hbl.nso" --nro "$ROOT/out/switch/$APP.nro" --output "$ROOT/out/nsp/$APP.nsp" \
   --process-name "$APP" --title-id "$PROGRAM" \

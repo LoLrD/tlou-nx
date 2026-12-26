@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tools" / "shaders")]
 
 from effects import Technique, effects_of
+from game import workers
 from pak import Pak
 from psarc import Archive
 from vertex_formats import ARCHIVES, FLAT, PARTICLES, Geometry
@@ -85,7 +86,7 @@ def shader_worlds(game: Path) -> dict[int, set[str]]:
     paths = [path for pattern in ARCHIVES for path in sorted(game.glob(pattern)) if "-textures" not in path.name]
     worlds, shaders, drawn = package_worlds(game, paths), defaultdict(set), defaultdict(set)
     every = {path.name.split(".")[0] for path in paths if path.name.startswith(WORLD)}
-    with ProcessPoolExecutor() as pool:
+    with ProcessPoolExecutor(workers()) as pool:
         for hashes, packages in pool.map(packages_of, paths):
             for code, several in packages.items():
                 shaders[code] |= hashes[code]
