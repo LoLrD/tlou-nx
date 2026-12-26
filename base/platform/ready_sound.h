@@ -6,17 +6,16 @@
 #define READY_MARK "SNDREADY"
 #define READY_NAME "ready-sounds.bin"
 
-enum { READY_VERSION = 1, READY_LANES = 8, READY_STEPS = 32, READY_SAMPLES = 1024, READY_FRAMES = 4, READY_FILTERS = 16, READY_BITS = 12, READY_BLOCK = READY_LANES + READY_STEPS * READY_LANES / 2 };
+enum { READY_VERSION = 2, READY_LANES = 8, READY_STEPS = 16, READY_SAMPLES = 1024, READY_FRAMES = 4, READY_FILTERS = 16, READY_BITS = 12, READY_WIDEST = 16, READY_ABOUT = 8, READY_PIECES = 32, READY_CHANNELS = 4, READY_PAST = 32 };
 
 typedef struct {
     char mark[8];
-    uint32_t version, sounds, anchors, spare;
+    uint32_t version, sounds, chunks, anchors;
     uint64_t list, sum;
 } ReadyHead;
 
 typedef struct {
-    uint64_t at;
-    uint32_t pieces, piece_size, config;
+    uint32_t chunk, pieces, config;
     uint16_t size, channels;
 } ReadySound;
 
@@ -30,6 +29,16 @@ typedef struct {
     uint16_t used[READY_FRAMES];
     int16_t before[2][READY_LANES];
 } ReadyPiece;
+
+typedef struct {
+    uint32_t at[READY_PIECES + 1], spare;
+} ReadyChunk;
+
+enum {
+    READY_BLOCKS_MOST = READY_SAMPLES * READY_CHANNELS / (READY_LANES * READY_STEPS),
+    READY_PIECE_MOST = sizeof(ReadyPiece) + READY_BLOCKS_MOST * (READY_ABOUT + READY_STEPS * READY_LANES * READY_WIDEST / 8),
+    READY_CHUNK_MOST = sizeof(ReadyChunk) + READY_PIECES * READY_PIECE_MOST,
+};
 
 static const int16_t ready_filters[2][READY_FILTERS] = {
     {0, 713, 1841, 2318, 3079, 3294, 4018, 4243, 4956, 5662, 6757, 6869, 7890, 7933, 7996, 8070},
@@ -46,6 +55,3 @@ static inline uint64_t ready_mix(uint64_t print, const void *data, uint32_t size
     }
     return print;
 }
-
-static inline uint32_t ready_blocks(uint32_t channels) { return READY_SAMPLES * channels / (READY_LANES * READY_STEPS); }
-static inline uint32_t ready_piece_size(uint32_t channels) { return (uint32_t)sizeof(ReadyPiece) + ready_blocks(channels) * READY_BLOCK; }

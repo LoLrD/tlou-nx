@@ -5,7 +5,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
 SOUNDS="$GAME_FOLDER/scripts/background_sounds.py" READY="$PACKED/ready-sounds.bin"
 MAKER="$ROOT/out/pack/ready_sounds"
 THREADS="${THREADS:-4}"
-C_COMPILER="${CC:-clang} -O2 -w ${CFLAGS:-}" CXX_COMPILER="${CXX:-clang++} -std=c++20 -O2 ${CXXFLAGS:-}"
+C_COMPILER="${CC:-clang} -O2 -w -ffp-contract=off ${CFLAGS:-}" CXX_COMPILER="${CXX:-clang++} -std=c++20 -O2 ${CXXFLAGS:-}"
 [ -f "$SOUNDS" ] || exit 0
 [ ! -e "$READY" ] || { echo "$READY is already there"; exit 0; }
 source "$ROOT/tools/mac/queues.sh"
