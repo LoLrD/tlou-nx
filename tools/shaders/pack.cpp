@@ -1096,15 +1096,49 @@ void pack_one(const std::filesystem::path &path, uint32_t scene, const std::file
     add(out, folder, input, rated, (uint32_t)pool.size() - 1, shader, dish.about);
 }
 
+struct Doubts {
+    std::map<std::string, std::set<uint64_t>> said;
+    uint64_t shader;
+
+    static void hear(void *context, int, const char *message) {
+        static const std::regex numbers("0x[0-9a-f]+|[0-9]+");
+        Doubts &doubts = *(Doubts *)context;
+        doubts.said[std::regex_replace(message, numbers, "#")].insert(doubts.shader);
+    }
+
+    void read(const std::filesystem::path &path) {
+        std::ifstream file(path);
+        std::string message, shaders;
+        while (std::getline(file, message) && std::getline(file, shaders)) {
+            std::istringstream words(shaders);
+            for (uint64_t shader; words >> std::hex >> shader;) said[message].insert(shader);
+        }
+    }
+
+    void write(const std::filesystem::path &path) const {
+        std::ofstream file(path);
+        for (const auto &[message, shaders] : said) {
+            file << message << "\n" << std::hex;
+            for (uint64_t shader : shaders) file << shader << " ";
+            file << "\n";
+        }
+    }
+};
+
 int work(const Groups &groups, const std::filesystem::path &folder, uint32_t part, uint32_t parts) {
+    constexpr int WARNINGS = 3;
     std::string base = (folder / ("part" + std::to_string(part))).string();
     FILE *log = fopen((base + ".log").c_str(), "w"), *fresh = fopen((base + ".new").c_str(), "w");
     Output out;
+    Doubts doubts = {};
+    gcn_set_log_level(WARNINGS);
+    gcn_set_log_callback(Doubts::hear, &doubts);
     uam::init();
     if (!uam_flags().empty()) uam::setBanjoFlags((unsigned)std::stoul(uam_flags()));
     uint32_t number = 0;
     for (const auto &[program, group] : groups) {
         if (number++ % parts != part) continue;
+        doubts.shader = std::stoull(group.files.front().stem().string().substr(0, 16), nullptr, 16);
         for (uint32_t scene : scenes_of(group.files.front())) {
             std::vector<gcn_shader *> pool;
             for (const auto &path : group.files) pack_one(path, scene, folder, pool, out, log, fresh);
@@ -1113,6 +1147,7 @@ int work(const Groups &groups, const std::filesystem::path &folder, uint32_t par
     }
     fclose(log);
     fclose(fresh);
+    doubts.write(base + ".doubts");
     std::ofstream file(base + ".bin", std::ios::binary);
     uint64_t count = out.entries.size();
     file.write((const char *)&count, sizeof count);
@@ -1318,6 +1353,13 @@ void tell_fresh(const std::filesystem::path &folder, uint32_t parts) {
     printf("\n");
 }
 
+void tell_doubts(const std::filesystem::path &folder, uint32_t parts) {
+    Doubts doubts = {};
+    for (uint32_t part = 0; part < parts; ++part) doubts.read(folder / ("part" + std::to_string(part) + ".doubts"));
+    doubts.write(folder / "doubts.txt");
+    for (const auto &[message, shaders] : doubts.said) printf("a doubt in %zu shaders or more, the first is %016llx: %s\n", shaders.size(), (unsigned long long)*shaders.begin(), message.c_str());
+}
+
 void forget_texts(const std::filesystem::path &folder, std::filesystem::file_time_type begun) {
     std::vector<std::filesystem::path> old;
     for (const auto &entry : std::filesystem::directory_iterator(folder))
@@ -1355,6 +1397,7 @@ int main(int count, char **arguments) {
     if (failed) return fprintf(stderr, "a worker stopped, see the logs\n"), 1;
     forget_texts(folder / "glsl", begun);
     tell_fresh(folder, parts);
+    tell_doubts(folder, parts);
     join(folder, parts, groups, levels, levels.mask_of(arguments[5]));
     return 0;
 }

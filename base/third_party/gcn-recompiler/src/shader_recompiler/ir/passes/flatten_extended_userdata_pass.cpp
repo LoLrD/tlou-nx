@@ -624,11 +624,8 @@ void FlattenExtendedUserdataPass(IR::Program& program, const Profile& profile) {
         IR::Inst* base = inst->Arg(0).Inst();
         if (auto* inst = base->Arg(0).TryInst();
             inst && inst->GetOpcode() == IR::Opcode::ReadFirstLane) {
-            static std::atomic_bool warned{false}; // once per process, not per shader
-            if (!warned.exchange(true)) {
-                LOG_WARNING(Render_Recompiler, "a read through a pointer the shader computes reads user "
-                                               "data dword 0 (PS4_GNM_POINTER_READS=1 reads through it)");
-            }
+            LOG_WARNING(Render_Recompiler, "a read through a pointer the shader computes reads user "
+                                           "data dword 0 (PS4_GNM_POINTER_READS=1 reads through it)");
             continue;
         }
         for (size_t k = 0; k < 2; ++k) {
