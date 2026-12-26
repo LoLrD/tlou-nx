@@ -7,6 +7,7 @@ enum { FIGURE_MESH = 0x1A0, DRAW_MESH = 0x1A0, PART_VIEWS = 0x240, PART_LIVE = 0
 
 void early_depth_frame(void);
 void early_depth_pass(u32 pass, u32 view, bool scene);
+float passer_by_away(u64 owner);
 bool unseen_away(V place);
 bool unseen_ready(u64 part, u32 view, u32 pass, u64 mesh);
 bool unseen_shown(u64 mesh);

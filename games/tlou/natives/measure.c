@@ -42,6 +42,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_FAST_PITCH, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "sound"},
     {SET_CHANGED_VOICES, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "sound"},
     {SET_QUIET_EFFECTS, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "sound"},
+    {SET_QUIET_CROWD, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "sound"},
     {SET_SOUND_KEPT_MB, "16", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "sound"},
     {SET_LATE_MUFFLING, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "sound"},
     {SET_LATE_UNSEEN, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "people"},
