@@ -22,6 +22,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_SHADOW_SIZE, "100", {"75", "50"}, sizes_changed, EVERYWHERE | ROAD},
     {SET_ANISOTROPY, "8", {"4", "1"}, NULL, EVERYWHERE},
     {SET_SHADOW_DISTANCE, "100", {"50", "25"}, NULL, STREET | ROAD},
+    {SET_LATE_SHADOWS, "0", {"1"}, NULL, STREET | ROAD},
     {SET_LATE_PEOPLE, "0", {"1"}, NULL, STREET},
     {SET_FAR_DETAILS, "100", {"75", "50"}, NULL, STREET | ROAD},
     {SET_MOTION_BLUR, "1", {"0"}, NULL, EVERYWHERE},

@@ -21,6 +21,7 @@ extern "C" {
     X(PICTURE, CLOTH, NUMBER, "3", "Physics of hair and cloth, for games that can change it: 3 as on the PS4, 2 with longer steps, 1 with the longest") \
     X(PICTURE, FAR_DETAILS, NUMBER, "100", "How far small things are drawn in percent of the distance on the PS4, for games that can change it: 100, 75, 50") \
     X(PICTURE, CROWD, NUMBER, "0", "Most passers-by at once, for games that can change it: 0 as many as the game wants, 45, 30") \
+    X(PICTURE, LATE_SHADOWS, SWITCH, "0", "Draw the shadow maps of the sun, the moon and the lamps in every second frame only, for games that can wait") \
     X(PICTURE, LATE_PEOPLE, SWITCH, "0", "Give passers-by further than 20 m a new pose in every second frame only, for games that can wait") \
     X(PICTURE, UPSCALER, NUMBER, "3", "How a scene smaller than the screen is stretched to it: 0 softly, 1 FSR without sharpening, 2 FSR, 3 MAKO") \
     X(PICTURE, MOTION_BLUR, SWITCH, "1", "Smear what moves fast, for games that can leave it out") \
