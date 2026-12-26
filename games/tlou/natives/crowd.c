@@ -8,8 +8,8 @@ enum { INFO_SPAWNER = 0x58, SPAWNER_NAME = 0x20 };
 GuestFn f_00edaf0_original;
 
 static const char *name_of(u64 info) {
-    u64 spawner = LS64(info + INFO_SPAWNER);
-    return spawner ? (const char *)LS64(spawner + SPAWNER_NAME) : "";
+    u64 spawner = LS64(info + INFO_SPAWNER), name = spawner ? LS64(spawner + SPAWNER_NAME) : 0;
+    return name ? (const char *)name : "";
 }
 
 static bool of_the_crowd(const char *name) {
