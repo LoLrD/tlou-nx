@@ -117,6 +117,7 @@ i32 IMPORT(sceVideodecCreateDecoder)(const MovieConfig *config, const MovieNeeds
 }
 i32 IMPORT(sceVideodecDeleteDecoder)(MovieHandle *handle) {
     host_video_close(handle->movie->video);
+    movie_pictures_forget();
     free(handle->movie);
     handle->movie = NULL;
     return 0;
@@ -129,11 +130,13 @@ static void deliver(const HostPicture *picture, void *context) {
     request->small = (u64)pitch * rows * 3 / 2 > request->buffer->room;
     if (request->small) return;
     u8 *luma = request->buffer->data, *chroma = luma + (u64)pitch * rows;
+    movie_picture_begins(luma);
     for (u32 y = 0; y < rows; ++y) memcpy(luma + (u64)y * pitch, picture->luma + (y < picture->height ? y : picture->height - 1) * picture->luma_pitch, picture->width);
     for (u32 y = 0; y < rows / 2; ++y)
         memcpy(chroma + (u64)y * pitch, picture->chroma + (y < picture->height / 2 ? y : picture->height / 2 - 1) * picture->chroma_pitch, picture->width);
     memory_written((u64)luma);
     memory_written((u64)chroma);
+    movie_picture_ends(luma, chroma, pitch, picture->width, picture->height, picture->tag);
     MoviePicture *out = request->out;
     memset(&out->valid, 0, sizeof *out - sizeof out->size);
     out->valid = 1;

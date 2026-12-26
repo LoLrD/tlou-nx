@@ -96,4 +96,7 @@ size_t text_format(char *out, size_t size, const char *format, u64 list);
 i32 *guest_error(void);
 void memory_print(void);
 void memory_written(u64 at);
+void movie_pictures_forget(void);
+void movie_picture_begins(const u8 *luma);
+void movie_picture_ends(const u8 *luma, const u8 *chroma, u32 pitch, u32 width, u32 height, u64 number);
 bool movie_still(u64 picture);

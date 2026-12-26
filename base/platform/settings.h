@@ -49,6 +49,7 @@ extern "C" {
     X(SYSTEM, SOUND_KEPT_MB, NUMBER, "16", "Decoded sound kept for the next time the game plays the same, 0 decodes everything again") \
     X(SYSTEM, KEEP_OWNERS, SWITCH, "1", "Keep whom a job works for beside the job instead of in a table all threads lock, for games that keep such a table") \
     X(SYSTEM, FAST_MOVIES, SWITCH, "1", "Switch: the video unit plays the movies, off leaves them to the processor") \
+    X(SYSTEM, MOVIE_SUMS, SWITCH, "1", "Write a sum of every picture of a movie to the journal and compare it with what goes to the screen") \
     X(SYSTEM, SMOOTH_MOVIES, SWITCH, "1", "Keep the step of a movie even and catch up with its sound where little moves, for games that choose its pictures by the sound") \
     X(SYSTEM, SHADERS_IDLE, NUMBER, "1800", "Switch: how many frames a shader is unused before it may leave memory") \
     X(SYSTEM, LIGHT_CACHE, SWITCH, "1", "Switch: write the processor cache back without dropping it, and only the first megabyte of a buffer without an end") \

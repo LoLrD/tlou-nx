@@ -151,6 +151,7 @@ void load(Image *image) {
             }
         }
         barrier_wanted();
+        movie_picture_loaded(image->address);
     }
     image->print = print;
     image->order = ++work_order;
