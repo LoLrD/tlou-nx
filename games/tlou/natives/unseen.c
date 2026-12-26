@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-enum { SLOT_BITS = 13, SLOTS = 1 << SLOT_BITS, KEEP = 4, KEEP_RAY = 16, KEEP_SHADOW = 32, OWED = 240, BORDERS_MOST = 16, AWAY = 2, FIGURES_MOST = 2048, NEWCOMERS = 512, REPORT_FRAMES = 600 };
+enum { SLOT_BITS = 13, SLOTS = 1 << SLOT_BITS, KEEP = 4, KEEP_RAY = 16, KEEP_SHADOW = 32, OWED = 240, BORDERS_MOST = 16, AWAY = 2, WHOLE_EVERY = 8, FIGURES_MOST = 2048, NEWCOMERS = 512, REPORT_FRAMES = 600 };
 enum { SCENE_VIEW = 0x40, FIGURES = 0x98, LIT_FIGURES = 0x40A0, VIEW_SHOT = 0x30, VIEW_BORDERS = 0x48, SHOT_EYE = 0x240, BORDER = 16 };
 enum { RAY_AXES = 0x10, AXES = 0x50, PLACE = 0x30, WHOLE_BOX = 0x90, CLOTH = 0xD8, FACES = 0xE0, BONES = 0xE8, PARTS = 0x150, PART_ROW = 0x158 };
 enum { PART_BOX = 0x300 };
@@ -30,13 +30,17 @@ GuestFn f_0b23b50_original, f_0c25cd0_original, f_0ab1ab0_original, f_0b776c0_or
 
 static Slot slots[SLOTS];
 static Marks resting, dark;
+static struct {
+    u64 count, figures[FIGURES_MOST];
+    bool whole;
+} ready;
 static bool active;
 static u32 frame = KEEP + 1, used, watched_count, newcomers_count;
 static u16 watched[SLOTS];
 static u32 watched_rays[SLOTS];
 static float balls[4][SLOTS];
 static u64 newcomers[NEWCOMERS], scene;
-static u64 asked, rested, lit_asked, unlit, late_main, late_others, late_twice, late_soon, stale, rays_held, rays_blind, mirrors, mirrors_left_out;
+static u64 asked, rested, lit_asked, unlit, late_main, late_others, late_twice, late_soon, stale, rays_held, rays_blind, mirrors, mirrors_left_out, short_passes, passed_over;
 static Sight sight;
 
 static void count(u64 *what) { __atomic_fetch_add(what, 1, __ATOMIC_RELAXED); }
@@ -182,14 +186,30 @@ static void choose_figures(u64 figures) {
 static void choose_dark(u64 figures) {
     memset(dark, 0, sizeof dark);
     lit_asked += count_of(figures);
-    for (u32 k = 0; k < count_of(figures); ++k)
-        if (slot_at(mesh_of(figures, k))->dark == frame) mark(dark, k), ++unlit;
+    ready.count = 0, ready.whole = LS32(figures) <= FIGURES_MOST;
+    for (u32 k = 0; k < count_of(figures); ++k) {
+        const Slot *slot = slot_at(mesh_of(figures, k));
+        if (slot->dark == frame) mark(dark, k), ++unlit;
+        if (slot->rests != frame) ready.figures[ready.count++] = LS64(figures + 8 + 8ull * k);
+    }
+}
+
+static bool short_list(u32 view, u64 figures) {
+    if (!active || !option(SET_SHORT_LISTS) || !ready.whole || frame % WHOLE_EVERY == 0) return false;
+    return (view == MAIN_VIEW || view == DEPTH_VIEW) && figures == scene + LIT_FIGURES;
+}
+
+static u64 list_shortened(u64 figures) {
+    count(&short_passes);
+    __atomic_fetch_add(&passed_over, LS32(figures) - ready.count, __ATOMIC_RELAXED);
+    return (u64)&ready;
 }
 
 static void report(void) {
     if (frame % REPORT_FRAMES) return;
     say("unseen: %llu of %llu people and things left out, %llu of %llu without light; wanted all the same: %llu in the main picture, %llu in others, %llu twice in a row, %llu soon after its shadow; drawn unprepared %llu; rays held for a frame %llu, blind %llu; mirrors outside the picture %llu of %llu",
         rested, asked, unlit, lit_asked, late_main, late_others, late_twice, late_soon, stale, rays_held, rays_blind, mirrors_left_out, mirrors);
+    if (short_passes) say("short lists: %llu passes of the camera went over %llu people and things nobody prepared", short_passes, passed_over);
 }
 
 GUEST Ret f_0b23b50(u64 rdi, u64 figures, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
@@ -268,6 +288,7 @@ GUEST Ret f_0ab33a0(u64 rdi, u64 rsi, u64 rdx, u64 pass, u64 view, u64 r9, u64 r
     static u64 nobody[64];
     if ((u32)pass == MIRROR_PASS && mirror_outside(LS64(rsp + ARGUMENT_SHOT))) return (Ret){0};
     early_depth_pass((u32)pass, (u32)view, LS64(rsp + ARGUMENT_FIGURES) == scene + LIT_FIGURES);
+    if (short_list((u32)view, LS64(rsp + ARGUMENT_FIGURES))) SS64(rsp + ARGUMENT_FIGURES, list_shortened(scene + LIT_FIGURES));
     if (shade_rests((u32)pass, (u32)view) || (active && (u32)pass == EMPTY_PASS)) SS64(rsp + ARGUMENT_FIGURES, (u64)nobody), SS64(rsp + ARGUMENT_PLACES, (u64)nobody);
     return f_0ab33a0_original(rdi, rsi, rdx, pass, view, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }

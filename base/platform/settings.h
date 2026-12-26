@@ -69,6 +69,7 @@ extern "C" {
     X(SYSTEM, FAST_LIGHT, SWITCH, "1", "Look for the lamps around a person four at a time, for games that try them one by one") \
     X(SYSTEM, FAST_CONSTANTS, SWITCH, "1", "Fill the constants of the draws with plain copies, for games that copy them word by word") \
     X(SYSTEM, SKIP_UNSEEN, SWITCH, "1", "Leave the people and things nobody draws unprepared, for games that prepare them all") \
+    X(SYSTEM, SHORT_LISTS, SWITCH, "1", "Let the passes of the camera go only through the people and things that are prepared, with skip_unseen") \
     X(SYSTEM, STEADY_CLOTH, SWITCH, "1", "Move cloth and hair by an even time so that they do not tremble while the length of a frame wavers, for games that split it into steps") \
     X(SYSTEM, LATE_DUST, SWITCH, "1", "Move the smoke and sparks nobody sees in every fourth frame only") \
     X(SYSTEM, LATE_MUFFLING, SWITCH, "1", "Ask in every second frame only which walls muffle the sounds, for games that ask in every one") \
