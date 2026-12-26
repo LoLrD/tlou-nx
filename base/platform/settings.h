@@ -73,6 +73,7 @@ extern "C" {
     X(SYSTEM, LATE_DUST, SWITCH, "1", "Move the smoke and sparks nobody sees in every fourth frame only") \
     X(SYSTEM, LATE_MUFFLING, SWITCH, "1", "Ask in every second frame only which walls muffle the sounds, for games that ask in every one") \
     X(SYSTEM, LATE_UNSEEN, SWITCH, "1", "Give the passers-by nobody sees a new pose in every second frame only, for games that can wait") \
+    X(SYSTEM, LIGHT_GATE, SWITCH, "1", "Ask who holds the lock of the processes without taking it and let others run while it is busy, for games that spin at it") \
     X(SYSTEM, LATE_CLOTH, SWITCH, "1", "Move the cloth nobody sees in every fourth frame only") \
     X(SYSTEM, LATE_WRITE_BACK, SWITCH, "1", "Return old pictures to the game's memory over the next frames instead of stopping the GPU") \
     X(SYSTEM, KEEP_IMAGES, SWITCH, "1", "Remember the pictures and targets found until something at their address changes, instead of looking again") \

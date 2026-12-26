@@ -40,6 +40,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_QUIET_EFFECTS, "1", {"0"}, NULL, STREET | NO_PICTURE},
     {SET_SOUND_KEPT_MB, "16", {"0"}, NULL, STREET | NO_PICTURE},
     {SET_LATE_UNSEEN, "1", {"0"}, NULL, STREET | NO_PICTURE},
+    {SET_LIGHT_GATE, "1", {"0"}, NULL, STREET | ROAD | NO_PICTURE},
     {SET_BATCH_MS, "1", {"4", "8"}, NULL, STREET | ROAD | NO_PICTURE},
     {SET_CLEAN_ONCE, "1", {"0"}, NULL, STREET | ROAD | NO_PICTURE},
     {SET_REST_PICTURES, "1", {"0"}, NULL, STREET | ROAD | NO_PICTURE},
