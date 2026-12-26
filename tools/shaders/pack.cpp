@@ -69,7 +69,7 @@ uint16_t find(const gcn_shader *shader, uint32_t count, uint32_t wanted) {
     return UINT16_MAX;
 }
 
-constexpr char uam_version[] = "uam sw8 bnx 3", wide_version[] = " wide 3", bare_version[] = " wide 3 branches", rest_version[] = " rest 2", shared_version[] = " shared 1";
+constexpr char uam_version[] = "uam sw8 bnx 3", wide_version[] = " wide 3", bare_version[] = " wide 3 branches", rest_version[] = " rest 2", shared_version[] = " shared 1", ordered_version[] = " ordered 1";
 
 constexpr char SUBGROUPS[] = R"(
 #extension GL_ARB_shader_ballot : require
@@ -726,7 +726,8 @@ Code compile_cached(const std::filesystem::path &folder, uint32_t stage, const s
     bool wide = way != Way::Plain;
     bool rest = wide && glsl.find("layout(binding = " + std::to_string(PACK_BOUND) + ", std430)") != std::string::npos;
     bool shared = wide && glsl.find("std430) coherent buffer ") != std::string::npos;
-    for (char letter : glsl + uam_version + (way == Way::Wide ? wide_version : wide ? bare_version : "") + (rest ? rest_version : "") + (shared ? shared_version : "") + uam_flags()) name = (name ^ (uint8_t)letter) * 0x100000001B3ull;
+    bool ordered = wide && glsl.find("BarrierShared();") != std::string::npos;
+    for (char letter : glsl + uam_version + (way == Way::Wide ? wide_version : wide ? bare_version : "") + (rest ? rest_version : "") + (shared ? shared_version : "") + (ordered ? ordered_version : "") + uam_flags()) name = (name ^ (uint8_t)letter) * 0x100000001B3ull;
     std::filesystem::path path = place_in(folder / "cache", name, "dksh");
     if (std::filesystem::exists(path)) return code_named(folder, name, wide);
     Code code = {wide ? uam::compileWide(stage_of(stage), glsl.c_str(), way == Way::Wide, rest) : uam::compile(stage_of(stage), glsl.c_str()), name};
@@ -952,7 +953,7 @@ uint64_t mix_shader(uint64_t name, const gcn_shader *shader, Input &input) {
 }
 
 uint64_t dish_name(Input &input, const gcn_shader *shader, const gcn_shader *quick) {
-    static const uint64_t maker = mix(0, std::string(TEXT_MAKER) + uam_version + wide_version + bare_version + rest_version + shared_version + uam_flags());
+    static const uint64_t maker = mix(0, std::string(TEXT_MAKER) + uam_version + wide_version + bare_version + rest_version + shared_version + ordered_version + uam_flags());
     uint64_t name = mix_shader(maker, shader, input);
     if (quick) name = mix_shader(name, quick, input);
     auto own = own_texts.find(input.name.name);
@@ -1270,7 +1271,7 @@ void write(const std::filesystem::path &path, std::vector<Piece> &pieces, const 
     PackHead head = {PACK_MARK, sizeof(PackEntry), (uint32_t)pieces.size(), 0, 0, 0, {}, {}, scene_sizes[0], 0};
     Bytes dictionary = Phrases(pieces).best(PACK_DICTIONARY);
     head.dictionary = (uint32_t)dictionary.size();
-    snprintf(head.maker, sizeof head.maker, "%s-%08zx", gcn_shader_cache_id(), std::hash<std::string>{}(std::string(uam_version) + wide_version + bare_version + rest_version + shared_version) & 0xFFFFFFFF);
+    snprintf(head.maker, sizeof head.maker, "%s-%08zx", gcn_shader_cache_id(), std::hash<std::string>{}(std::string(uam_version) + wide_version + bare_version + rest_version + shared_version + ordered_version) & 0xFFFFFFFF);
     for (size_t k = 0; k < levels.names.size(); ++k) snprintf(head.levels[k], sizeof head.levels[k], "%s", levels.names[k].c_str());
     uint64_t at = sizeof head + pieces.size() * sizeof(PackProgram) + dictionary.size();
     size_t good = 0;

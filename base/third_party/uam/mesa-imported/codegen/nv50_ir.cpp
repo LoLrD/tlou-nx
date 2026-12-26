@@ -1309,6 +1309,8 @@ nv50_ir_generate_code(struct nv50_ir_prog_info *info)
    prog->getTarget()->runLegalizePass(prog, nv50_ir::CG_STAGE_POST_RA);
 
    prog->optimizePostRA(info->optLevel);
+   if (nv50_ir_get_banjo_flags2() & 128u)
+      nv50_ir::dropSpareMembars(prog);
 
    if (!prog->emitBinary(info)) {
       ret = -5;

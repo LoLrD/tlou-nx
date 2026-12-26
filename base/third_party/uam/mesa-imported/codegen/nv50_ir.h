@@ -1355,6 +1355,7 @@ public:
 };
 
 bool barriersWhole(Program *);
+void dropSpareMembars(Program *);
 
 // TODO: add const version
 class Pass

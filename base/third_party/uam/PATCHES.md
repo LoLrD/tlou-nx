@@ -246,3 +246,10 @@ the group. A word of shared memory counts as the same for the group when its add
 two barriers around the read; a word of a storage buffer, when its address is and nothing can write that buffer between two barriers.
 `nv50_ir_from_tgsi.cpp` makes no join deeper than six branches. Where the threads such a branch parts can reach a barrier before they
 join again, the join is made here; the 0x800 bytes of branch stack every compute shader asks for hold more than a hundred of them.
+
+tlou: **No memory barrier that orders nothing** (`mesa-imported/codegen/nv50_ir_membars.cpp`, called from `nv50_ir_generate_code`).
+Only in `uam::compileWide`. The translator writes `memoryBarrierShared()` between a read and a write of shared memory so that a
+compiler keeps their order, two at a time. Each one was a `MEMBAR.CTA` with the longest wait there is. After the last pass that
+moves instructions such a `MEMBAR.CTA` goes away when every pair of accesses it stands between has another `MEMBAR` between them, or
+is a read whose result the code waits for before the write. It stays between a write and any later access of shared memory, of a
+storage buffer or of an image, on any path. `MEMBAR.GL`, what `groupMemoryBarrier()` before every `barrier()` is, always stays.
