@@ -10,6 +10,7 @@ from pathlib import Path
 import calls
 import flow
 import image as images
+import kept
 from emit import Emitter
 from registers import RESULTS
 from world import REGION, World
@@ -25,6 +26,8 @@ FIXED = re.compile(r"\b(LA|SO)(16|32|64)(\(\(u64\)\(G_[0-9a-f]+ \+ (0x[0-9a-f]+)
 LOAD = re.compile(r"\bL(8|16|32|64)\(")
 STEADY = re.compile(r"\bL(8|16|32|64)(\(\(u64\)\(G_([0-9a-f]+) \+ (0x[0-9a-f]+)\)\))")
 OWN = re.compile(r"\b(\w+) = c->fs;\n\1 = \1 \+ LS64[^\n]*\n\w+ = L(?=64\(\1\);\n)")
+AROUND = ("regions.h", "image.S", "tables.c", "stubs.c", "image.bin", "image_start.h", "report.json")
+NOT_KEPT = 3
 HEAD = '#include "guest.h"\n#include "regions.h"\n\n'
 
 
@@ -179,8 +182,18 @@ def main() -> int:
     parser.add_argument("--ordered", type=Path)
     parser.add_argument("--natives", type=Path)
     parser.add_argument("--jobs", type=int, default=6)
+    parser.add_argument("--kept", type=Path)
+    parser.add_argument("--only-kept", action="store_true")
     args = parser.parse_args()
     begin = time.time()
+    by_hand = called_by_hand(args.natives)
+    key = kept.key_of(args, by_hand)
+    taken = kept.take(args.kept, key, args.output) if args.kept else None
+    if taken is not None:
+        print(f"translation {key} was made before: {taken} files changed, {time.time() - begin:.0f} s")
+        return 0
+    if args.only_kept:
+        return NOT_KEPT
     replaced, idle = addresses(args.replaced), addresses(args.idle)
     ordered = ranges(args.ordered)
     prepare(args.executable, args.names, replaced, idle, args.patches, ordered)
@@ -194,7 +207,6 @@ def main() -> int:
     jobs = [(number, starts, folder) for number, starts in sorted(buckets.items(), key=lambda item: -len(item[1]))]
     unsupported, missing, changed = defaultdict(list), set(), 0
     about = (args.executable, args.names, replaced, idle, args.patches, ordered, WORLD.loose)
-    by_hand = called_by_hand(args.natives)
     usage = use_of_registers(args.jobs, by_hand, *about)
     with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(*about, usage)) as pool:
         for result in pool.map(bucket, jobs, chunksize=2):
@@ -208,6 +220,8 @@ def main() -> int:
               "imports": sorted(WORLD.imports.values()),
               "unsupported": {k: [hex(a) for a in v] for k, v in sorted(unsupported.items(), key=lambda item: -len(item[1]))}}
     (folder / "report.json").write_text(json.dumps(report, indent=1) + "\n")
+    if args.kept and kept.key_of(args, called_by_hand(args.natives)) == key:
+        kept.keep(args.kept, key, folder, [*(f"code_{number:03x}.c" for number in sorted(buckets)), *AROUND])
     print(f"{len(WORLD.functions)} functions in {len(buckets)} files, {changed} changed, {time.time() - begin:.0f} s")
     print(f"unsupported: { {k: len(v) for k, v in report['unsupported'].items()} }; missing targets: {len(missing)}")
     return 0

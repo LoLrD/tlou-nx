@@ -75,6 +75,9 @@ A replaced function is `GUEST Ret f_<7 digits>(…)`.
 GENERATE=1 tools/mac/build.sh mac
 ```
 
+The last ten translations are kept in `../translations`, beside the copies of the port. `GENERATE=1` takes one from there when the program, the lists, the names,
+the translator and the functions the natives name are all the same, and translates only when there is none. `GENERATE=fresh` translates in any case.
+
 The translator prints instructions it does not know. Add them in `base/recomp/emit.py` and check against a real x86:
 
 ```bash
