@@ -49,6 +49,7 @@ void screen_print(void);
 
 u64 knob(const char *name, u64 usual);
 u64 chunks_touched(void);
+void memory_left(const u8 *from, u64 size);
 void memory_watch(void);
 void trouble(const char *kind, const char *format, ...) __attribute__((format(printf, 2, 3)));
 u64 troubles(void);

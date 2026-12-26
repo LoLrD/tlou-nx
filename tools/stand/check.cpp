@@ -38,6 +38,7 @@ Program programs[STAGES + 1];
 Bound uniforms[STAGES][18];
 std::unordered_map<u64, Line> cache;
 std::map<const u8 *, u32> written_kinds;
+std::mutex kinds_guard;
 u64 cleaned, cleaned_at_sync;
 
 const char *stage_name(u32 stage) {
@@ -47,7 +48,10 @@ const char *stage_name(u32 stage) {
 
 void picture_written(u64 at) {
     waits_picture(at, true);
-    if (const u8 *there = cpu_of(at, 1)) written_kinds[there] = kind_of(at);
+    const u8 *there = cpu_of(at, 1);
+    u32 kind = kind_of(at);
+    std::lock_guard hold(kinds_guard);
+    if (there) written_kinds[there] = kind;
 }
 
 void layers_written(u64 at, const u32 *about) {
@@ -56,16 +60,20 @@ void layers_written(u64 at, const u32 *about) {
     const u8 *from = cpu_of(at, 1);
     if (!from) return;
     u32 kind = kind_of(at);
+    std::lock_guard hold(kinds_guard);
     auto one = written_kinds.upper_bound(from), end = written_kinds.lower_bound(from + width * TEXEL * std::max(height, ROWS) * layers);
     while (one != end) one = one->second == kind ? std::next(one) : written_kinds.erase(one);
 }
 
 void picture_read(const char *whose, u64 at, u32 width, u32 height) {
     waits_picture(at, false);
-    auto written = written_kinds.find(cpu_of(at, 1));
+    const u8 *there = cpu_of(at, 1);
+    u32 kind = kind_of(at);
+    std::lock_guard hold(kinds_guard);
+    auto written = written_kinds.find(there);
     static u32 told;
     if (written == written_kinds.end() && !strncmp(whose, "copy", 4) && told < 40) ++told, say("STAND: the %s reads the picture %ux%u at %#llx, nobody wrote there", whose, width, height, at);
-    if (written != written_kinds.end() && written->second != kind_of(at)) trouble("kind", "the %s reads the picture %ux%u at %#llx as memory of kind %#x, it was written as kind %#x", whose, width, height, at, kind_of(at), written->second);
+    if (written != written_kinds.end() && written->second != kind) trouble("kind", "the %s reads the picture %ux%u at %#llx as memory of kind %#x, it was written as kind %#x", whose, width, height, at, kind, written->second);
 }
 
 void check_uniform(const char *whose, const Bound &one) {
@@ -138,6 +146,11 @@ void check_draw(bool indexed, const std::vector<u32> &values) {
 }
 
 u64 drawn_program(void) { return program_at(address_of(TO_3D, REGION) + programs[STAGES].offset).whole; }
+
+void memory_left(const u8 *from, u64 size) {
+    std::lock_guard hold(kinds_guard);
+    written_kinds.erase(written_kinds.lower_bound(from), written_kinds.lower_bound(from + size));
+}
 
 void check_range(const char *what, u64 at, u64 size) {
     Mapping where;

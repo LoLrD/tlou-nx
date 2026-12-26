@@ -248,6 +248,8 @@ Result __real_nvAddressSpaceUnmap(NvAddressSpace *space, iova_t gpu) {
     auto one = mappings.find(gpu);
     if (one == mappings.end()) return trouble("address", "memory at %#llx is taken from the GPU, but it was never given", gpu), 0;
     if (!one->second.fixed) taken.erase(gpu);
+    kept.erase(kept.lower_bound(gpu), kept.lower_bound(gpu + one->second.size));
+    memory_left(one->second.cpu, one->second.size);
     mappings.erase(one);
     return 0;
 }
