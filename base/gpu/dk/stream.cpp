@@ -7,7 +7,7 @@ extern "C" _Noreturn void stop(const char *format, ...);
 
 namespace {
 
-constexpr u64 ROOM = 4 << 20, BATCH = 64 << 10, PART = 64 << 10, LINE = 64, AHEAD = 512;
+constexpr u64 ROOM = 4 << 20, BATCH = 64 << 10, PART = 64 << 10, LINE = 64, AHEAD = 512, NEAR = 256;
 
 alignas(64) u64 written;
 alignas(64) u64 done;
@@ -46,10 +46,10 @@ void worker(void *unused) {
             __atomic_store_n(&recorder.asleep, 0, __ATOMIC_SEQ_CST);
             continue;
         }
-        while (at < end) {
+        for (u64 asked = at; at < end;) {
+            for (u64 most = std::min(end, at + NEAR); asked < most; asked += LINE) __builtin_prefetch(fixed.ring + asked % ROOM);
             Record *record = (Record *)(fixed.ring + at % ROOM);
             u32 size = record->size;
-            if (at + size < end) __builtin_prefetch(fixed.ring + (at + size) % ROOM);
             if (record->run) run<STEPS>(record);
             at += size;
         }
