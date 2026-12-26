@@ -77,7 +77,7 @@ void buffers_bind(const GpuState *state, Stage &stage, id<MTLCommandEncoder> whe
             break;
         }
         case GCN_BUFFER_FLATBUF: span = upload(stage.flat.data(), stage.flat.size() * 4); break;
-        case GCN_BUFFER_GDS: span = {global_store, 0, GLOBAL_STORE}, hazards.counters(global_marks); break;
+        case GCN_BUFFER_GDS: span = {global_store, 0, GLOBAL_STORE}, hazards.image(global_marks, Use::Store); break;
         case GCN_BUFFER_BDA_PAGETABLE:
             span = guest_pages();
             use_guest_memory(where, compute);

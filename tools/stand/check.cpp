@@ -65,8 +65,8 @@ void layers_written(u64 at, const u32 *about) {
     while (one != end) one = one->second == kind ? std::next(one) : written_kinds.erase(one);
 }
 
-void picture_read(const char *whose, u64 at, u32 width, u32 height) {
-    waits_picture(at, false);
+void picture_read(const char *whose, u64 at, u32 width, u32 height, bool loaded = false) {
+    waits_picture(at, false, loaded);
     const u8 *there = cpu_of(at, 1);
     u32 kind = kind_of(at);
     std::lock_guard hold(kinds_guard);
@@ -89,7 +89,7 @@ void check_picture(const char *whose, u32 handle, bool stored, bool read) {
     u64 at = (u64)(about[2] & 0xFFFF) << 32 | about[1];
     Mapping where;
     if (!mapping_of(at, &where)) trouble("address", "the %s reads picture %u at %#llx, which the GPU was never given", whose, handle & 0xFFFFF, at);
-    if (read) picture_read(whose, at, (about[4] & 0xFFFF) + 1, (about[5] & 0xFFFF) + 1);
+    if (read) picture_read(whose, at, (about[4] & 0xFFFF) + 1, (about[5] & 0xFFFF) + 1, stored);
     if (stored && kind_of(at) != NvKind_Generic_16BX2) trouble("kind", "the %s writes to the picture at %#llx, which lies in compressed memory of kind %#x", whose, at, kind_of(at));
     if (stored) picture_written(at), layers_written(at, about);
 }

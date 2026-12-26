@@ -258,8 +258,8 @@ void waits_range(u64 at, u64 size, bool write, u32 buffer, bool rough) {
     coarse = false;
 }
 
-void waits_picture(u64 at, bool write) {
+void waits_picture(u64 at, bool write, bool loaded) {
     if (over) return;
     slot = 31;
-    if (const u8 *cpu = cpu_of(at, 1)) touch(pictures[cpu], write, false, cpu, true);
+    if (const u8 *cpu = cpu_of(at, 1)) touch(pictures[cpu], write, false, cpu, !loaded);
 }

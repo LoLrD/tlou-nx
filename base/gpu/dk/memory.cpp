@@ -435,7 +435,7 @@ void hazards_place(bool commands_read) {
     batch_open();
     descriptors_ready();
     bool full = wants_barrier || commands_read;
-    if (hazards.take(wants_barrier, full)) barrier_emit(full);
+    if (hazards.take(wants_barrier, full, full || ways.narrow < 2)) barrier_emit(full);
     wants_barrier = 0;
 }
 

@@ -59,10 +59,10 @@ struct alignas(64) Image {
     bool on_gpu, is_depth, stale, is_target, squeezed, fresh, changes, is_screen;
     View last;
     Marks marks;
-    u32 skipped;
     DkImageFormat format;
     DkImage *image;
     Surface surface;
+    u32 skipped;
     std::vector<View> views;
     u64 stored, stencil, twin, filled, htile;
     Room room;

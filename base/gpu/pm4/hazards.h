@@ -5,7 +5,7 @@
 #include "numbers.h"
 
 struct Marks {
-    u32 sampled, stored, drawn;
+    u32 sampled, stored, drawn, changed;
 };
 
 enum class Use { Sample, Store, Draw };
@@ -22,10 +22,10 @@ class Hazards {
     };
 
     std::vector<Range> writes, unfetched, fresh_writes, fresh_reads;
-    std::vector<u32 *> fresh_marks;
+    std::vector<u32 *> fresh_marks, fresh_changes;
     std::vector<u32> reads = std::vector<u32>(PAGES);
-    u32 epoch = 1;
-    bool needed = false, reads_all = false, writes_all = false, fresh_all = false, fresh_all_written = false, unfetched_all = false;
+    u32 epoch = 1, drops = 1;
+    bool needed = false, loads = false, reads_all = false, writes_all = false, fresh_all = false, fresh_all_written = false, unfetched_all = false;
     Written written_now = {}, written_before = {};
 
     static bool meets(const std::vector<Range> &ranges, u64 start, u64 end) {
@@ -69,42 +69,44 @@ public:
     void image(Marks &marks, Use use) {
         needed = needed || marks.stored == epoch || (use != Use::Draw && marks.drawn == epoch) || (use != Use::Sample && marks.sampled == epoch);
         fresh_marks.push_back(use == Use::Sample ? &marks.sampled : use == Use::Store ? &marks.stored : &marks.drawn);
-        written_now.images |= use != Use::Sample;
-    }
-
-    void counters(Marks &marks) {
-        image(marks, Use::Store);
-        written_now.data = true;
+        if (use == Use::Sample) return;
+        loads = loads || (use == Use::Store && marks.changed == drops);
+        needed = needed || loads;
+        fresh_changes.push_back(&marks.changed);
+        written_now.images = true;
     }
 
     void forget(void) {
         fresh_reads.clear();
         fresh_writes.clear();
         fresh_marks.clear();
-        needed = fresh_all = fresh_all_written = false;
+        fresh_changes.clear();
+        needed = loads = fresh_all = fresh_all_written = false;
         written_now = {};
     }
 
-    void passed(bool whole = true) {
+    void passed(bool whole = true, bool dropped = true) {
         if (whole) unfetched.clear();
         else unfetched.insert(unfetched.end(), writes.begin(), writes.end());
         unfetched_all = !whole && (unfetched_all || writes_all);
         writes.clear();
         reads_all = writes_all = false;
-        behind = written_before;
+        behind = {written_before.data || loads, written_before.images};
         written_before = {};
+        drops += dropped || behind.data;
         ++epoch;
         ++placed;
     }
 
-    bool take(bool force, bool whole = true) {
+    bool take(bool force, bool whole = true, bool dropped = true) {
         ++asked;
         bool now = force || needed || writes.size() > MOST;
-        if (now) passed(whole);
+        if (now) passed(whole, dropped);
         for (const Range &range : fresh_reads)
             for (u64 page = range.start >> PAGE; page <= (range.end - 1) >> PAGE; ++page) reads[page % PAGES] = epoch;
         writes.insert(writes.end(), fresh_writes.begin(), fresh_writes.end());
         for (u32 *mark : fresh_marks) *mark = epoch;
+        for (u32 *mark : fresh_changes) *mark = drops;
         reads_all |= fresh_all;
         writes_all |= fresh_all_written;
         written_before = {written_before.data || written_now.data, written_before.images || written_now.images};

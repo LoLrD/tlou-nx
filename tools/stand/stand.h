@@ -87,4 +87,4 @@ void waits_drop(bool data, bool pictures);
 void waits_fence(void);
 void waits_touch(const u8 *at, u32 size, bool write, u32 buffer);
 void waits_range(u64 at, u64 size, bool write, u32 buffer, bool rough);
-void waits_picture(u64 at, bool write);
+void waits_picture(u64 at, bool write, bool loaded = false);
