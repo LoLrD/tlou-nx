@@ -15,6 +15,8 @@
 
 u64 images_altered;
 
+Moved moved;
+
 namespace {
 
 using AmdGpu::DataFormat;
@@ -110,7 +112,13 @@ void screen_wanted(const char *what) {
     finished = {};
 }
 
+u64 swaps, returns;
+
+void move_back(void);
+
 void retire(Image *image) {
+    if (image == moved.empty) moved = {};
+    if (image == moved.holder) move_back();
     if (image == finished.screen || image == finished.shown.image) finished = {};
     alter(image->address);
     if (image->stencil) std::erase(stencilled, image);
@@ -143,7 +151,45 @@ DkImageView part(const Image *image, u32 level, u32 layer) {
 
 u32 shrink(u32 size, u32 level) { return std::max(size >> level, 1u); }
 
+void copy_whole(const Image *source, const Image *target) {
+    gpu_stamp(PAINT_COPY, 0, source->surface.width, source->surface.height);
+    barrier_wanted();
+    barrier_place();
+    for (u32 level = source->skipped; level < source->surface.levels; ++level)
+        for (u32 layer = 0; layer < (source->surface.volume ? 1 : source->surface.layers); ++layer) {
+            DkImageView a = part(source, level, layer), b = part(target, level, layer);
+            DkImageRect rect = {0, 0, 0, shrink(source->surface.width, level), shrink(source->surface.height, level), source->surface.volume ? shrink(source->surface.depth, level) : 1};
+            put([=](DkCmdBuf list) { dkCmdBufCopyImage(list, &a, &rect, &b, &rect, 0); }, call_add({.kind = CALL_PICTURE, .width = rect.width, .height = rect.height, .hash = target->address}));
+        }
+    barrier_wanted();
+}
+
+void move_back(void) {
+    auto [empty, holder] = moved;
+    moved = {};
+    ++returns;
+    copy_whole(holder, empty);
+}
+
+bool move_whole(Image *source, Image *target) {
+    const Surface &from = source->surface, &to = target->surface;
+    if (!ways.swaps || source->is_depth || source->is_screen || target->is_screen || from.volume || from.levels > 1 || from.layers > 1 || from.width != to.width || from.height != to.height) return false;
+    std::swap(source->image, target->image);
+    std::swap(source->room, target->room);
+    std::swap(source->views, target->views);
+    std::swap(source->last, target->last);
+    std::swap(source->marks, target->marks);
+    std::swap(source->squeezed, target->squeezed);
+    std::swap(source->fresh, target->fresh);
+    alter(source->address), alter(target->address);
+    pass_forget();
+    moved = {source, target};
+    ++swaps;
+    return true;
+}
+
 void load(Image *image) {
+    image_covered(image), image_used(image);
     if (!image->filled) leaving.finish(image->address, image->bytes), guest_wait(image->address, image->bytes);
     u64 print = image->filled ? 0 : fingerprint(image->address, image->bytes);
     bool zero = !image->filled && untouched(image->address, image->bytes);
@@ -231,6 +277,7 @@ std::string look_of(const Image *image) {
 void store(Image *image, const std::string &reader) {
     if (image->stored == image->order || !can_store(image)) return;
     ++stops[look_of(image) + reader];
+    image_read(image);
     leaving.finish(image->address, image->bytes);
     const Surface &surface = image->surface;
     std::vector<Span> spans;
@@ -363,6 +410,7 @@ bool fits(const Image *image, const Surface &wanted, const Level &level, bool de
 }
 
 void resize(Image *image, const Surface &wanted) {
+    image_used(image);
     image->used = frame_number;
     Image before = *image;
     image->surface.width = wanted.width;
@@ -777,11 +825,24 @@ Shown image_screen(const Screen *screen) {
         if (at->second->surface.pitch == screen->pitch && (!newest || at->second->order > newest->order)) newest = at->second;
     if (!newest) return {};
     newest->is_screen = true;
+    image_read(newest);
     if (newest != finished.screen) return {newest, !(screen->format & 0x2200)};
     Shown shown = finished.shown;
     if (shown.image->order != finished.order) screen_wanted("is late, the next one is drawn already");
     finished = {};
     return shown;
+}
+
+void image_read(const Image *image) {
+    if (image == moved.empty) move_back();
+}
+
+void image_used(const Image *image) {
+    if (image == moved.empty || image == moved.holder) move_back();
+}
+
+void image_covered(const Image *image) {
+    if (image == moved.empty) moved = {};
 }
 
 void image_touch(Image *image) {
@@ -817,16 +878,8 @@ bool images_copy(u64 to, u64 from, u64 size) {
     source->used = frame_number;
     Image *target = find(to, source->surface, source->format, source->is_depth, true, WRITE).image;
     if (!target || target == source || target->format != source->format) return false;
-    gpu_stamp(PAINT_COPY, 0, source->surface.width, source->surface.height);
-    barrier_wanted();
-    barrier_place();
-    for (u32 level = source->skipped; level < source->surface.levels; ++level)
-        for (u32 layer = 0; layer < (source->surface.volume ? 1 : source->surface.layers); ++layer) {
-            DkImageView a = part(source, level, layer), b = part(target, level, layer);
-            DkImageRect rect = {0, 0, 0, shrink(source->surface.width, level), shrink(source->surface.height, level), source->surface.volume ? shrink(source->surface.depth, level) : 1};
-            put([=](DkCmdBuf list) { dkCmdBufCopyImage(list, &a, &rect, &b, &rect, 0); }, call_add({.kind = CALL_PICTURE, .width = rect.width, .height = rect.height, .hash = target->address}));
-        }
-    barrier_wanted();
+    image_read(source), image_used(target);
+    if (!move_whole(source, target)) copy_whole(source, target);
     target->used = frame_number;
     image_touch(target);
     target->twin = source->order;
@@ -932,6 +985,7 @@ void images_spare(void) {
 
 void images_print(void) {
     if (squeezing()) squeezed_print();
+    say("copies: %llu pictures handed over instead, %llu of them copied back", swaps, returns);
     say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown);
     std::vector<std::pair<u32, std::string>> list;
     for (const auto &[text, count] : stops) list.push_back({count, text});

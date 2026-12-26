@@ -95,12 +95,28 @@ bool scene_painted(Stage &stage) {
     bool smooths = option(SET_ANTIALIASING) == SMOOTH_SMAA && gpu_shader_smooths(hash);
     if (!smooths && !gpu_shader_stretches(hash)) return false;
     Image *from = image_first(stage, false), *to = image_first(stage, true);
+    if (from && to) image_read(from), image_used(to);
     if (!from || !to || !(smooths ? smooth_images(from, to) : stretch_images(from, to))) return false;
     programs_batch = 0;
     image_painted(to, 0, 0, 1);
     image_touch(to);
     scene_finished(to);
     return true;
+}
+
+void moved_settle(const Bound &bound) {
+    if (!moved.empty) return;
+    for (const Image *image : bound.sampled) image_read(image);
+    for (const Image *image : bound.written) image_used(image);
+}
+
+void moved_settle(const AmdGpu::Regs &registers, const Pass &pass, const Stage &stage) {
+    if (!moved.empty) return;
+    const Target &color = pass.colors[0];
+    bool plain = !registers.blend_control[0].enable && registers.color_target_mask.GetMask(0) == 15 && color.image == moved.empty && pass.width == color.image->surface.width && pass.height == color.image->surface.height;
+    if (plain && stage.shader && gpu_shader_covers(stage.shader->info.pgm_hash)) image_covered(color.image);
+    for (const Target &target : pass.colors)
+        if (target.image) image_used(target.image);
 }
 
 bool last_copy(Stage &stage, const Pass &pass) {
@@ -177,6 +193,8 @@ void render_draw(const GpuState *state, const Draw *draw) {
     }
     if (pass.only_depth() && !stages[1].shader && far_draw(registers, stages[0])) return clears_only(pass), void(++far_away);
     if (last_copy(stages[1], pass)) return clears_only(pass);
+    for (const Bound &bound : bounds) moved_settle(bound);
+    moved_settle(registers, pass, stages[1]);
     u32 draws = draw->draws, width = draw->index_type ? 4 : 2;
     DkGpuAddr indices = 0, arguments = 0;
     u64 index_at = 0, index_size = 0;
@@ -265,6 +283,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     bound.written.clear();
     bound.sampled.clear();
     textures_prepare(stage, bound);
+    moved_settle(bound);
     layers_settle(bound);
     Fill fill = fill_of(stage, groups);
     bool tables = false;

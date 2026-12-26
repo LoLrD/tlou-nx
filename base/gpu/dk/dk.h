@@ -86,6 +86,10 @@ struct Shown {
     bool blue_first;
 };
 
+struct Moved {
+    Image *empty, *holder;
+};
+
 struct Meta {
     u32 value;
     u64 clean_slices;
@@ -118,6 +122,7 @@ extern DkDevice device;
 extern u64 images_altered;
 extern u64 batch_number, frame_number, work_order, waited_time, waited_count, waits_full, cleaned_bytes, copies_put;
 extern Hazards hazards;
+extern Moved moved;
 extern Filled filled;
 
 void batch_open(void);
@@ -195,6 +200,9 @@ void meta_copy(u64 to, u64 from, u64 size);
 bool meta_take(u64 at, u32 slice);
 u64 meta_waiting(u64 at, u32 slices);
 void image_touch(Image *image);
+void image_read(const Image *image);
+void image_used(const Image *image);
+void image_covered(const Image *image);
 void image_painted(Image *image, u32 level, u32 layer, u32 layers);
 void layers_empty(Image *image);
 void pass_forget(void);
