@@ -1,39 +1,150 @@
 # tlou-nx
 
-The Last of Us Remastered, the PS4 version, running on the first Nintendo Switch.
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/lolrd)
 
-It is not an emulator. The game's code is translated to C once, on a computer, and compiled for the Switch like any other
-program. A small runtime does what the PS4 system did, and the game's drawing commands go straight to the Switch GPU through
-deko3d. The same code also runs on a Mac, only to make work on the port faster.
+An unofficial native port of **The Last of Us Remastered** (PS4) to the first Nintendo Switch.
 
-Most of it knows nothing about this game, so that other PS4 games can use it later.
+It is not an emulator and not a video stream. The code of the game is turned into C on a computer once and compiled for the
+Switch like any other program, so the console runs the game itself. The picture is drawn by the GPU of the Switch through deko3d.
 
-**No game is included, and nothing made from it.** You need your own copy.
+> [!WARNING]
+> **Work in progress.** Only the prologue and the beginning of Boston have been played on a real console. Expect crashes, wrong
+> pictures and slow moments, and keep more than one save.
 
-## Layout
+**There are no files of the game here, and there is no ready program to download.** You need your own copy of the game, and you
+build the program from it yourself.
 
-| Folder | What it holds |
+> [!WARNING]
+> **Forking, mirroring or sharing builds?** Read [Keeping it clean](#keeping-it-clean) first. The translated code of the game, its
+> shaders and anything else made from your copy are the **copyrighted work of Sony and Naughty Dog** and must never be in a
+> repository, release, NRO, NSP, mirror or download link.
+
+## How it runs
+
+Frames a second in handheld mode, with the settings the port starts with:
+
+| Place | Usually | Heavy moments |
+| --- | --- | --- |
+| The house at the start | 30 | 27 |
+| The drive and the crash | about 25 | 20 |
+| Boston, the beginning | about 25 | 18 |
+| The city in the prologue, the heaviest place so far | about 20 | 17 |
+
+The game is limited to 30. It is playable, not smooth: expect it to slow down in crowds.
+
+The scene is drawn a little smaller than the screen and sharpened to 720p. Text, signs and menus are always sharp.
+
+## What works
+
+- The prologue and the beginning of Boston, played through on a real console.
+- Saves, movies, sound.
+- The buttons of the Switch in the hints of the game, vibration, aiming by turning the console.
+- A settings menu of its own over the game.
+
+## What is not there yet
+
+- **The rest of the story.** Nobody has played it through on the console yet.
+- **TV mode.** Everything was tried and measured in handheld mode only.
+- Factions, the online part of the game, and the store. They are not planned.
+
+Known problem: the game may stop while it loads a place, rarely. A fix is in, but it is too early to say that it was the only
+reason. Start the game again and go on from the last save.
+
+## What you need
+
+- **Your own copy of The Last of Us Remastered for the PS4,** disc `CUSA00557` with update **1.11**, decrypted on your own
+  console. The port knows the places of this exact version by heart, another one will not do.
+- **A first generation Nintendo Switch that can run homebrew,** with about 27 GB free on the card.
+- **A Mac with Apple silicon** and about 80 GB free to build it. The port was built on macOS only.
+
+## Build and install
+
+1. Put the files of your copy beside this folder.
+2. Install the tools, one time.
+3. Pack the game: it becomes smaller and faster to read.
+4. Make the shaders, the longest step, then the program.
+5. Copy the finished folder to the card and start the game from the HOME menu.
+
+Every command, one by one: **[docs/building.md](docs/building.md)**.
+
+## Settings
+
+Press **L + R + Minus** in the game. The game goes on behind the menu, so open it in a quiet place or on pause. The choice is kept.
+
+| Page | What is there |
 | --- | --- |
-| `base/recomp` | x86-64 to C translator |
-| `base/runtime` | memory, threads, fibers, files, sound, controller, PS4 system functions |
-| `base/menu` | settings menu over the picture |
-| `base/platform` | the only code that calls macOS or Horizon |
-| `base/gpu/pm4` | PS4 GPU command decoding, texture layouts |
-| `base/gpu/dk`, `base/gpu/metal` | output: deko3d for the Switch, Metal for the Mac |
-| `base/third_party` | shader translator, sound decoder |
-| `games/tlou` | `game.env` with the facts of this game, its patches, native functions, settings and scripts |
-| `tools` | builds, runs, checks |
-| `docs` | how the base works and how to add a game |
+| Picture | resolution, upscaling, anti-aliasing, shadows, density of the world, detail, motion blur, limit of frames |
+| Controls | vibration, aiming by turning the console and its speed, layout and signs of the buttons |
 
-`base` and `tools` never name a game, its functions or its shaders; `tools/check_base.py` checks it before every commit after
-`git config core.hooksPath tools/hooks`.
+**Slow?** Lower the resolution. **Blurry?** Raise it. Shadows, density and detail already start at their lightest.
 
-## More
+The same settings are in `tlou-nx.toml` beside the program on the card.
 
-- [How the base works](docs/architecture.md)
-- [Porting a game](docs/porting.md), from a dump to the first frame and the console
-- [Debugging](docs/debugging.md): crashes, pictures, time, scratch copies
+## Something broke
+
+Open an issue and add `log.txt` from the folder `/switch/tlou-nx` on the card, the place in the game and what you did just before.
+Never attach files of the game.
+
+## How it works
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| Translator | `base/recomp` | turns the x86-64 code of the game into C |
+| Runtime | `base/runtime`, `base/platform` | does what the system of the PS4 did: memory, threads, files, sound, controller |
+| Picture | `base/gpu` | reads the drawing commands of the game and gives them to deko3d, or to Metal on the Mac |
+| Shader translator | `base/third_party/gcn-recompiler`, `base/third_party/uam` | turns the shaders of the game into shaders of the Switch, on the Mac, before the game starts |
+| This game | `games/tlou` | everything that belongs to this game alone |
+| Tools | `tools` | builds, packing, checks |
+
+`base` and `tools` know nothing about this game, so other PS4 games can be ported with them. More:
+[how it works inside](docs/architecture.md), [porting another game](docs/porting.md), [looking for errors](docs/debugging.md).
+
+## Keeping it clean
+
+This project only works because it **never gives away the work of Sony and Naughty Dog**. Every player builds their own copy from
+their own game. If you fork this repository, mirror it or share builds with friends, the same rules apply to you.
+
+Never give away any of these:
+
+| What | Why it is not ours |
+| --- | --- |
+| Files of the disc, packed or not: `eboot.bin`, `.psarc`, movies, pictures, sound, text | the game itself |
+| **Everything in `generated`** | the code of the game in another form |
+| **The NRO or an NSP,** or any other program with the game inside | the same code, compiled |
+| **Sets of shaders,** `shaders.bin`, `all.bin`, `tlou-nx-shaders.bin`, and the folder `out/shaders` | the shaders of the game in another form |
+| The folder of the game on the card, saves, memory dumps and recorded shaders | data of the game |
+
+- **Do not commit anything made from the game, even for a moment.** A deleted file stays in old commits.
+- **The GPL does not help here.** It covers the code of the port. It gives no rights to the game, because nobody here owns it.
+- Addresses, sizes and names of functions are our own work on our own copy and are fine. Code copied from the game is not.
+
+If you find something of the game in this repository or in a fork, please open an issue, without attaching it.
+
+## Thanks
+
+This port stands on the work of other people:
+
+- [shadPS4](https://github.com/shadps4-emu/shadPS4) and PS4Recomp: how the graphics of the PS4 work, and the translator of its
+  shaders;
+- [tlou-remastered-pc](https://github.com/ravencaio/tlou-remastered-pc) by ravencaio and
+  [TLOU-Remastered-Mac](https://github.com/Liawyer/TLOU-Remastered-Mac) by Liawyer: the ways this very game was started elsewhere;
+- [TLOUDecomp](https://github.com/cualquiercosa327/TLOUDecomp): none of its code is here, but it helped to understand how the game
+  is built, and most names of the system functions come from its list;
+- [devkitPro](https://devkitpro.org), [switchbrew](https://github.com/switchbrew/libnx) and fincs: everything that makes programs
+  for the Switch possible, [deko3d](https://github.com/devkitPro/deko3d) and [uam](https://github.com/devkitPro/uam);
+- [renut-nx](https://github.com/ChanseyIsTheBest/renut-nx) by ChanseyIsTheBest and
+  [SwitchWakerHD](https://github.com/centollOS/SwitchWakerHD): the way to a fast port on this console;
+- [LibAtrac9](https://github.com/Thealexbarney/LibAtrac9) by Alex Barney and
+  [OlympusPort](https://github.com/KaueSantosOFC/OlympusPort): the sound;
+- [MAKO](https://github.com/eugeniosegala/MAKO) by Eugenio Segala, AMD FSR and SMAA: a sharp picture from a smaller one;
+- LZ4, minimp3, stb, Kenney and Roboto: small things nothing works without.
+
+Who made what and under which license: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+And Naughty Dog, for the game.
 
 ## License
 
-GPL-3.0-or-later. Parts taken from other projects keep their own notices, listed in `THIRD_PARTY_NOTICES.md`.
+GPL-3.0-or-later, see [LICENSE](LICENSE). Parts of other projects keep their own licenses.
+
+The port is not connected with Sony, Naughty Dog or Nintendo. All names belong to their owners. Buy the game.
