@@ -297,6 +297,12 @@ static bool choose_similar(Program &program, gcn_runtime_info &runtime, u32 stag
     return true;
 }
 
+static void shader_ahead(const Built *shader) {
+    __builtin_prefetch(shader->pack);
+    __builtin_prefetch(shader->images.data());
+    __builtin_prefetch(shader->buffers.data());
+}
+
 bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     out->shader = nullptr;
     if (!gcn_stage_from_regs(state->registers, REGISTERS, stage, &out->code, out->user)) return false;
@@ -305,7 +311,10 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     gcn_runtime_info runtime;
     gcn_runtime_info_from_regs(state->registers, REGISTERS, stage, catalog_stage(stage), &profile, &runtime);
     const auto rates = runtime.vs_sw;
-    if (choose(*program, runtime, out)) return out->shader->code;
+    if (choose(*program, runtime, out)) {
+        if (ways.ahead) shader_ahead(out->shader);
+        return out->shader->code;
+    }
     runtime.vs_sw = rates;
     shader_export(state, stage, program->name, out->code, out->user);
     if (choose_similar(*program, runtime, stage, out)) return true;
