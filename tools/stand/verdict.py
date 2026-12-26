@@ -29,13 +29,14 @@ RUNS = {
     "measure": ("the port measuring by itself", r"MEASURE the saves are as they were", 30),
     "sizes": ("the size of the scene changed in the menu", r"scene: \d+x\d+ on a screen", 120),
     "town": ("a crowded street on a slow GPU that stands still for 4 s", r"the job hangs on purpose", 100),
+    "turn": ("a crowded street while the camera turns sharply to both sides", r"input script: scene", 250),
     "boston": ("the tunnel in Boston where batch 10 ran out of memory", r"of images in .*short 0 times", 60),
     "stop": ("a screen that keeps its pictures, on purpose", r"STAND: after \d+ pictures the screen keeps every picture", 0),
     "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 20),
 }
 WHOLE, PRINTED_EVERY = {"sizes", "measure", "scale"}, 12
 MEASURES, MEASURES_END = {"measure", "scale"}, "the settings of the player are back"
-ORDER = ("continue", "slow", "town", "movie", "stop", "whole", "boston", "long", "sizes", "small", "plain", "scale", "measure")
+ORDER = ("continue", "slow", "town", "movie", "stop", "whole", "boston", "turn", "long", "sizes", "small", "plain", "scale", "measure")
 ALWAYS, ALL_CODE = {"continue", "slow", "whole"}, {"continue", "slow", "whole", "boston", "town", "movie", "stop", "plain"}
 LOOKED_AT = re.compile(r"^(base|games|tools/shaders|tools/stand)/")
 NOT_SEEN = re.compile(r"^base/gpu/(metal|none)/|^base/platform/mac/|^games/\w+/(scripts|scenarios)/|^tools/stand/(check\.sh|verdict\.py)$")
@@ -45,6 +46,7 @@ CHANGED = (
     (r"video|movies|decoder|/avc|/sound|atrac9|minimp3", {"movie"}),
     (r"settings\.[ch]$|^games/\w+/natives/", {"plain"}),
     (r"stretch|^base/gpu/dk/(memory|textures|pass|screen|shaders)|natives/(sizes|scene)", {"sizes"}),
+    (r"natives/(unseen|depth|shade|passes|skeleton|people|joints)|natives/.*late", {"turn"}),
     (r"measure", {"scale", "measure"}),
     (r"^base/gpu/pm4/|^base/menu/|natives/(sizes|cloth)", {"measure"}),
     (r"^base/recomp/|^games/\w+/config/|^tools/stand/", ALL_CODE),
