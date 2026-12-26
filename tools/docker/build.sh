@@ -29,10 +29,11 @@ if [ -z "${JOBS:-}" ]; then
 fi
 export JOBS
 
-STEPS=(program pack shaders link movies)
+STEPS=(program pack sounds shaders link movies)
 declare -A TITLES=(
   [program]="Translating the code of the game and compiling it"
   [pack]="Packing the archives of the game"
+  [sounds]="Decoding the background sounds of the game beforehand"
   [shaders]="Translating the shaders of the game, the longest step"
   [link]="Putting the program together"
   [movies]="Making the movies smaller"
@@ -138,6 +139,11 @@ program() {
 
 pack() {
   THREADS="$JOBS" bash tools/pack/pack_game.sh
+}
+
+sounds() {
+  use_clang
+  THREADS="$JOBS" bash tools/pack/ready_sounds.sh
 }
 
 shaders() {
