@@ -83,6 +83,9 @@ struct Built {
     gcn_shader *shader;
     const PackEntry *pack;
     const DkShader *code, *quick;
+    const gcn_walk_step *steps;
+    size_t steps_count;
+    u32 flat_words;
     std::vector<gcn_buffer_binding> buffers;
     std::vector<gcn_image_binding> images;
     std::vector<gcn_sampler_binding> samplers;

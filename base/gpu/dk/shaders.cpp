@@ -17,19 +17,20 @@ constexpr u32 KEPT = 2048, CODE_BLOCK = 4 << 20, SIMILAR = 16, DROPS = 8, CODE_E
 constexpr u64 IDLE_LOOK = 60;
 
 struct Program {
+    Built *first, *latest;
+    u64 latest_key, used;
+    const PackProgram *known;
+    bool simple, rated, filled, latest_own_list;
     std::vector<Built *> variants;
     std::vector<const gcn_shader *> list;
     std::vector<u8> own_lists;
     std::unordered_map<u64, u32> chosen;
-    bool simple, rated, filled;
-    u32 drawn_similar, left_out, last;
-    u64 used, last_key;
+    u32 drawn_similar, left_out;
     CatalogName name;
-    const PackProgram *known;
     Program *similar;
 };
 
-struct Kept {
+struct alignas(64) Kept {
     u64 code, frame, look, footer;
     u32 stage;
     Program *program;
@@ -132,6 +133,8 @@ Built *build(const PackEntry *entry, const PackProgram *from, const u8 *data, u6
     shader->quick = option(entry->stage == GCN_HW_CS ? SET_FAST_COMPUTE : SET_FAST_PIXELS) ? code_place(room, data + entry->fast_at, PACK_PLACE(from->at, entry->fast_at), entry->fast_size) : nullptr;
     if (!shader->code && broken.insert({entry->hash, entry->variant}).second) say("BROKEN shader %016llx variant %u has no code, its calls are left out", entry->hash, entry->variant);
     gcn_shader_release_code(shader->shader, 1);
+    shader->steps = gcn_shader_walk(shader->shader, &shader->steps_count);
+    shader->flat_words = std::max<u32>(shader->info.flatbuf_size_dw, 16);
     ++built_count;
     return shader;
 }
@@ -154,6 +157,7 @@ void fill(Program &program, const PackProgram *known, u64 code) {
         program.list.push_back(program.variants.back()->shader);
         program.rated |= entries[k].rated;
     }
+    program.first = program.variants[0];
     program.own_lists.clear();
     for (const gcn_shader *shader : program.list) program.own_lists.push_back(shader != program.list[0] && !gcn_shader_same_srt(program.list[0], shader));
     program.simple = catalog_simple(program.list.data(), program.list.size());
@@ -180,7 +184,7 @@ void drop(Program &program) {
     program.list = {};
     program.own_lists = {};
     program.chosen = {};
-    program.last = 0;
+    program.first = program.latest = nullptr;
     program.filled = false;
     drop_similar(program);
 }
@@ -227,17 +231,15 @@ Program &similar_of(Program &program, u64 code, u32 stage) {
 }
 
 void flatten(const Built *shader, Stage *out) {
-    out->flat.resize(shader->info.flatbuf_size_dw > 16 ? shader->info.flatbuf_size_dw : 16);
+    out->flat.resize(shader->flat_words);
     guest_reads_begin();
-    size_t count;
-    const gcn_walk_step *steps = gcn_shader_walk(shader->shader, &count);
-    if (!count) {
+    if (!shader->steps_count) {
         gcn_shader_build_flatbuf(shader->shader, out->user, guest_read_ready, nullptr, out->flat.data(), out->flat.size());
         return;
     }
     std::fill(out->flat.begin() + std::size(out->user), out->flat.end(), 0);
     std::copy(std::begin(out->user), std::end(out->user), out->flat.begin());
-    guest_walk(steps, count, out->user, out->flat.data());
+    guest_walk(shader->steps, shader->steps_count, out->user, out->flat.data());
 }
 
 }
@@ -264,26 +266,27 @@ void shaders_start(void) {
     library_start();
 }
 
+static int variant_find(Program &program, u64 key, const gcn_runtime_info &runtime, Stage *out) {
+    if (auto known = program.simple ? program.chosen.find(key) : program.chosen.end(); known != program.chosen.end()) return ++chosen_fast, (int)known->second;
+    int found = gcn_shader_find_compatible_flat(program.list.data(), (u32)program.list.size(), out->user, out->flat.data(), out->flat.size(), &runtime, guest_read, nullptr);
+    if (program.simple && found >= 0) program.chosen[key] = (u32)found;
+    ++chosen_slow;
+    return found;
+}
 static bool choose(Program &program, gcn_runtime_info &runtime, Stage *out) {
-    if (program.variants.empty()) return false;
+    if (!program.first) return false;
     if (!program.rated) runtime.vs_sw.step_rate_0 = runtime.vs_sw.step_rate_1 = 1;
-    const std::vector<const gcn_shader *> &list = program.list;
-    flatten(program.variants[0], out);
-    u64 key = program.simple ? catalog_key(list[0], &program.variants[0]->info, out->flat.data(), out->user, out->code, &runtime, guest_read) : 0;
-    int found = -1;
-    if (program.simple && program.last && program.last_key == key) found = (int)program.last - 1;
-    else if (auto known = program.simple ? program.chosen.find(key) : program.chosen.end(); known != program.chosen.end()) found = (int)known->second;
-    if (found < 0) {
-        found = gcn_shader_find_compatible_flat(list.data(), (u32)list.size(), out->user, out->flat.data(), out->flat.size(), &runtime, guest_read, nullptr);
-        if (program.simple && found >= 0) program.chosen[key] = (u32)found;
-        ++chosen_slow;
-    } else {
+    flatten(program.first, out);
+    u64 key = program.simple ? catalog_key(program.first->shader, &program.first->info, out->flat.data(), out->user, out->code, &runtime, guest_read) : 0;
+    if (program.simple && program.latest && program.latest_key == key) {
         ++chosen_fast;
+    } else {
+        int found = variant_find(program, key, runtime, out);
+        if (found < 0) return false;
+        program.latest = program.variants[(size_t)found], program.latest_key = key, program.latest_own_list = program.own_lists[(size_t)found];
     }
-    if (found < 0) return false;
-    if (program.simple) program.last_key = key, program.last = (u32)found + 1;
-    out->shader = program.variants[(size_t)found];
-    if (program.own_lists[(size_t)found]) flatten(out->shader, out);
+    out->shader = program.latest;
+    if (program.latest_own_list) flatten(out->shader, out);
     return true;
 }
 
