@@ -37,7 +37,7 @@ GUEST Ret f_0c6a5e0(u64 file, u64 line, u64 function, u64 value, u64 r8, u64 r9,
     u8 *jobs = *(u8 **)(game_image() + SCHEDULER);
     u32 count = *(u32 *)(jobs + COUNT), at;
     Counter *counter = NULL;
-    f_0c89cd0(0, 0, 0, 0, 0, 0, rsp - 8, c, none, none, none, none, none, none, none, none);
+    f_0c89cd0(0, 0, 0, 0, 0, 0, rsp - 16, c, none, none, none, none, none, none, none, none);
     lock((u64 *)(jobs + LOCK), c);
     u64 *taken = (u64 *)(jobs + TAKEN);
     if (take_in(taken, next, count, &at) || take_in(taken, 0, next, &at)) {
@@ -47,6 +47,6 @@ GUEST Ret f_0c6a5e0(u64 file, u64 line, u64 function, u64 value, u64 r8, u64 r9,
         __atomic_store_n(&counter->value, value, __ATOMIC_SEQ_CST);
     }
     __atomic_store_n((u64 *)(jobs + LOCK), 0, __ATOMIC_RELEASE);
-    f_0c89cf0(0, 0, 0, 0, 0, 0, rsp - 8, c, none, none, none, none, none, none, none, none);
+    f_0c89cf0(0, 0, 0, 0, 0, 0, rsp - 16, c, none, none, none, none, none, none, none, none);
     return (Ret){.rax = (u64)counter};
 }

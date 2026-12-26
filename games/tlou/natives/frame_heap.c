@@ -57,7 +57,7 @@ static void owners_clear(FrameHeap *heap) {
 
 static void frame_free(const FrameHeap *heap, u64 frame, u64 rsp, Thread *c) {
     const V none = {0};
-    f_0c67a80(heap->core, heap->id << 32 | frame, 0, 0, 0, 0, rsp - 8, c, none, none, none, none, none, none, none, none);
+    f_0c67a80(heap->core, heap->id << 32 | frame, 0, 0, 0, 0, rsp - 16, c, none, none, none, none, none, none, none, none);
 }
 
 GUEST Ret f_0c7b120(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
@@ -74,7 +74,7 @@ GUEST Ret f_0c7b120(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp,
 
 GUEST Ret f_0c7aec0(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     FrameHeap *heap = (FrameHeap *)rdi;
-    Ret done = f_0c7e360(rdi, rsi, rdx, rcx, r8, r9, rsp - 8, c, x0, x1, x2, x3, x4, x5, x6, x7);
+    Ret done = f_0c7e360(rdi, rsi, rdx, rcx, r8, r9, rsp - 16, c, x0, x1, x2, x3, x4, x5, x6, x7);
     owners_take(heap, c);
     for (u64 frame = 0; frame < heap->frames; ++frame) frame_free(heap, frame, rsp, c);
     owners_clear(heap);
@@ -83,7 +83,7 @@ GUEST Ret f_0c7aec0(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp,
 }
 
 GUEST Ret f_0c7b280(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    u64 worker = f_0c69540(0, 0, 0, 0, 0, 0, rsp - 8, c, x0, x1, x2, x3, x4, x5, x6, x7).rax;
+    u64 worker = f_0c69540(0, 0, 0, 0, 0, 0, rsp - 16, c, x0, x1, x2, x3, x4, x5, x6, x7).rax;
     if (worker >= SHARED) return f_0c7b280_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     FrameHeap *heap = (FrameHeap *)rdi;
     Owner *owner = &heap->owners[worker];

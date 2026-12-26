@@ -140,11 +140,13 @@ void guest_pause(Thread *c) {
     host_sleep(20000);
 }
 
-static u32 work, idlers;
+static u32 work, idlers, awake;
+
+void guest_stay_awake(bool on) { __atomic_store_n(&awake, on, __ATOMIC_RELAXED); }
 
 void guest_idle(Thread *c) {
     u32 now = __atomic_load_n(&work, __ATOMIC_SEQ_CST);
-    if (!option(SET_IDLE_SLEEP)) return guest_pause(c);
+    if (!option(SET_IDLE_SLEEP) || __atomic_load_n(&awake, __ATOMIC_RELAXED)) return guest_pause(c);
     if (now != c->seen) c->seen = now, c->idle = 0;
     if (++c->idle < IDLE_LOOKS) {
         __asm__ volatile("yield");

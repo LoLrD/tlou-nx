@@ -63,6 +63,7 @@ void threads_print(void);
 
 void lock_take(u32 *word);
 void guest_work(bool one);
+void guest_stay_awake(bool on);
 void lock_give(u32 *word);
 
 Queue *queue_create(const char *name);
