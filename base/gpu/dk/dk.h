@@ -2,6 +2,7 @@
 
 #include <deko3d.h>
 
+#include <stddef.h>
 #include <vector>
 
 #include "stream.h"
@@ -47,23 +48,29 @@ struct View {
     u32 level, levels, layer, layers, swizzle;
     bool storage, stencil;
     u32 id;
+
+    bool same(const View &other) const {
+        return format == other.format && type == other.type && level == other.level && levels == other.levels && layer == other.layer && layers == other.layers && swizzle == other.swizzle && storage == other.storage && stencil == other.stencil;
+    }
 };
 
-struct Image {
-    u64 address, bytes, print, checked, order, seen, stored;
-    Surface surface;
-    Level levels[MAX_LEVELS];
+struct alignas(64) Image {
+    u64 address, bytes, order, seen, checked, used, print;
+    bool on_gpu, is_depth, stale, is_target, squeezed, fresh, changes, is_screen;
+    View last;
+    Marks marks;
+    u32 skipped;
     DkImageFormat format;
     DkImage *image;
-    Room room;
+    Surface surface;
     std::vector<View> views;
-    bool on_gpu, is_depth, stale, is_target, squeezed, fresh, changes, is_screen;
-    u64 stencil, twin, filled, used, htile;
-    u32 blank_slices;
+    u64 stored, stencil, twin, filled, htile;
+    Room room;
+    u32 blank_slices, fill;
     float empty;
-    u32 skipped, fill;
-    Marks marks;
+    Level levels[MAX_LEVELS];
 };
+static_assert(offsetof(Image, last) == 64 && offsetof(Image, surface) == 128);
 
 struct Place {
     Image *image;

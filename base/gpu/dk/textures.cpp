@@ -92,6 +92,7 @@ bool has_stencil(DkImageFormat format) { return format == DkImageFormat_ZF32_X24
 void views_release(Image *image) {
     for (const View &view : image->views) descriptor_release(view.id);
     image->views.clear();
+    image->last = {};
 }
 
 struct {
@@ -458,10 +459,9 @@ DkImageSwizzle channel(u32 select) {
 }
 
 u32 view(Image *image, View wanted) {
+    if (image->last.same(wanted)) return image->last.id;
     for (const View &have : image->views)
-        if (have.format == wanted.format && have.type == wanted.type && have.level == wanted.level && have.levels == wanted.levels && have.layer == wanted.layer && have.layers == wanted.layers &&
-            have.swizzle == wanted.swizzle && have.storage == wanted.storage && have.stencil == wanted.stencil)
-            return have.id;
+        if (have.same(wanted)) return image->last = have, have.id;
     DkImageView about;
     dkImageViewDefaults(&about, image->image);
     about.type = wanted.type;
@@ -473,6 +473,7 @@ u32 view(Image *image, View wanted) {
     if (wanted.type != DkImageType_3D) about.layerOffset = (u16)wanted.layer, about.layerCount = (u16)wanted.layers;
     wanted.id = descriptor_image(about, wanted.storage);
     image->views.push_back(wanted);
+    image->last = wanted;
     return wanted.id;
 }
 
