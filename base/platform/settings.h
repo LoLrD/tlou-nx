@@ -71,6 +71,7 @@ extern "C" {
     X(SYSTEM, LATE_SKINNING, SWITCH, "1", "Leave the meshes nobody draws unbent until somebody draws them") \
     X(SYSTEM, LATE_SOONER, SWITCH, "1", "Leave a mesh unbent after four frames without a draw instead of sixty") \
     X(SYSTEM, JOINED_DEPTH, SWITCH, "1", "Draw the depth of solid things together with their normals instead of in a pass before them, for games that draw them three times") \
+    X(SYSTEM, JOINED_PEOPLE, SWITCH, "1", "Do the same with people and things that move, with joined_depth") \
     X(SYSTEM, FAST_LIGHT, SWITCH, "1", "Look for the lamps around a person four at a time, for games that try them one by one") \
     X(SYSTEM, FAST_CONSTANTS, SWITCH, "1", "Fill the constants of the draws with plain copies, for games that copy them word by word") \
     X(SYSTEM, SKIP_UNSEEN, SWITCH, "1", "Leave the people and things nobody draws unprepared, for games that prepare them all") \

@@ -11,7 +11,7 @@ enum { PART_BOX = 0x300 };
 enum { MIRROR_PASS = 14, ARGUMENT_SHOT = 0x08, SHOT_WIDTH = 0xC0, SHOT_HEIGHT = 0xD0 };
 enum { UPDATE_FIGURES = 0x08, UPDATE_FROM = 0x18, UPDATE_SIZE = 0x40, LIGHT_FROM = 0x10, LIGHT_SIZE = 0x18 };
 enum { RAY_QUEUES = 5, RAY_QUEUE = 0x7D40, RAY_QUEUE_SIZE = 0x3420, RAY_COUNT = 8, RAY_ROW = 0x10, RAY_ROOM = 0x18, RAY_SIZE = 0xD0, RAY_END = 0x10, RAY_FLAGS = 0x34, RAY_WAITS = 3 };
-enum { FIGURE_FLAGS = 0x198, NO_RAYS = 7, CHOOSY = 0x200, FOR_ALL = ~0, FOR_SPECIAL = 8, FOR_ARROWS = 0x10 };
+enum { NO_RAYS = 7, CHOOSY = 0x200, FOR_ALL = ~0, FOR_SPECIAL = 8, FOR_ARROWS = 0x10 };
 
 typedef struct {
     u64 mesh;
@@ -32,10 +32,9 @@ static Slot slots[SLOTS];
 static Marks resting, dark;
 static struct {
     u64 count, figures[FIGURES_MOST];
-    bool whole;
-} ready;
+} showing;
 static bool active;
-static u32 frame = KEEP + 1, used, watched_count, newcomers_count;
+static u32 frame = KEEP + 1, used, watched_count, newcomers_count, left_out;
 static u16 watched[SLOTS];
 static u32 watched_rays[SLOTS];
 static float balls[4][SLOTS];
@@ -184,26 +183,24 @@ static void choose_figures(u64 figures) {
     }
 }
 
-static void choose_dark(u64 figures) {
+static void choose_showing(u64 figures) {
+    bool whole = !option(SET_SHORT_LISTS) || frame % WHOLE_EVERY == 0;
     memset(dark, 0, sizeof dark);
-    lit_asked += count_of(figures);
-    ready.count = 0, ready.whole = LS32(figures) <= FIGURES_MOST;
+    showing.count = left_out = 0;
     for (u32 k = 0; k < count_of(figures); ++k) {
-        const Slot *slot = slot_at(mesh_of(figures, k));
+        u64 figure = LS64(figures + 8 + 8ull * k);
+        const Slot *slot = slot_at(figure + FIGURE_MESH);
         if (slot->dark == frame) mark(dark, k), ++unlit;
-        if (slot->rests != frame) ready.figures[ready.count++] = LS64(figures + 8 + 8ull * k);
+        if (slot->rests == frame && !whole) ++left_out;
+        else if (!early_depth_people() || !figure_hidden(figure)) showing.figures[showing.count++] = figure;
     }
+    lit_asked += count_of(figures);
 }
 
-static bool short_list(u32 view, u64 figures) {
-    if (!active || !option(SET_SHORT_LISTS) || !ready.whole || frame % WHOLE_EVERY == 0) return false;
-    return (view == MAIN_VIEW || view == DEPTH_VIEW) && figures == scene + LIT_FIGURES;
-}
-
-static u64 list_shortened(u64 figures) {
-    count(&short_passes);
-    __atomic_fetch_add(&passed_over, LS32(figures) - ready.count, __ATOMIC_RELAXED);
-    return (u64)&ready;
+static u64 list_showing(void) {
+    if (left_out) count(&short_passes);
+    __atomic_fetch_add(&passed_over, left_out, __ATOMIC_RELAXED);
+    return (u64)&showing;
 }
 
 static void report(void) {
@@ -224,9 +221,9 @@ GUEST Ret f_0b23b50(u64 rdi, u64 figures, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 
         newcomers_take();
         look();
         choose_figures(scene + FIGURES);
-        choose_dark(figures);
         report();
     }
+    choose_showing(figures);
     return f_0b23b50_original(rdi, figures, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }
 
@@ -287,8 +284,9 @@ static bool mirror_outside(u64 shot) {
 GUEST Ret f_0ab33a0(u64 rdi, u64 rsi, u64 rdx, u64 pass, u64 view, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     static u64 nobody[64];
     if ((u32)pass == MIRROR_PASS && mirror_outside(LS64(rsp + ARGUMENT_SHOT))) return (Ret){0};
-    early_depth_pass((u32)pass, (u32)view, LS64(rsp + ARGUMENT_FIGURES) == scene + LIT_FIGURES);
-    if (short_list((u32)view, LS64(rsp + ARGUMENT_FIGURES))) SS64(rsp + ARGUMENT_FIGURES, list_shortened(scene + LIT_FIGURES));
+    bool ours = LS64(rsp + ARGUMENT_FIGURES) == scene + LIT_FIGURES;
+    early_depth_pass((u32)pass, (u32)view, ours);
+    if (ours && main_camera((u32)view)) SS64(rsp + ARGUMENT_FIGURES, list_showing());
     if (active && (u32)pass == EMPTY_PASS) SS64(rsp + ARGUMENT_FIGURES, (u64)nobody), SS64(rsp + ARGUMENT_PLACES, (u64)nobody);
     return f_0ab33a0_original(rdi, rsi, rdx, pass, view, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }

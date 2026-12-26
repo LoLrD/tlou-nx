@@ -6,7 +6,7 @@ enum { OPTIONS = 0x181A770, ASYNC_DEPTH = 0x7D1, READ_BEFORE_NORMALS = 0x7D0, LA
 enum { DEPTH_LOOK = 0xA8, NORMAL_LOOK = 0xA0, FADING_DEPTH = 0x118, LOOK_PIXELS = 0x10, LOOK_STATE = 0x20, PIXEL_SHADER = 0x30, EMPTY_SHADER = 0x0C };
 enum { STATE_CLEAR = 0x39, STATE_FUNCTION = 0x6C };
 enum { ARGUMENT_STATE = 0x20, ARGUMENT_FADE = 0x28, STATES = 256, REPORT_FRAMES = 600 };
-enum { FIGURE, PLACE, OTHER, THING = 3, MERGED = 4 };
+enum { FIGURE, PLACE, OTHER, THING = 3, MERGED = 4, CHECKED = 8 };
 enum { CHOICES = 16384, JOINS = 1, LEFT = 2, WROTE = 4, SHADED = 8, FRAME_AT = 4, FRAMES = 0xFFFFF, NAME_AT = 24 };
 
 typedef struct {
@@ -25,7 +25,7 @@ static const V none;
 
 static State states[STATES];
 static u32 states_used, states_lock;
-static bool merges;
+static bool merges, people;
 
 static u64 image(u64 at) { return (u64)game_image() + at; }
 
@@ -59,11 +59,15 @@ void early_depth_frame(void) {
     report();
     frame = frame % FRAMES + 1;
     merges = option(SET_JOINED_DEPTH) && LS8(image(OPTIONS) + ASYNC_DEPTH) && !LS8(image(OPTIONS) + READ_BEFORE_NORMALS);
+    people = merges && option(SET_JOINED_PEOPLE);
 }
+
+bool early_depth_people(void) { return people; }
 
 void early_depth_pass(u32 pass, u32 view, bool scene) {
     bool ours = scene && merges && ((pass == DEPTH_PASS && view == DEPTH_VIEW) || ((pass == NORMAL_PASS || pass == COLOR_PASS) && view == MAIN_VIEW));
-    thread_current()->drawing = ours ? MERGED | FIGURE : FIGURE;
+    bool checked = main_camera(view) && !(scene && people);
+    thread_current()->drawing = (u8)(FIGURE | (ours ? MERGED : 0) | (checked ? CHECKED : 0));
 }
 
 static bool shades_pixels(u64 pixels) {
@@ -103,6 +107,13 @@ static bool joins(u64 part, u64 mesh, u32 fade, u64 mark) {
     return true;
 }
 
+static u8 mark_of(u64 mesh, u8 thing) {
+    u32 flags = LS32(mesh - FIGURE_MESH + FIGURE_FLAGS);
+    return thing == PLACE ? 0 : flags & 0x20 ? 0x40 : (u8)((flags >> 8 & 0x40) ^ 0xC0);
+}
+
+static bool may_join(u8 drawing) { return drawing & MERGED && ((drawing & THING) == PLACE || ((drawing & THING) == FIGURE && people)); }
+
 static u64 trace_of(u32 pass) { return pass == DEPTH_PASS ? LEFT : pass == NORMAL_PASS ? WROTE : SHADED; }
 
 static u64 state_found(const State *state) {
@@ -129,11 +140,11 @@ static u64 state_kept(const State *state) {
     return kept;
 }
 
-static u64 writing_state(u64 part, u64 before) {
+static u64 writing_state(u64 part, u64 mesh, u8 thing, u64 before) {
     State state = *(const State *)before;
     if (!state.own_offset) state.offset = 0;
     memset(state.blank, 0, sizeof state.blank);
-    state.stencil = 1, state.read = state.write = 0xFF, state.mark = 0;
+    state.stencil = 1, state.read = state.write = 0xFF, state.mark = mark_of(mesh, thing);
     state.failed = state.hidden = state.back_failed = state.back_hidden = 1;
     state.passed = state.back_passed = 2, state.test = state.back_test = 7;
     state.own_function = 1, state.function = LS32(LS64(LS64(part + DEPTH_LOOK) + LOOK_STATE) + STATE_FUNCTION);
@@ -142,11 +153,12 @@ static u64 writing_state(u64 part, u64 before) {
 }
 
 GUEST Ret f_0b74860(u64 part, u64 rsi, u64 view, u64 pass, u64 r8, u64 mesh, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+    u8 drawing = thread_current()->drawing;
+    if ((drawing & (CHECKED | THING)) == (CHECKED | FIGURE) && figure_hidden(mesh - DRAW_MESH - FIGURE_MESH)) return (Ret){0};
     if (!unseen_ready(part, (u32)view, (u32)pass, mesh - DRAW_MESH)) return (Ret){0};
-    u8 drawing = merges ? thread_current()->drawing : 0;
-    if (drawing == (MERGED | PLACE) && joins(part, mesh - DRAW_MESH, LS32(rsp + ARGUMENT_FADE), trace_of((u32)pass))) {
+    if (may_join(drawing) && joins(part, mesh - DRAW_MESH, LS32(rsp + ARGUMENT_FADE), trace_of((u32)pass))) {
         if ((u32)pass == DEPTH_PASS) return (Ret){0};
-        if ((u32)pass == NORMAL_PASS) SS64(rsp + ARGUMENT_STATE, writing_state(part, LS64(rsp + ARGUMENT_STATE)));
+        if ((u32)pass == NORMAL_PASS) SS64(rsp + ARGUMENT_STATE, writing_state(part, mesh - DRAW_MESH, drawing & THING, LS64(rsp + ARGUMENT_STATE)));
     } else if (drawing & MERGED && (u32)pass == DEPTH_PASS) {
         __atomic_fetch_add(&kept_early, 1, __ATOMIC_RELAXED);
     }
