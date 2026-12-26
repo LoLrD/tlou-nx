@@ -13,7 +13,7 @@ namespace {
 
 constexpr u32 ROOM = 1 << 15, HANGS = 3, REPORT = 0x6C0, COUNTER = 2, SAMPLES_PASSED = 0x15, LAUNCH = 0x6C, DATA = 0x6D, SEND_JOB = 0xAD, COPY = 0xC0, COLUMNS = 0x106, ROWS = 0x107, MACROS = 0xE00;
 constexpr u32 DRAW = 0xE06, DRAW_INDEXED = 0xE08, CLEAR_COLOR = 0xE00, CLEAR_DEPTH = 0xE02;
-constexpr u32 OPERATION = 7, RELEASES = 2, ACQUIRES = 4, WAIT = 0x44, REFERENCE = 0x14, REACH = 0xB2, PAYLOAD = 0x1C, AWAIT = 0x1D, REGION = 0x582;
+constexpr u32 OPERATION = 7, RELEASES = 2, ACQUIRES = 4, WAIT = 0x44, DROP_SHADERS = 0x369, DROP_PICTURES = 0x3DD, DROP_PICTURES_AT_ONCE = 0x4A2, REFERENCE = 0x14, REACH = 0xB2, PAYLOAD = 0x1C, AWAIT = 0x1D, REGION = 0x582;
 
 struct Channel {
     Piece ring[ROOM];
@@ -132,6 +132,7 @@ void method_run(u32 value) {
     check_method(subchannel, method, value);
     if ((subchannel == TO_3D || subchannel == TO_COMPUTE) && method == WAIT) waits_wait(false);
     if (subchannel == TO_CHANNEL && method == REFERENCE) waits_wait(true);
+    if (!channel && subchannel == TO_3D && (method == DROP_SHADERS || method == DROP_PICTURES || method == DROP_PICTURES_AT_ONCE)) waits_drop(method == DROP_SHADERS && value >> 4 & 1, method != DROP_SHADERS);
     if (subchannel == TO_3D && method == REACH && value >> 16 & 1) finished_jobs = jobs;
     bool pixels = (value & 3) == COUNTER && (value >> 23 & 31) == SAMPLES_PASSED;
     if (subchannel == TO_3D && method == REPORT + 3) report(address_of(TO_3D, REPORT), pixels ? samples_count(cpu_of(address_of(TO_3D, REPORT), 16), draws) : registers[TO_3D][REPORT + 2], value >> 28 & 1);

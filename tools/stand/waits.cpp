@@ -16,7 +16,7 @@ constexpr u64 COARSE_MOST = 4 << 20, QUIET_FRAMES = 8, READS_MOST = 16 << 20;
 struct Call {
     CallEngine engine;
     u64 hash, number;
-    u32 waits, wholes, last_wait, frame;
+    u32 waits, wholes, last_wait, frame, data, pictures;
 };
 
 struct Seen {
@@ -50,7 +50,7 @@ struct Changed {
 typedef std::tuple<u32, u32, u64, u32, u64, bool> PairName;
 enum Kind { READ_OF_WRITTEN, WRITE_OF_WRITTEN, WRITE_OF_READ, COMMANDS_OF_WRITTEN };
 
-const u64 frames = knob("STAND_WAITS", 0), busy = knob("STAND_DUMP_BUSY", 150), deaf = knob("STAND_SKIP_AFTER", 0);
+const u64 frames = knob("STAND_WAITS", 0), busy = knob("STAND_DUMP_BUSY", 150), deaf = knob("STAND_SKIP_AFTER", 0), sticky = knob("STAND_KEEP_AFTER", 0);
 std::unordered_map<u64, std::unique_ptr<std::array<Seen, WORDS>>> memory;
 std::unordered_map<const u8 *, Seen> pictures;
 std::vector<Call> calls;
@@ -59,8 +59,8 @@ std::map<PairName, Pair> pairs;
 std::vector<Read> reads;
 std::map<u64, Changed> changes;
 u64 reads_lost, reads_checked;
-u64 frame, forgotten, held, begun, lights, coarse_calls;
-u32 passed, wholes, last_wait, slot;
+u64 frame, forgotten, held, begun, lights, coarse_calls, old_reads, data_dropped, pictures_dropped;
+u32 passed, wholes, last_wait, slot, dropped_data, dropped_pictures;
 bool over = !frames, coarse, exact;
 
 const char *engine_name(u32 engine) {
@@ -83,13 +83,23 @@ void forget(void) {
     memory.clear(), pictures.clear(), pairs.clear(), reads.clear(), changes.clear();
     reads_lost = reads_checked = 0;
     calls.assign(1, {}), waits.assign(1, {});
-    passed = wholes = last_wait = 0, lights = coarse_calls = 0;
+    passed = wholes = last_wait = dropped_data = dropped_pictures = 0, lights = coarse_calls = old_reads = data_dropped = pictures_dropped = 0;
 }
 
-void meet(Kind kind, u32 past, u32 now, const void *at) {
+void old_read(const Call &first, const Call &second, bool picture, const void *at) {
+    bool shader = second.engine == CALL_COMPUTE_JOB || second.engine == CALL_DRAWING;
+    if (!shader || first.waits == second.waits || (picture ? first.pictures != second.pictures : first.data != second.data)) return;
+    static u32 last;
+    if (old_reads++ && last == (u32)calls.size()) return;
+    last = (u32)calls.size();
+    trouble("old", "%s reads %s at %p, %s wrote it, and no wait between them dropped the cache", call_name(second).c_str(), picture ? "a picture" : "memory", at, call_name(first).c_str());
+}
+
+void meet(Kind kind, u32 past, u32 now, const void *at, bool picture) {
     u32 index = past >> SLOT_BITS, me = now >> SLOT_BITS;
     if (!past || index == me) return;
     const Call &first = calls[index], &second = calls[me];
+    if (kind == READ_OF_WRITTEN && begun) old_read(first, second, picture, at);
     u32 between = kind == COMMANDS_OF_WRITTEN ? second.wholes - first.wholes : second.waits - first.waits;
     if (between > REACH) return;
     Pair &pair = pairs[{kind, first.engine, first.hash, second.engine, second.hash, coarse}];
@@ -109,17 +119,17 @@ void meet(Kind kind, u32 past, u32 now, const void *at) {
     if (!wait.guards++) wait.sample = text;
 }
 
-void touch(Seen &seen, bool write, bool commands, const void *at) {
+void touch(Seen &seen, bool write, bool commands, const void *at, bool picture = false) {
     u32 now = (u32)(calls.size() - 1) << SLOT_BITS | (slot & 31);
     if (!write) {
-        meet(commands ? COMMANDS_OF_WRITTEN : READ_OF_WRITTEN, seen.writer, now, at);
+        meet(commands ? COMMANDS_OF_WRITTEN : READ_OF_WRITTEN, seen.writer, now, at, picture);
         if (exact && seen.reader >> SLOT_BITS != now >> SLOT_BITS && seen.writer >> SLOT_BITS != now >> SLOT_BITS) reads.size() < READS_MOST ? reads.push_back({(const u32 *)at, *(const u32 *)at, now}) : (void)++reads_lost;
         if (seen.reader >> SLOT_BITS != now >> SLOT_BITS) seen.other = seen.reader;
         seen.reader = now;
         return;
     }
-    meet(WRITE_OF_WRITTEN, seen.writer, now, at);
-    meet(WRITE_OF_READ, seen.reader >> SLOT_BITS == now >> SLOT_BITS ? seen.other : seen.reader, now, at);
+    meet(WRITE_OF_WRITTEN, seen.writer, now, at, picture);
+    meet(WRITE_OF_READ, seen.reader >> SLOT_BITS == now >> SLOT_BITS ? seen.other : seen.reader, now, at, picture);
     seen.writer = now;
 }
 
@@ -172,6 +182,7 @@ void finish(void) {
     u64 needed = 0, needed_light = 0;
     for (const Wait &wait : waits) needed += wait.guards != 0, needed_light += wait.guards && !wait.whole;
     say("STAND WAITS: frames %llu to %llu, %zu calls, %zu waits, %llu of them light; %llu waits are the only thing between two calls that meet, %llu of those light; %llu ranges were taken by the size of a buffer", begun, frames_shown, calls.size() - 1, waits.size() - 1, lights, needed, needed_light, coarse_calls);
+    say("STAND CACHES: the data was dropped %llu times, the pictures %llu times; %llu words read from a cache with the old bytes", data_dropped, pictures_dropped, old_reads);
     pairs_print();
     say("STAND READS: %llu words read by compute were looked at again when their batch was over, %llu were left out; %zu shaders had their memory changed by the processor meanwhile", reads_checked, reads_lost, changes.size());
     for (const auto &[hash, changed] : changes) {
@@ -195,7 +206,7 @@ void waits_call(CallEngine engine, u64 hash, u64 number) {
     }
     held += engine == CALL_COMPUTE_JOB;
     if (!begun && held >= busy) begun = frames_shown, say("STAND WAITS: reads and writes are followed from frame %llu", begun);
-    calls.push_back({engine, hash, number, passed, wholes, last_wait, (u32)(frames_shown - (begun ? begun : frames_shown))});
+    calls.push_back({engine, hash, number, passed, wholes, last_wait, (u32)(frames_shown - (begun ? begun : frames_shown)), dropped_data, dropped_pictures});
     slot = 31, coarse = false;
 }
 
@@ -205,6 +216,12 @@ void waits_wait(bool whole) {
     if (deaf && calls.back().hash == deaf) return;
     last_wait = (u32)waits.size() - 1;
     ++passed, wholes += whole, lights += !whole;
+}
+
+void waits_drop(bool data, bool pictures) {
+    if (over || calls.empty() || (sticky && calls.back().hash == sticky)) return;
+    dropped_data += data, dropped_pictures += pictures;
+    data_dropped += data, pictures_dropped += pictures;
 }
 
 void waits_touch(const u8 *at, u32 size, bool write, u32 buffer) {
@@ -244,5 +261,5 @@ void waits_range(u64 at, u64 size, bool write, u32 buffer, bool rough) {
 void waits_picture(u64 at, bool write) {
     if (over) return;
     slot = 31;
-    if (const u8 *cpu = cpu_of(at, 1)) touch(pictures[cpu], write, false, cpu);
+    if (const u8 *cpu = cpu_of(at, 1)) touch(pictures[cpu], write, false, cpu, true);
 }

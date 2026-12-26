@@ -83,6 +83,7 @@ void jobs_print(void);
 bool waits_watched(void);
 void waits_call(CallEngine engine, u64 hash, u64 number);
 void waits_wait(bool whole);
+void waits_drop(bool data, bool pictures);
 void waits_fence(void);
 void waits_touch(const u8 *at, u32 size, bool write, u32 buffer);
 void waits_range(u64 at, u64 size, bool write, u32 buffer, bool rough);
