@@ -50,6 +50,8 @@ CHANGED = (
     (r"^base/recomp/|^games/\w+/config/|^tools/stand/", ALL_CODE),
 )
 SWITCH = re.compile(r"^([A-Z_]+=\d+)$", re.M)
+USUAL = re.compile(r'X\(\w+, (\w+), \w+, "([^"]*)"')
+SETTINGS = Path(__file__).resolve().parents[2] / "base" / "platform" / "settings.h"
 SCENE = re.compile(r"scene: (\d+x\d+) on a screen")
 SIZES, CHANGES = 6, 26
 HELD = (("MB of memory", re.compile(r"host footprint (\d+) MB"), 50), ("KB of code of shaders", re.compile(r"(\d+) KB of code"), 1024))
@@ -198,11 +200,11 @@ def main() -> int:
         return runs_for(sys.stdin.read().split())
     if sys.argv[1] == "stop-after":
         return stop_after(*sys.argv[2:])
-    good = []
+    good, usual = [], USUAL.findall(SETTINGS.read_text())
     for run in sys.argv[3:]:
         name, scenario, settings = run.split("=")
         chosen = Path(sys.argv[2], f"{settings}.env")
-        switches = [switch for switch in SWITCH.findall(chosen.read_text()) if not switch.startswith("STAND_")] if chosen.exists() else []
+        switches = [switch for switch in SWITCH.findall(chosen.read_text()) if not switch.startswith("STAND_") and tuple(switch.split("=")) not in usual] if chosen.exists() else []
         good.append(judge(name, Path(f"{sys.argv[1]}-{name}/stdout.txt"), stages_of(f"{sys.argv[2]}/{scenario}.stages"), switches))
     print("\nYES: this build may go to the console" if all(good) else "\nNO: do not put this build on the console")
     return not all(good)
