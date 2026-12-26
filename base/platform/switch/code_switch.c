@@ -11,7 +11,7 @@
 
 #define UNFINISHED "sdmc:/switch/" GAME_NAME "/pages-unfinished"
 
-enum { PAGE = 0x1000, PARTS = 8 };
+enum { PAGE = 0x1000, PARTS = 8, PASSES = 3, LINES = 63 };
 
 typedef struct {
     uint64_t at, from, to, size, access;
@@ -54,14 +54,19 @@ static uint32_t parts_find(Part *parts, uint64_t from, uint64_t to, uint64_t siz
     return count;
 }
 
-static void blocks_count(const Part *part, uint32_t *all, uint32_t *whole) {
-    for (uint64_t at = (part->to + SWITCH_CHUNK - 1) & ~(uint64_t)(SWITCH_CHUNK - 1); at + SWITCH_CHUNK <= part->to + part->size; at += SWITCH_CHUNK) {
-        PhysicalMemoryInfo about;
-        ++*all;
-        if (R_FAILED(svcQueryPhysicalAddress(&about, at))) continue;
-        uint64_t place = about.physical_address + (at - about.virtual_address);
-        *whole += !(place & (SWITCH_CHUNK - 1)) && about.virtual_address + about.size >= at + SWITCH_CHUNK;
+static uint32_t far_read(uint64_t from, uint64_t size) {
+    uint64_t pages = 1ull << (63 - __builtin_clzll(size / PAGE)), best = UINT64_MAX;
+    for (uint32_t pass = 0; pass < PASSES; ++pass) {
+        uint64_t began = armGetSystemTick(), page = 1;
+        for (uint64_t k = 0; k < pages; ++k) {
+            uint64_t word = *(const volatile uint64_t *)(from + page * PAGE + page % LINES * 64);
+            __asm__ volatile("eor %0, %0, %0" : "+r"(word));
+            page = (page * 0x2C9D + 0x3619 + word) & (pages - 1);
+        }
+        uint64_t spent = armGetSystemTick() - began;
+        best = spent < best ? spent : best;
     }
+    return (uint32_t)(armTicksToNs(best) / pages);
 }
 
 static Swapped parts_swap(const Part *parts, uint32_t count, uint64_t page, Handle process) {
@@ -100,8 +105,7 @@ void switch_code_move(void) {
     tell("pages of 2 MB for the program: moving %llu MB\n", (unsigned long long)size >> 20);
     Part parts[PARTS];
     uint64_t to = area + (start & (SWITCH_CHUNK - 1));
-    uint32_t count = parts_find(parts, from, to, size), blocks = 0, whole = 0;
-    for (uint32_t k = 0; k < count; ++k) blocks_count(&parts[k], &blocks, &whole);
+    uint32_t count = parts_find(parts, from, to, size), before = far_read(start, size), heap = far_read(area, size);
     close(open(UNFINISHED, O_CREAT | O_WRONLY, 0644));
     Swapped swapped = count ? parts_swap(parts, count, to + size, process) : (Swapped){0, 0};
     uint32_t done = count - (uint32_t)swapped.left;
@@ -112,6 +116,6 @@ void switch_code_move(void) {
     switch_memory_borrowed(moved ? from : 0, moved);
     if (moved) envSetExitFuncPtr(leave);
     remove(UNFINISHED);
-    tell("pages of 2 MB for the program: %llu KB of code and %llu KB of data moved, %u of %u blocks whole, %u of %u parts, result %#llx, %llu ms\n", (unsigned long long)sizes[1] >> 10, (unsigned long long)sizes[0] >> 10, whole,
-         blocks, done, count, (unsigned long long)swapped.result, (unsigned long long)armTicksToNs(armGetSystemTick() - began) / 1000000);
+    tell("pages of 2 MB for the program: %llu KB of code and %llu KB of data moved, %u of %u parts, result %#llx; a read from another page took %u ns, now %u, in the heap %u; %llu ms\n", (unsigned long long)sizes[1] >> 10, (unsigned long long)sizes[0] >> 10, done, count,
+         (unsigned long long)swapped.result, before, far_read(start, size), heap, (unsigned long long)armTicksToNs(armGetSystemTick() - began) / 1000000);
 }
