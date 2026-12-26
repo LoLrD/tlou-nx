@@ -76,6 +76,7 @@ runs play only these. `changed COMMIT` asks what the files changed since that co
 A run stops by itself when it has seen enough: `run.sh NAME --mark "a line" --more 40` stops 40 seconds after the line comes.
 The stand counts memory as the console does: everything the port, the game and deko3d ask the heap for, and every 2 MB of the game somebody
 touched. Both live in 3093 MB, `STAND_MEMORY_MB` changes it, and the port stops with the line of the console when they meet.
+`STAND_SPARE_MB=4000` tells the port that there is no room to spare, though there is: it then waits before every new block of pictures.
 `STAND_PIECE_US` is the speed of the GPU, `STAND_QUEUE_MOST=2048` refuses a longer queue of commands. To see that it still notices: `STAND_BREAK_DRAW=3000` or `STAND_BREAK_JOB=6000` breaks one call
 on purpose, `STAND_HANG_DRAW=3000` stops at it without a word, `STAND_HANG_FENCE=3000` after the last mark
 of the batch, `STAND_HANG_MS=6000` lets it go on after so long, `STAND_KEEP_PICTURES=300` lets the screen keep its

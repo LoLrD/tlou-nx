@@ -114,7 +114,10 @@ void host_memory_describe(char *out, size_t size) {
     snprintf(out, size, "host footprint %llu MB: game %llu MB, heap %llu MB, %llu MB at most; %llu MB left", used() / MB, game / MB, (u64)taken / MB, (u64)most / MB, limit() > used() ? (limit() - used()) / MB : 0);
 }
 
-bool switch_memory_spare(u64 size) { return fits(size + HEAP_SPARE); }
+bool switch_memory_spare(u64 size) {
+    static const u64 spare = knob("STAND_SPARE_MB", HEAP_SPARE / MB) * MB;
+    return fits(size + spare);
+}
 }
 
 void memory_watch(void) { std::thread(watch).detach(); }
