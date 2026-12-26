@@ -16,6 +16,7 @@ extern "C" {
     X(GAME, GYRO_SPEED, NUMBER, "2", "How far the aim follows the turn: 1 low, 2 medium, 3 high") \
     X(GAME, SHAKE_BUTTON, TEXT, "none", "Button that shakes the controller as well, for games that ask for a shake: r3, l3, touch, none") \
     X(GAME, MENU, SWITCH, "1", "Settings over the game on L + R + Minus") \
+    X(GAME, SHORT_MENU, SWITCH, "1", "Leave out of the menu of the game what cannot work here, for games that can; after a restart") \
     X(PICTURE, FRAME_LIMIT, NUMBER, "60", "Most frames a second on the screen: 60, 30") \
     X(PICTURE, SCENE_HEIGHT, NUMBER, "504", "Lines of the scene under signs and menus of 720 lines, for games that can change it: 720, 648, 576, 540, 504, 432") \
     X(PICTURE, SHADOWS, NUMBER, "3", "Shadows, for games that gather them into steps: 3 as on the PS4, 2, 1 the lightest") \
