@@ -84,10 +84,10 @@ def outline(world: World, start: int) -> tuple[list[Step], set[int]]:
 
 
 class Solver:
-    def __init__(self, bodies: dict[int, list[Step]], open_ends: set[int], replaced: frozenset[int], unknown: int):
+    def __init__(self, bodies: dict[int, list[Step]], open_ends: set[int], unknown: int):
         self.bodies = bodies
         self.unknown = unknown
-        self.needs = {start: unknown if start in replaced else 0 for start in bodies}
+        self.needs = dict.fromkeys(bodies, 0)
         self.answers = {start: ANSWER if start in open_ends else 0 for start in bodies}
         self.given = {start: EVERY if start in open_ends else 0 for start in bodies}
         self.callers = defaultdict(set)
@@ -173,7 +173,7 @@ def is_small(steps: list[Step]) -> bool:
 def usage(bodies: dict[int, list[Step]], pointed: set[int], replaced: frozenset[int]) -> Usage:
     called = {step.target for steps in bodies.values() for step in steps}
     open_ends = pointed | replaced | (bodies.keys() - called)
-    solver, reader = Solver(bodies, open_ends, replaced, EVERY), Solver(bodies, open_ends, replaced, 0)
+    solver, reader = Solver(bodies, open_ends, EVERY), Solver(bodies, open_ends, 0)
     solver.settle(solver.look_back)
     solver.settle(solver.look_ahead)
     reader.answers = solver.answers
