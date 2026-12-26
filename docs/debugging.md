@@ -53,7 +53,7 @@ Switch with the video unit of the Mac behind it, when there is an ffmpeg. Twelve
 | `slow` | the same as `continue` on a slow GPU that stands still for four seconds in the first big batches |
 | `town` | a crowded street on a slow GPU that stands still too |
 | `turn` | a crowded street while the camera turns sharply to both sides, for what is left out beyond the edge of the picture |
-| `boston` | the tunnel where a player of batch 10 ran out of memory: large pictures come one after another |
+| `boston` | the tunnel where an early build ran out of memory: large pictures come one after another |
 | `stop` | the screen keeps its pictures on purpose: the journal has to say so and to show where every thread stands |
 | `measure`, `scale` | the port measuring by itself the settings and every size of the scene |
 | `city`, `ride` | the port turning its faster ways off and on, only after a change of the measuring |

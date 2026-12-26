@@ -21,18 +21,10 @@ build the program from it yourself.
 
 ## How it runs
 
-Measured on a real Switch in handheld mode at stock clocks: processor 1020 MHz, graphics 460.8 MHz, memory 1600 MHz, with the
-settings the port starts with, SMAA, and `squeeze_targets = true` in `tlou-nx.toml`.
+20 to 30 frames a second in handheld mode at stock clocks, with drops to about 17 in the heaviest places. It is playable, not smooth:
+expect it to slow down in crowds.
 
-| Frames a second | Usually | The slowest moment |
-| --- | --- | --- |
-| The house at the start | 30 | 20 |
-| The drive and the crash | about 28 | 20 |
-| Boston, the beginning | about 28 | 18 |
-| The fight in the gym, Bill's town | about 25 | 21 |
-| The city in the prologue, the heaviest place so far | about 23 | 20 |
-
-The game is limited to 30. It is playable, not smooth: expect it to slow down in crowds.
+The clocks are 1020 MHz for the processor, 460.8 MHz for the graphics and 1600 MHz for the memory.
 
 The scene is drawn a little smaller than the screen and sharpened to 720p. Text, signs and menus are always sharp.
 
@@ -49,8 +41,8 @@ The scene is drawn a little smaller than the screen and sharpened to 720p. Text,
 - **TV mode.** Everything was tried and measured in handheld mode only.
 - Factions, the online part of the game, and the store. They are not planned, and the port takes them out of the menu of the game.
 
-Known problem: rarely the game may stop while it loads a place. We have not seen it lately, but the reason is not proven. Start the
-game again and go on from the last save.
+It is an early version. There can be mistakes in the picture, errors in the game and crashes, more of them in the places nobody has
+played on the console yet.
 
 ## What you need
 
