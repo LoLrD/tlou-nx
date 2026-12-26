@@ -5,6 +5,7 @@
 #include <exception>
 #include <map>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <string>
 #include <tuple>
@@ -22,7 +23,7 @@ Filled filled;
 
 namespace {
 
-constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
+constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, EMPTY_BLOCKS = 2, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
 constexpr u32 PUT_WORDS = 36, PAUSE = 7, QUEUE_ROOM = 2 << 20, QUEUE_JOBS = 2048;
 constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, STILL = 1u << 31, LEAST_ROOM = 16, AGAIN_AREA = 64 << 20, AGAIN_SHOWN = 6, BOUNDLESS = 1 << 20;
 
@@ -71,6 +72,7 @@ struct ListChunks {
 
 struct ImageBlock {
     DkMemBlock memory;
+    void *place;
     u32 size;
     std::vector<Range> free;
     bool fresh;
@@ -100,7 +102,7 @@ u64 batch_began;
 constexpr u64 FLYING = 64;
 u8 *mapped;
 SystemMap *maps;
-u64 mapped_chunks, image_bytes, arena_count, short_times;
+u64 mapped_chunks, image_bytes, arena_count, short_times, blocks_made, blocks_given, inside_found, inside_none;
 bool lists_known, light_cache;
 constexpr u32 PASSED = 2 * sizeof(Stamp), LOOKED = 3 * sizeof(Stamp), SAMPLES = 4 * sizeof(Stamp), MOST_SAMPLES = 4096 / sizeof(Stamp) - 4;
 constexpr u32 UNCACHED = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached;
@@ -115,10 +117,11 @@ void give(u32 *lock) {
     if (__atomic_exchange_n(lock, 0, __ATOMIC_RELEASE) == 2) host_wake(lock, false);
 }
 
-Block block_make(u32 size, u32 flags, MemoryKind kind) {
+Block block_make(u32 size, u32 flags, MemoryKind kind, void *storage = nullptr) {
     DkMemBlockMaker about;
     dkMemBlockMakerDefaults(&about, device, (size + 0xFFF) & ~0xFFFu);
     about.flags = flags;
+    about.storage = storage;
     DkMemBlock memory = dkMemBlockCreate(&about);
     if (!memory) stop("no memory for a GPU block of %u KB", size >> 10);
     memory_add(memory, about.size, kind);
@@ -274,16 +277,21 @@ void written_drop(std::vector<Range> &written) {
     }
 }
 
-void image_blocks_drop(u32 above) {
-    std::vector<DkMemBlock> empty;
+void image_blocks_drop(u32 kept) {
+    std::vector<ImageBlock> empty;
     take(&guard);
     for (ImageBlock &block : image_blocks) {
-        if (!block.memory || block.fresh || block.size <= above || block.free.size() != 1 || block.free[0].size != block.size) continue;
-        empty.push_back(block.memory);
+        if (!block.memory || block.fresh || block.free.size() != 1 || block.free[0].size != block.size) continue;
+        if (block.size == IMAGE_BLOCK && kept) {
+            --kept;
+            continue;
+        }
+        empty.push_back(block);
         block = {};
     }
+    blocks_given += empty.size();
     give(&guard);
-    for (DkMemBlock memory : empty) dkMemBlockDestroy(memory);
+    for (const ImageBlock &block : empty) dkMemBlockDestroy(block.memory), free(block.place);
 }
 
 void batch_finish(Batch *batch) {
@@ -326,7 +334,7 @@ void batch_finish(Batch *batch) {
     u64 number = batch->number;
     idle.push_back(batch);
     give(&guard);
-    image_blocks_drop(IMAGE_BLOCK);
+    image_blocks_drop(switch_memory_spare((u64)EMPTY_BLOCKS * IMAGE_BLOCK) ? EMPTY_BLOCKS : 0);
     __atomic_store_n(&completed, number, __ATOMIC_RELEASE);
     __atomic_add_fetch(&finished_word, 1, __ATOMIC_SEQ_CST);
     host_wake(&finished_word, true);
@@ -733,30 +741,36 @@ static bool room_find(u32 size, u32 align, Room *out) {
     return found;
 }
 
-static void image_block_add(u32 size) {
-    DkMemBlock memory = block_make(size, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, MEMORY_PICTURES).memory;
+static void image_block_add(u32 size, void *place) {
+    void *storage = (void *)(((uintptr_t)place + DK_MEMBLOCK_ALIGNMENT - 1) & ~(uintptr_t)(DK_MEMBLOCK_ALIGNMENT - 1));
+    DkMemBlock memory = block_make(size, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, MEMORY_PICTURES, storage).memory;
     take(&guard);
     auto at = std::find_if(image_blocks.begin(), image_blocks.end(), [](const ImageBlock &block) { return !block.memory; });
     if (at == image_blocks.end()) at = image_blocks.insert(at, ImageBlock{});
-    *at = {memory, size, {{0, size}}, true};
+    *at = {memory, place, size, {{0, size}}, true};
+    ++blocks_made;
     give(&guard);
 }
 
 Room room_take(u32 size, u32 align) {
     size = (size + 0xFFF) & ~0xFFFu;
     align = std::max(align, 0x1000u);
-    u32 block = std::max(size, IMAGE_BLOCK);
+    u32 block = std::max(size, IMAGE_BLOCK), asked = block + DK_MEMBLOCK_ALIGNMENT;
     Room room;
     for (u32 tries = 0; !room_find(size, align, &room); ++tries) {
         if (switch_memory_spare(block)) {
-            image_block_add(block);
+            image_block_add(block, switch_memory_place(asked, true));
+        } else if (void *inside = switch_memory_place(asked, false)) {
+            ++inside_found;
+            image_block_add(block, inside);
         } else if (tries < 2) {
+            ++inside_none;
             if (tries) images_spare();
             render_drain();
             ++short_times;
         } else {
             image_blocks_drop(0);
-            image_block_add(block);
+            image_block_add(block, switch_memory_place(asked, true));
         }
     }
     return room;
@@ -972,8 +986,9 @@ void render_print(void) {
     u64 blocks = 0, room = 0;
     take(&guard);
     for (const ImageBlock &block : image_blocks) blocks += block.size != 0, room += block.size;
+    u64 made = blocks_made, given = blocks_given;
     give(&guard);
-    say("GPU memory: %llu MB of images in %llu blocks of %llu MB, short %llu times, %llu arenas, %llu game chunks mapped, %u image views, %u samplers, batch %llu, done %llu", image_bytes >> 20, blocks, room >> 20, short_times, arena_count, mapped_chunks,
+    say("GPU memory: %llu MB of images in %llu blocks of %llu MB, %llu blocks made and %llu given back, room inside the heap found %llu times and missed %llu, short %llu times, %llu arenas, %llu game chunks mapped, %u image views, %u samplers, batch %llu, done %llu", image_bytes >> 20, blocks, room >> 20, made, given, inside_found, inside_none, short_times, arena_count, mapped_chunks,
         descriptor_next, sampler_next, batch_number, batch_done());
     shaders_print();
     images_print();

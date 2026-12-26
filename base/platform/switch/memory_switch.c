@@ -15,9 +15,11 @@ enum { SPACE = 6, HEAP_ROOM = 16 << 20, HEAP_SPARE = 64 << 20, SPARES = 2048, SL
 extern char *fake_heap_start, *fake_heap_end;
 bool switch_memory_clear(void *at, uint64_t size);
 _Noreturn void stop(const char *format, ...);
+struct _reent *__getreent(void);
 
 static char *heap_break, *heap_top;
 static uint64_t borrowed;
+static struct _reent *asker;
 static uint32_t heap_lock, chunk_lock, changes, spare_count, last_result, faults, lost, doubted;
 static SwitchSpace space;
 static uint8_t *states;
@@ -39,6 +41,7 @@ static void heap_begin(void) {
 }
 
 void *__wrap__sbrk_r(struct _reent *state, ptrdiff_t more) {
+    if (more > 0 && state == __atomic_load_n(&asker, __ATOMIC_RELAXED)) return (void *)-1;
     take(&heap_lock);
     heap_begin();
     char *old = heap_break;
@@ -54,6 +57,14 @@ bool switch_memory_spare(uint64_t size) {
     bool spare = heap_break + size + HEAP_SPARE <= heap_top;
     give(&heap_lock);
     return spare;
+}
+
+void *switch_memory_place(uint64_t size, bool grow) {
+    struct _reent *state = __getreent();
+    __atomic_store_n(&asker, grow ? NULL : state, __ATOMIC_RELAXED);
+    void *at = _malloc_r(state, size);
+    __atomic_store_n(&asker, NULL, __ATOMIC_RELAXED);
+    return at;
 }
 
 uint64_t switch_memory_borrow(uint64_t size) {

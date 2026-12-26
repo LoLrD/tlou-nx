@@ -23,6 +23,7 @@ bool switch_memory_commit(uint64_t at);
 bool switch_memory_committed(uint64_t at);
 uint32_t switch_memory_changes(void);
 bool switch_memory_spare(uint64_t size);
+void *switch_memory_place(uint64_t size, bool grow);
 uint64_t switch_memory_borrow(uint64_t size);
 void switch_memory_borrowed(uint64_t from, uint64_t size);
 void switch_code_move(void);

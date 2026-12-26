@@ -118,6 +118,7 @@ bool switch_memory_spare(u64 size) {
     static const u64 spare = knob("STAND_SPARE_MB", HEAP_SPARE / MB) * MB;
     return fits(size + spare);
 }
+void *switch_memory_place(u64 size, bool grow) { return grow ? malloc(size) : nullptr; }
 }
 
 void memory_watch(void) { std::thread(watch).detach(); }
