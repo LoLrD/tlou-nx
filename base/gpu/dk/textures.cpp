@@ -10,6 +10,7 @@
 
 #include "../../menu/panel.h"
 #include "memory_switch.h"
+#include "paint.h"
 #include "../pm4/leaving.h"
 
 u64 images_altered;
@@ -816,6 +817,7 @@ bool images_copy(u64 to, u64 from, u64 size) {
     source->used = frame_number;
     Image *target = find(to, source->surface, source->format, source->is_depth, true, WRITE).image;
     if (!target || target == source || target->format != source->format) return false;
+    gpu_stamp(PAINT_COPY, 0, source->surface.width, source->surface.height);
     barrier_wanted();
     barrier_place();
     for (u32 level = source->skipped; level < source->surface.levels; ++level)

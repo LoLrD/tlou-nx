@@ -202,7 +202,8 @@ image layout, waits and memory are different, so an error there shows only on th
   one shader; two shaders that would run together are timed one after the other. `compute that ran together`: a run is every
   dispatch up to the next wait, listed under its first shader; this is what that work costs in an ordinary frame. The time the
   GPU stood between two batches is counted apart, not in the call after it. Lines with `stage 0` are the port's own: shader 1 is FSR, 2 its sharpening, 3 MAKO, 4, 5 and 6
-  the edges, weights and blending of SMAA.
+  the edges, weights and blending of SMAA, 8 the signs over the made pictures, 9 the pictures the game copies whole. Shader 7 with `stage 6`
+  makes the pictures between the frames.
 - `PROFILE_SECONDS=10` writes a profile of functions, `python3 tools/switch/hot.py out/console/<folder>/profile.bin out/console/<build>/<APP>.elf` reads it.
 - `measure = "room"` in `[debug]` lets the port find out by itself what every setting of the picture costs. It goes to the place, tries the
   steps one after another with the usual settings between them, writes a table to the journal and to `measure-room.txt` beside the settings
