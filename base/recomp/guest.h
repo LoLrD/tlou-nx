@@ -135,6 +135,11 @@ GUEST_STORE(64)
 #define LV LSV
 #define SV SSV
 
+#if GUEST_JOINED
+#define GUEST_NEAR() __asm__ volatile("" : : : "memory")
+#else
+#define GUEST_NEAR()
+#endif
 #define GUEST_LFENCE() __atomic_thread_fence(__ATOMIC_ACQUIRE)
 #define GUEST_SFENCE() __asm__ volatile("dmb ishst" : : : "memory")
 #define PARITY(r) ((~__builtin_popcount((u8)(r))) & 1)

@@ -101,7 +101,7 @@ def ranges(path: Path | None) -> list[tuple[int, int]]:
 
 def inline_copy(start: int) -> str:
     name = WORLD.definition(start)
-    text = LOAD.sub(lambda found: f"LI{found[1]}(", translate(start))
+    text = LOAD.sub(lambda found: f"LI{found[1]}(", translate(start)).replace("GUEST_NEAR(); ", "").replace("GUEST_NEAR();\n", "")
     return "static inline " + text.replace(f"{name}(", f"i_{name[2:]}(", 1)
 
 

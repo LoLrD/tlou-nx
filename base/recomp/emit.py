@@ -331,12 +331,12 @@ class Emitter:
 
     def tail(self, ins: Instruction) -> list[str]:
         self.register("rsp")
-        return [f"__attribute__((musttail)) return {self.target(ins)}({self.arguments(ins, 'rsp')});"]
+        return [f"{{ GUEST_NEAR(); __attribute__((musttail)) return {self.target(ins)}({self.arguments(ins, 'rsp')}); }}"]
 
     def leave(self, ip: int) -> list[str]:
         known = self.defined.get(ip, frozenset()) & self.world.answers.get(self.function.start, frozenset(RESULTS))
         parts = [f"q.{part} = {self.register(part)};" for part in RESULTS if part in known]
-        return ["{ Ret q; " + " ".join(parts) + " return q; }"]
+        return ["{ GUEST_NEAR(); Ret q; " + " ".join(parts) + " return q; }"]
 
     def translate(self, ins: Instruction) -> list[str]:
         kind = ins.flow_control
@@ -418,6 +418,7 @@ class Emitter:
                 start = " = 0" if name in NAMES else f" = {ZERO}"
             head.append(f"{'u64' if name in NAMES else 'V'} {name}{start};")
         head.extend(f"{kind} {name};" for name, kind in sorted(self.locals.items()))
+        head.append("GUEST_NEAR();")
         return "\n".join([*head, *body, "}"]) + "\n"
 
 
