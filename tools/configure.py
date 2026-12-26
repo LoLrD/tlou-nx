@@ -21,7 +21,7 @@ SAMPLED = "-fdebug-info-for-profiling"
 PROFILE = ROOT / "tools" / "switch" / "commands.prof"
 PROFILED = [ROOT / "base" / "gpu" / "dk", ROOT / "base" / "gpu" / "pm4", LIBRARY / "src" / "api" / "gcn_recompiler.cpp", LIBRARY / "src" / "shader_recompiler" / "ir" / "passes" / "flatten_extended_userdata_pass.cpp"]
 STRICT = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"]
-SWITCH = ["-target", "aarch64-none-elf", "-mcpu=cortex-a57+crc+crypto", "-mno-outline-atomics", "-O2", "-fPIE", "-ffunction-sections", "-fdata-sections", "-D__SWITCH__=1", "-DHOST_SWITCH=1", "-D_GNU_SOURCE", "-nostdlibinc"]
+SWITCH = ["-target", "aarch64-none-elf", "-mcpu=cortex-a57+crc+crypto", "-mno-outline-atomics", "-O2", "-fPIE", "-fdirect-access-external-data", "-ffunction-sections", "-fdata-sections", "-D__SWITCH__=1", "-DHOST_SWITCH=1", "-D_GNU_SOURCE", "-nostdlibinc"]
 SYSTEM = [f"-isystem {SYSROOT / path}" for path in ("devkitA64/aarch64-none-elf/include", "libnx/include")]
 STANDARD = [f"-isystem {SYSROOT / 'devkitA64/aarch64-none-elf/include/c++/15.2.0' / path}" for path in ("", "aarch64-none-elf", "backward")]
 TARGETS = {
