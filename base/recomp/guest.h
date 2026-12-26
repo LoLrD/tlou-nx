@@ -30,6 +30,7 @@ typedef struct Thread {
     u64 fs;
     u32 mxcsr;
     u32 pauses, idle, seen;
+    u64 kept[4];
     void *fiber;
     void *host;
 } Thread;
