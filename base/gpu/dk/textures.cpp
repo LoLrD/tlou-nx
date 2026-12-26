@@ -16,6 +16,7 @@
 u64 images_altered;
 
 Moved moved;
+Loaned loan;
 
 namespace {
 
@@ -115,10 +116,12 @@ void screen_wanted(const char *what) {
 u64 swaps, returns;
 
 void move_back(void);
+void lend_back(void);
 
 void retire(Image *image) {
     if (image == moved.empty) moved = {};
     if (image == moved.holder) move_back();
+    if (loan.gone(image)) lend_back();
     if (image == finished.screen || image == finished.shown.image) finished = {};
     alter(image->address);
     if (image->stencil) std::erase(stencilled, image);
@@ -169,6 +172,18 @@ void move_back(void) {
     moved = {};
     ++returns;
     copy_whole(holder, empty);
+}
+
+void lend_back(void) {
+    ++loan.returned;
+    loan.state = Loaned::RETURNED;
+    copy_whole(loan.owner, loan.borrower);
+}
+
+bool lend_whole(Image *source, Image *target) {
+    const Surface &from = source->surface, &to = target->surface;
+    if (!source->is_depth || from.layers > 1 || from.levels > 1) return false;
+    return loan.copied(source, target, ways.lends && from.width == to.width && from.height == to.height, frame_number);
 }
 
 bool move_whole(Image *source, Image *target) {
@@ -714,6 +729,15 @@ Place image_kept(const u32 *words, u32 at) {
 
 void image_painted(Image *image, u32 level, u32 layer, u32 layers) { image->surface.volume ? image->painted.add(level) : image->painted.add(level, layer, layers); }
 
+bool is_stencil(const Image *image, u64 at) { return image->stencil == at && image->stencil != image->address; }
+
+Image *image_held(Image *image, const u32 *words, u64 hash) {
+    if (!image->is_depth) return image;
+    AmdGpu::Image about;
+    memcpy(&about, words, 32);
+    return loan.read(image, is_stencil(image, about.Address()) ? gpu_shader_stencil(hash) : 0, frame_number);
+}
+
 u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &binding, u32 level) {
     Image *image = place.image;
     AmdGpu::Image about;
@@ -731,7 +755,7 @@ u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &bi
     auto select = about.DstSelect();
     wanted.swizzle = binding.is_storage ? PLAIN : (u32)select.r | (u32)select.g << 4 | (u32)select.b << 8 | (u32)select.a << 12;
     if (image->is_depth) {
-        wanted.stencil = image->stencil == about.Address() && image->stencil != image->address;
+        wanted.stencil = is_stencil(image, about.Address());
         wanted.format = image->format;
         u32 only = 0;
         for (u32 k = 0; k < 4; ++k) only |= ((wanted.swizzle >> 4 * k & 7) == 1 ? 1 : (wanted.swizzle >> 4 * k & 7) == 0 ? 0 : 4) << 4 * k;
@@ -740,7 +764,7 @@ u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &bi
     if (wanted.storage) image_painted(image, wanted.level + image->skipped, wanted.layer, wanted.layers);
     if (image->surface.volume) wanted.type = DkImageType_3D;
     if (!image->surface.volume && wanted.type == DkImageType_3D) wanted.type = DkImageType_2D;
-    return view(image, wanted);
+    return view(loan.holder(image), wanted);
 }
 
 u32 image_whole(Image *image) { return view(image, {.format = image->format, .type = DkImageType_2D, .levels = 1, .layers = 1, .swizzle = PLAIN}); }
@@ -837,14 +861,21 @@ Shown image_screen(const Screen *screen) {
 
 void image_read(const Image *image) {
     if (image == moved.empty) move_back();
+    if (image == loan.borrower && loan.state == Loaned::HELD) lend_back();
 }
 
-void image_used(const Image *image) {
+void image_used(Image *image) {
     if (image == moved.empty || image == moved.holder) move_back();
+    if (image->is_depth) depth_written(image, Loaned::ALL);
 }
 
 void image_covered(const Image *image) {
     if (image == moved.empty) moved = {};
+    loan.covered(image);
+}
+
+void depth_written(Image *image, u32 bits) {
+    if (loan.written(image, bits, frame_number)) lend_back();
 }
 
 void image_touch(Image *image) {
@@ -880,8 +911,9 @@ bool images_copy(u64 to, u64 from, u64 size) {
     source->used = frame_number;
     Image *target = find(to, source->surface, source->format, source->is_depth, true, WRITE).image;
     if (!target || target == source || target->format != source->format) return false;
-    image_read(source), image_used(target);
-    if (!move_whole(source, target)) copy_whole(source, target);
+    loan.read(source, Loaned::STENCIL, frame_number);
+    image_covered(target), image_read(source), image_used(target);
+    if (!lend_whole(source, target) && !move_whole(source, target)) copy_whole(source, target);
     target->used = frame_number;
     image_touch(target);
     target->twin = source->order;
@@ -987,7 +1019,7 @@ void images_spare(void) {
 
 void images_print(void) {
     if (squeezing()) squeezed_print();
-    say("copies: %llu pictures handed over instead, %llu of them copied back", swaps, returns);
+    say("copies: %llu pictures handed over instead, %llu of them copied back, %llu depths lent, %llu of them copied after all, %llu read too late", swaps, returns, loan.given, loan.returned, loan.missed);
     say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown);
     std::vector<std::pair<u32, std::string>> list;
     for (const auto &[text, count] : stops) list.push_back({count, text});

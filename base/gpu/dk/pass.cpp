@@ -239,6 +239,7 @@ void clears_only(const Pass &pass) {
     if (!any) return;
     for (const Target &color : pass.colors)
         if (color.clear) image_used(color.image);
+    if (pass.depth.clear) image_used(pass.depth.image);
     pass_begin(pass);
     for (const Target &color : pass.colors)
         if (color.clear) image_touch(color.image);

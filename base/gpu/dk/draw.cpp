@@ -107,7 +107,7 @@ bool scene_painted(Stage &stage) {
 void moved_settle(const Bound &bound) {
     if (!moved.empty) return;
     for (const Image *image : bound.sampled) image_read(image);
-    for (const Image *image : bound.written) image_used(image);
+    for (Image *image : bound.written) image_used(image);
 }
 
 void moved_settle(const AmdGpu::Regs &registers, const Pass &pass, const Stage &stage) {
@@ -117,6 +117,15 @@ void moved_settle(const AmdGpu::Regs &registers, const Pass &pass, const Stage &
     if (plain && stage.shader && gpu_shader_covers(stage.shader->info.pgm_hash)) image_covered(color.image);
     for (const Target &target : pass.colors)
         if (target.image) image_used(target.image);
+}
+
+u32 stencil_written(const AmdGpu::Regs &registers) {
+    using enum AmdGpu::StencilFunc;
+    if (!registers.depth_control.stencil_enable) return 0;
+    const auto &ops = registers.stencil_control;
+    bool front = ops.stencil_fail_front != Keep || ops.stencil_zpass_front != Keep || ops.stencil_zfail_front != Keep;
+    bool back = registers.depth_control.backface_enable && (ops.stencil_fail_back != Keep || ops.stencil_zpass_back != Keep || ops.stencil_zfail_back != Keep);
+    return (front ? registers.stencil_ref_front.stencil_write_mask : 0) | (back ? registers.stencil_ref_back.stencil_write_mask : 0);
 }
 
 bool last_copy(Stage &stage, const Pass &pass) {
@@ -186,6 +195,8 @@ void render_draw(const GpuState *state, const Draw *draw) {
     stages[1].shader = nullptr;
     if (!shader_prepare(state, GCN_HW_VS, &stages[0]) || (pixels && !shader_prepare(state, GCN_HW_PS, &stages[1]))) return clears_only(pass), void(++skipped[SKIP_SHADER]);
     if (stages[1].shader && stages[1].shader->pack->idle) stages[1].shader = nullptr;
+    u32 bits = (pass.depth_write || pass.depth.clear ? Loaned::DEPTH : 0) | stencil_written(registers);
+    if (pass.depth.image && bits) depth_written(pass.depth.image, bits);
     for (u32 k = 0; k < 2; ++k) {
         bounds[k].written.clear();
         bounds[k].sampled.clear();

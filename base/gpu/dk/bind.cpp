@@ -127,7 +127,9 @@ void textures_prepare(Stage &stage, Bound &bound) {
         const u32 *words = wanted[k].words;
         Place place = wanted[k].place == NOTHING ? Place{} : wanted[k].place == WRITTEN ? image_of(words, true) : image_kept(words, wanted[k].place);
         for (u32 level = 0; level < binding.num_bindings && level < 16; ++level) bound.images[k][level] = place.image ? image_view(place, words, binding, level) : image_null(binding.view_type, binding.is_storage);
-        if (place.image) (binding.is_storage ? bound.written : bound.sampled).push_back(place.image);
+        if (!place.image) continue;
+        if (binding.is_storage) bound.written.push_back(place.image);
+        else bound.sampled.push_back(image_held(place.image, words, stage.shader->info.pgm_hash));
     }
 }
 

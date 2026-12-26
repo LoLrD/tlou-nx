@@ -10,6 +10,7 @@
 #include "../pm4/filled.h"
 #include "../pm4/hazards.h"
 #include "../pm4/held.h"
+#include "../pm4/loan.h"
 #include "../pm4/painted.h"
 #include "../pm4/render.h"
 #include "../pm4/tiling.h"
@@ -90,6 +91,8 @@ struct Moved {
     Image *empty, *holder;
 };
 
+using Loaned = Loan<Image>;
+
 struct Meta {
     u32 value;
     u64 clean_slices;
@@ -123,6 +126,7 @@ extern u64 images_altered;
 extern u64 batch_number, frame_number, work_order, waited_time, waited_count, waits_full, cleaned_bytes, copies_put;
 extern Hazards hazards;
 extern Moved moved;
+extern Loaned loan;
 extern Filled filled;
 
 void batch_open(void);
@@ -201,8 +205,10 @@ bool meta_take(u64 at, u32 slice);
 u64 meta_waiting(u64 at, u32 slices);
 void image_touch(Image *image);
 void image_read(const Image *image);
-void image_used(const Image *image);
+void image_used(Image *image);
 void image_covered(const Image *image);
+void depth_written(Image *image, u32 bits);
+Image *image_held(Image *image, const u32 *words, u64 hash);
 void image_painted(Image *image, u32 level, u32 layer, u32 layers);
 void layers_empty(Image *image);
 void pass_forget(void);
