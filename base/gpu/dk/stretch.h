@@ -1,12 +1,7 @@
 #pragma once
 
-#include "dk.h"
-
-struct StretchTarget {
-    DkImageView (*view)(u64 detail);
-    u64 detail;
-};
+#include "paint.h"
 
 void stretch_start(void);
 bool stretch_images(Image *from, Image *to);
-void stretch(u32 kind, u32 from, u32 width, u32 height, StretchTarget to);
+void stretch(u32 kind, u32 from, u32 width, u32 height, PaintTarget to);

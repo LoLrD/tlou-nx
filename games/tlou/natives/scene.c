@@ -137,11 +137,11 @@ static void picture_describe(Caller at, u64 out, u32 target) {
     call(at, f_0b43be0, out, (u64)&view, 0, 0, 0);
 }
 
-static void stretch(Caller at, u64 commands) {
+static void stretch(Caller at, u64 commands, u32 from) {
     u32 kind = TABLE_KIND;
     u64 table = call(at, f_0c81270, TABLE_BYTES, (u64)&kind, TABLE_ALIGN, 0, 0).rax, end = 0;
-    picture_describe(at, table, SMOOTH);
-    picture_describe(at, table + PICTURE_WORDS, SMOOTH);
+    picture_describe(at, table, from);
+    picture_describe(at, table + PICTURE_WORDS, from);
     picture_describe(at, table + 2 * PICTURE_WORDS, WHOLE);
     call(at, f_0e08d30, table + 2 * PICTURE_WORDS, WRITTEN_BY_SHADERS, 0, 0, 0);
     *(u32p *)(table + 3 * PICTURE_WORDS) = 0;
@@ -154,13 +154,14 @@ static void stretch(Caller at, u64 commands) {
 
 GUEST Ret f_08d01b0(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     Caller at = {rsp, c};
-    bool same = shown.height == SHARP_HEIGHT;
-    *((u8 *)game_image() + OPTIONS + SMOOTH_AT_THE_END) = !shown.sharp;
-    if (movie || !shown.sharp) {
+    bool same = shown.height == SHARP_HEIGHT, smooths = option(SET_ANTIALIASING);
+    *((u8 *)game_image() + OPTIONS + SMOOTH_AT_THE_END) = smooths && !shown.sharp;
+    if (movie || !shown.sharp || (same && !smooths)) {
         last_pass(at, f_0b8b920, post_commands, movie ? MOVIE : SCENE, SCREEN_SURFACES, *(const u64p *)part_of(WHOLE, SURFACES));
     } else {
-        last_pass(at, f_0b8b730, post_commands, SCENE, SCREEN_WRITABLE, part_of(same ? WHOLE : SMOOTH, WRITABLE));
-        if (!same) stretch(at, post_commands);
+        if (smooths) last_pass(at, f_0b8b730, post_commands, SCENE, SCREEN_WRITABLE, part_of(same ? WHOLE : SMOOTH, WRITABLE));
+        else call(at, f_0b309c0, post_commands, part_of(SCENE, SURFACES), 0, 0, 0);
+        if (!same) stretch(at, post_commands, smooths ? SMOOTH : SCENE);
     }
     return (Ret){0};
 }

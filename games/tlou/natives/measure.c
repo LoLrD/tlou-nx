@@ -32,6 +32,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_LATE_PEOPLE, "0", {"1"}, NULL, STREET},
     {SET_FAR_DETAILS, "100", {"75", "50"}, NULL, STREET | ROAD},
     {SET_MOTION_BLUR, "1", {"0"}, NULL, EVERYWHERE},
+    {SET_ANTIALIASING, "1", {"2", "0"}, NULL, EVERYWHERE | ROAD},
     {SET_IDLE_SLEEP, "1", {"0"}, NULL, EVERYWHERE | ROAD | NO_PICTURE},
     {SET_SKIP_UNREAD, "1", {"0"}, NULL, EVERYWHERE | NO_PICTURE},
     {SET_JOINED_DEPTH, "1", {"0"}, NULL, ROOM | STREET | ROAD | NO_PICTURE},

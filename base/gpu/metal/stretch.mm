@@ -1,54 +1,14 @@
-#include "metal.h"
+#include "paint.h"
 
 #include "../stretch/generated/mac.h"
-#include "../stretch/stretch.h"
 #include "../../menu/panel.h"
 
 namespace {
 
-constexpr NSUInteger SIZES = 5;
-constexpr MTLPixelFormat FORMAT = MTLPixelFormatRGB10A2Unorm;
+id<MTLTexture> target_make(void) { return paint_target(MTLPixelFormatRGB10A2Unorm, SCREEN_WIDTH, SCREEN_HEIGHT); }
 
-id<MTLRenderPipelineState> pipeline(const char *text, MTLPixelFormat format, const char *what) {
-    static id<MTLFunction> screen = function_of(screen_text, MTLFunctionTypeVertex, "the vertices of the stretch");
-    static NSMutableDictionary<NSString *, id<MTLRenderPipelineState>> *made = [NSMutableDictionary new];
-    NSString *name = [NSString stringWithFormat:@"%s %lu", what, (unsigned long)format];
-    if (made[name]) return made[name];
-    MTLRenderPipelineDescriptor *about = [MTLRenderPipelineDescriptor new];
-    about.vertexFunction = screen;
-    about.fragmentFunction = function_of(text, MTLFunctionTypeFragment, what);
-    about.colorAttachments[0].pixelFormat = format;
-    NSError *error = nil;
-    made[name] = [device newRenderPipelineStateWithDescriptor:about error:&error];
-    if (!made[name]) stop("Metal refused %s: %s", what, error.localizedDescription.UTF8String);
-    return made[name];
-}
-
-id<MTLTexture> target_make(void) {
-    MTLTextureDescriptor *about = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:FORMAT width:SCREEN_WIDTH height:SCREEN_HEIGHT mipmapped:NO];
-    about.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
-    about.storageMode = MTLStorageModePrivate;
-    return [device newTextureWithDescriptor:about];
-}
-
-id<MTLSamplerState> sampler_make(void) {
-    MTLSamplerDescriptor *about = [MTLSamplerDescriptor new];
-    about.minFilter = about.magFilter = MTLSamplerMinMagFilterLinear;
-    return [device newSamplerStateWithDescriptor:about];
-}
-
-id<MTLTexture> draw(id<MTLTexture> from, id<MTLTexture> to, const char *text, const char *what, const StretchSizes &sizes) {
-    static id<MTLSamplerState> linear = sampler_make();
-    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor new];
-    pass.colorAttachments[0].texture = to;
-    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-    id<MTLRenderPipelineState> shader = pipeline(text, to.pixelFormat, what);
-    id<MTLRenderCommandEncoder> list = render_encoder(pass);
-    [list setRenderPipelineState:shader];
-    [list setFragmentBytes:&sizes length:sizeof sizes atIndex:SIZES];
-    [list setFragmentTexture:from atIndex:0];
-    [list setFragmentSamplerState:linear atIndex:0];
-    [list drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+id<MTLTexture> draw(id<MTLTexture> from, id<MTLTexture> to, const char *text, const char *name, const StretchSizes &sizes) {
+    paint({.text = text, .name = name, .sizes = sizes, .from = @[from], .to = @[to]});
     return to;
 }
 

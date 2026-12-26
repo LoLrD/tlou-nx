@@ -10,6 +10,7 @@
 
 #include "../../base/gpu/pm4/render.h"
 #include "../../base/gpu/shader/pack.h"
+#include "../../base/gpu/smooth/generated/switch.h"
 #include "../../base/gpu/stretch/generated/switch.h"
 #include "../../base/third_party/lz4/lz4.h"
 
@@ -71,7 +72,8 @@ void code_add(const PackEntry &entry, const u8 *dksh, bool fast) {
 void own_add(void) {
     code_keep({.hash = 1, .whole = 1, .split = 1, .known = true}, screen_code);
     u64 number = 1;
-    for (const u8 *own : {easu_code, rcas_code, mako_code}) ++number, code_keep({.hash = number, .whole = number, .split = 1, .textures = 1, .known = true}, own);
+    const std::pair<const u8 *, u32> list[] = {{easu_code, 1}, {rcas_code, 1}, {mako_code, 1}, {edges_code, 1}, {weights_code, 3}, {blend_code, 2}};
+    for (auto [own, textures] : list) ++number, code_keep({.hash = number, .whole = number, .split = 1, .textures = textures, .known = true}, own);
 }
 
 struct Pack {

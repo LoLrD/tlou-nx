@@ -7,6 +7,7 @@
 #include "../pm4/lone.h"
 #include "../pm4/shared.h"
 #include "../shader/effect.h"
+#include "../smooth/smooth.h"
 
 Hazards hazards;
 u64 drawn;
@@ -244,10 +245,12 @@ Image *image_first(Stage &stage, bool written) {
     return nullptr;
 }
 
-bool scene_stretched(Stage &stage) {
-    if (!gpu_shader_stretches(stage.shader->info.pgm_hash)) return false;
+bool scene_painted(Stage &stage) {
+    u64 hash = stage.shader->info.pgm_hash;
+    bool smooths = option(SET_ANTIALIASING) == SMOOTH_SMAA && gpu_shader_smooths(hash);
+    if (!smooths && !gpu_shader_stretches(hash)) return false;
     Image *from = image_first(stage, false), *to = image_first(stage, true);
-    if (!from || !to || !stretch_images(from, to)) return false;
+    if (!from || !to || !(smooths ? smooth_images(from, to) : stretch_images(from, to))) return false;
     image_touch(to);
     return true;
 }
@@ -451,7 +454,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (!shader_prepare(state, GCN_HW_CS, &stage)) return void(++skipped[SKIP_SHADER]);
         lone_check(stage.shader->info.pgm_hash, groups, stage.shader->info.workgroup_size);
         if (effect_skip(stage.shader->info.pgm_hash, stage.flat.data(), [&](bool written) { return image_first(stage, written); })) return void(++skipped[SKIP_EFFECT]);
-        if (scene_stretched(stage)) return;
+        if (scene_painted(stage)) return;
         if (shared_unsized(stage, groups)) return void(++skipped[SKIP_KIND]);
         shader_running = stage.shader->number;
         u32 copies = gpu_shader_copies(stage.shader->info.pgm_hash, stage.user);

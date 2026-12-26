@@ -45,7 +45,7 @@ CHANGED = (
     (r"^base/gpu/shader/|^base/gpu/dk/(shaders|library|draw|bind)|gcn-recompiler/|^games/\w+/shaders/|^tools/shaders/", {"town", "long", "small"}),
     (r"video|movies|decoder|/avc|/sound|atrac9|minimp3", {"movie"}),
     (r"settings\.[ch]$|^games/\w+/natives/", {"plain"}),
-    (r"stretch|^base/gpu/dk/(memory|textures|pass|screen|shaders)|natives/(sizes|scene)", {"sizes"}),
+    (r"stretch|smooth|smaa|paint|^base/gpu/dk/(memory|textures|pass|screen|shaders)|natives/(sizes|scene)", {"sizes"}),
     (r"natives/(unseen|depth|shade|passes|skeleton|people|joints)|natives/.*late", {"turn"}),
     (r"measure", {"scale", "measure"}),
     (r"^base/gpu/pm4/|^base/menu/|natives/(sizes|cloth)", {"measure"}),

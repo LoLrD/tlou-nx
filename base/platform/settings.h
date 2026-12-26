@@ -24,6 +24,7 @@ extern "C" {
     X(PICTURE, LATE_SHADOWS, SWITCH, "0", "Draw the shadow maps of the sun, the moon and the lamps in every second frame only, for games that can wait") \
     X(PICTURE, LATE_PEOPLE, SWITCH, "0", "Give passers-by further than 20 m a new pose in every second frame only, for games that can wait") \
     X(PICTURE, UPSCALER, NUMBER, "3", "How a scene smaller than the screen is stretched to it: 0 softly, 1 FSR without sharpening, 2 FSR, 3 MAKO") \
+    X(PICTURE, ANTIALIASING, NUMBER, "1", "How the edges of the scene are smoothed, for games that can change it: 0 not at all, 1 as on the PS4, 2 SMAA") \
     X(PICTURE, MOTION_BLUR, SWITCH, "1", "Smear what moves fast, for games that can leave it out") \
     X(PICTURE, FOOT_RAYS, SWITCH, "1", "Fit the feet of people to the ground on the screen with rays as on the PS4, off is faster and takes the ground of the physics") \
     X(SYSTEM, GAME_DATA, TEXT, "", "Folder with the game's files, its usual place when empty") \
