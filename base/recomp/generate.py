@@ -19,6 +19,7 @@ BUCKET = 15
 WORLD: World | None = None
 SHARED = re.compile(r"__atomic_|guest_(?:pause|idle)\(|GUEST_[SL]FENCE\(")
 PLAIN = re.compile(r"\b(LW?|S)(8|16|32|64)\(")
+STORE = re.compile(r"\b(S)(8|16|32|64)\(")
 CALL = re.compile(r"(?<!&)\b(f_[0-9a-f]{7})\(")
 HAND = re.compile(r"\bf_([0-9a-f]{7})\b")
 REFERENCE = re.compile(r"\b(f_[0-9a-f]{7}(?:_original)?|imp_\w+|f_missing_\w+)\b")
@@ -39,13 +40,14 @@ def write(path: Path, text: str) -> bool:
     return True
 
 
-def prepare(executable: Path, names: Path, replaced: frozenset[int], idle: frozenset[int], patches: Path | None, ordered: list[tuple[int, int]], loose: list[int] | None = None,
+def prepare(executable: Path, names: Path, replaced: frozenset[int], idle: frozenset[int], patches: Path | None, ordered: list[tuple[int, int]], plain: frozenset[int], loose: list[int] | None = None,
             usage: calls.Usage | None = None) -> None:
     global WORLD
     WORLD = World(images.load(executable, patches), names, loose)
     WORLD.replaced = replaced
     WORLD.idle = idle
     WORLD.ordered = ordered
+    WORLD.plain = plain
     if usage:
         WORLD.needs, WORLD.uses, WORLD.answers, WORLD.given, WORLD.small = usage
 
@@ -59,13 +61,17 @@ def fixed(found: re.Match) -> str:
     return f"{'LC' if found[1] == 'LA' else 'SC'}{found[2]}{found[3]}" if whole else found[0]
 
 
+def in_order(found: re.Match) -> str:
+    return f"{'SO' if found[1] == 'S' else 'LA'}{found[2]}("
+
+
 def translate(start: int) -> str:
     world = WORLD
     world.setters = {}
     function = flow.discover(world.memory, start, start + world.functions[start], world.endless)
     text = OWN.sub(r"\g<0>S", STEADY.sub(steady, Emitter(function, world).run()))
     if SHARED.search(text) or any(low <= start < high for low, high in world.ordered):
-        text = PLAIN.sub(lambda found: f"{'SO' if found[1] == 'S' else 'LA'}{found[2]}(", text)
+        text = (STORE if start in world.plain else PLAIN).sub(in_order, text)
     return FIXED.sub(fixed, text)
 
 
@@ -180,6 +186,7 @@ def main() -> int:
     parser.add_argument("--idle", type=Path)
     parser.add_argument("--patches", type=Path)
     parser.add_argument("--ordered", type=Path)
+    parser.add_argument("--plain", type=Path)
     parser.add_argument("--natives", type=Path)
     parser.add_argument("--jobs", type=int, default=6)
     parser.add_argument("--kept", type=Path)
@@ -194,9 +201,9 @@ def main() -> int:
         return 0
     if args.only_kept:
         return NOT_KEPT
-    replaced, idle = addresses(args.replaced), addresses(args.idle)
+    replaced, idle, plain = addresses(args.replaced), addresses(args.idle), addresses(args.plain)
     ordered = ranges(args.ordered)
-    prepare(args.executable, args.names, replaced, idle, args.patches, ordered)
+    prepare(args.executable, args.names, replaced, idle, args.patches, ordered, plain)
     buckets = defaultdict(list)
     for start in sorted(WORLD.functions):
         buckets[start >> BUCKET].append(start)
@@ -206,7 +213,7 @@ def main() -> int:
     tables(WORLD, folder)
     jobs = [(number, starts, folder) for number, starts in sorted(buckets.items(), key=lambda item: -len(item[1]))]
     unsupported, missing, changed = defaultdict(list), set(), 0
-    about = (args.executable, args.names, replaced, idle, args.patches, ordered, WORLD.loose)
+    about = (args.executable, args.names, replaced, idle, args.patches, ordered, plain, WORLD.loose)
     usage = use_of_registers(args.jobs, by_hand, *about)
     with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(*about, usage)) as pool:
         for result in pool.map(bucket, jobs, chunksize=2):
