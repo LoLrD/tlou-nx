@@ -11,7 +11,7 @@ SMALL=40
 start="$(date +%s)"
 translate() {
   nice -n 10 ../venv/bin/python base/recomp/generate.py "$DISC_DATA/eboot.bin" generated \
-    --replaced "$GAME_FOLDER/config/replaced.txt" --idle "$GAME_FOLDER/config/idle.txt" --patches "$GAME_FOLDER/config/patches.txt" --ordered "$GAME_FOLDER/config/ordered.txt" --plain "$GAME_FOLDER/config/plain.txt" --natives "$GAME_FOLDER/natives" --jobs "${TRANSLATORS:-3}" "$@"
+    --replaced "$GAME_FOLDER/config/replaced.txt" --idle "$GAME_FOLDER/config/idle.txt" --patches "$GAME_FOLDER/config/patches.txt" --ordered "$GAME_FOLDER/config/ordered.txt" --plain "$GAME_FOLDER/config/plain.txt" --marks "$GAME_FOLDER/config/marks.txt" --natives "$GAME_FOLDER/natives" --jobs "${TRANSLATORS:-3}" "$@"
 }
 KEPT="--kept ../translations"
 if [ "${GENERATE:-}" = fresh ]; then

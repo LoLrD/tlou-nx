@@ -29,6 +29,7 @@ STEADY = re.compile(r"\bL(8|16|32|64)(\(\(u64\)\(G_([0-9a-f]+) \+ (0x[0-9a-f]+)\
 OWN = re.compile(r"\b(\w+) = c->fs;\n\1 = \1 \+ LS64[^\n]*\n\w+ = L(?=64\(\1\);\n)")
 AROUND = ("regions.h", "image.S", "tables.c", "stubs.c", "image.bin", "image_start.h", "report.json")
 NOT_KEPT = 3
+INSIDE = r"(?:(?!GUEST_|L_|.*(?:goto|__atomic_|guest_)).*\n)*?"
 HEAD = '#include "guest.h"\n#include "regions.h"\n\n'
 
 
@@ -40,16 +41,22 @@ def write(path: Path, text: str) -> bool:
     return True
 
 
-def prepare(executable: Path, names: Path, replaced: frozenset[int], idle: frozenset[int], patches: Path | None, ordered: list[tuple[int, int]], plain: frozenset[int], loose: list[int] | None = None,
-            usage: calls.Usage | None = None) -> None:
+def prepare(executable: Path, names: Path, replaced: frozenset[int], idle: frozenset[int], patches: Path | None, ordered: list[tuple[int, int]], plain: frozenset[int],
+            marks: frozenset[int], loose: list[int] | None = None, usage: calls.Usage | None = None) -> None:
     global WORLD
     WORLD = World(images.load(executable, patches), names, loose)
     WORLD.replaced = replaced
     WORLD.idle = idle
     WORLD.ordered = ordered
     WORLD.plain = plain
+    WORLD.mark = mark_of(marks)
     if usage:
         WORLD.needs, WORLD.uses, WORLD.answers, WORLD.given, WORLD.small = usage
+
+
+def mark_of(offsets: frozenset[int]) -> re.Pattern:
+    places = "|".join(f"0x{offset:x}ull" for offset in sorted(offsets)) or "(?!)"
+    return re.compile(rf"GUEST_LFENCE\(\);\n{INSIDE}S8\(\w+ \+ (?:{places}), 0x1u\);\n{INSIDE}GUEST_SFENCE\(\);")
 
 
 def steady(found: re.Match) -> str:
@@ -70,8 +77,10 @@ def translate(start: int) -> str:
     world.setters = {}
     function = flow.discover(world.memory, start, start + world.functions[start], world.endless)
     text = OWN.sub(r"\g<0>S", STEADY.sub(steady, Emitter(function, world).run()))
-    if SHARED.search(text) or any(low <= start < high for low, high in world.ordered):
-        text = (STORE if start in world.plain else PLAIN).sub(in_order, text)
+    listed = any(low <= start < high for low, high in world.ordered)
+    if listed or SHARED.search(text):
+        marks_only = not listed and not SHARED.search(world.mark.sub("", text))
+        text = (STORE if marks_only or start in world.plain else PLAIN).sub(in_order, text)
     return FIXED.sub(fixed, text)
 
 
@@ -187,6 +196,7 @@ def main() -> int:
     parser.add_argument("--patches", type=Path)
     parser.add_argument("--ordered", type=Path)
     parser.add_argument("--plain", type=Path)
+    parser.add_argument("--marks", type=Path)
     parser.add_argument("--natives", type=Path)
     parser.add_argument("--jobs", type=int, default=6)
     parser.add_argument("--kept", type=Path)
@@ -201,9 +211,9 @@ def main() -> int:
         return 0
     if args.only_kept:
         return NOT_KEPT
-    replaced, idle, plain = addresses(args.replaced), addresses(args.idle), addresses(args.plain)
+    replaced, idle, plain, marks = addresses(args.replaced), addresses(args.idle), addresses(args.plain), addresses(args.marks)
     ordered = ranges(args.ordered)
-    prepare(args.executable, args.names, replaced, idle, args.patches, ordered, plain)
+    prepare(args.executable, args.names, replaced, idle, args.patches, ordered, plain, marks)
     buckets = defaultdict(list)
     for start in sorted(WORLD.functions):
         buckets[start >> BUCKET].append(start)
@@ -213,7 +223,7 @@ def main() -> int:
     tables(WORLD, folder)
     jobs = [(number, starts, folder) for number, starts in sorted(buckets.items(), key=lambda item: -len(item[1]))]
     unsupported, missing, changed = defaultdict(list), set(), 0
-    about = (args.executable, args.names, replaced, idle, args.patches, ordered, plain, WORLD.loose)
+    about = (args.executable, args.names, replaced, idle, args.patches, ordered, plain, marks, WORLD.loose)
     usage = use_of_registers(args.jobs, by_hand, *about)
     with ProcessPoolExecutor(args.jobs, initializer=prepare, initargs=(*about, usage)) as pool:
         for result in pool.map(bucket, jobs, chunksize=2):
