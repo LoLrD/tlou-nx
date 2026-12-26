@@ -7,7 +7,7 @@
 
 #define FOLDER "sdmc:/switch/" GAME_NAME
 
-enum { THREADS = 96, SAMPLES = 1 << 14, PRIORITY = 0x2B, STACK = 0x8000, BUSY_PERCENT = 1, TRIES = 3, FINISH_TRIES = 100, COST_TURNS = 1000, COST_TRIES = 5, COST_EACH = 8 };
+enum { THREADS = 96, SAMPLES = 1 << 14, PRIORITY = 0x2B, STACK = 0x8000, BUSY_PERCENT = 1, TRIES = 3, FINISH_TRIES = 100, COST_TURNS = 1000, COST_TRIES = 5, COST_EACH = 8, CORES = 4 };
 
 typedef struct {
     uint32_t thread, pc, link, caller;
@@ -15,7 +15,7 @@ typedef struct {
 
 typedef struct {
     SwitchThread thread;
-    uint64_t ticks, spent;
+    uint64_t ticks, spent, on_core[CORES];
     bool busy;
 } Watched;
 
@@ -25,12 +25,20 @@ static Thread sampler;
 static alignas(0x1000) uint8_t stack[STACK];
 static Watched watched[THREADS];
 static uint32_t watched_count, samples_count, period, finishing;
+static uint64_t game_ticks[CORES], idle_ticks[CORES], own_ticks;
 static Sample samples[SAMPLES];
 
-static uint64_t ticks_of(Handle handle) {
+static uint64_t ticks_of(Handle handle, uint64_t core) {
     u64 ticks = 0;
-    svcGetInfo(&ticks, InfoType_ThreadTickCount, handle, -1);
+    svcGetInfo(&ticks, InfoType_ThreadTickCount, handle, core);
     return ticks;
+}
+
+static void cores_add(Watched *now, const Watched *before) {
+    for (uint32_t core = 0; core < CORES; ++core) {
+        now->on_core[core] = ticks_of(now->thread.handle, core);
+        game_ticks[core] += now->on_core[core] - (before ? before->on_core[core] : 0);
+    }
 }
 
 static void threads_refresh(uint64_t passed) {
@@ -39,14 +47,15 @@ static void threads_refresh(uint64_t passed) {
     uint32_t count = switch_threads(now, THREADS), old = watched_count;
     memcpy(before, watched, sizeof before);
     for (uint32_t k = 0; k < count; ++k) {
-        watched[k] = (Watched){now[k], ticks_of(now[k].handle), 0, false};
-        for (uint32_t n = 0; n < old; ++n) {
-            if (before[n].thread.handle != now[k].handle || strcmp(before[n].thread.name, now[k].name)) continue;
-            uint64_t more = watched[k].ticks - before[n].ticks;
-            watched[k].spent = before[n].spent + more;
-            watched[k].busy = more * 100 > passed * BUSY_PERCENT;
-            break;
-        }
+        watched[k] = (Watched){now[k], ticks_of(now[k].handle, TickCountInfo_Total), 0, {0}, false};
+        const Watched *same = NULL;
+        for (uint32_t n = 0; n < old && !same; ++n)
+            if (before[n].thread.handle == now[k].handle && !strcmp(before[n].thread.name, now[k].name)) same = &before[n];
+        cores_add(&watched[k], same);
+        if (!same) continue;
+        uint64_t more = watched[k].ticks - same->ticks;
+        watched[k].spent = same->spent + more;
+        watched[k].busy = more * 100 > passed * BUSY_PERCENT;
     }
     watched_count = count;
 }
@@ -70,6 +79,32 @@ static void sample(void) {
     }
 }
 
+static void idle_read(uint64_t *idle) {
+    s32 own;
+    u64 allowed;
+    svcGetThreadCoreMask(&own, &allowed, CUR_THREAD_HANDLE);
+    for (uint32_t core = 0; core < CORES; ++core)
+        if (R_SUCCEEDED(svcSetThreadCoreMask(CUR_THREAD_HANDLE, (s32)core, 1u << core))) svcGetInfo(&idle[core], InfoType_IdleTickCount, INVALID_HANDLE, TickCountInfo_Total);
+    svcSetThreadCoreMask(CUR_THREAD_HANDLE, own, (u32)allowed);
+}
+
+static void cores_tell(uint32_t number, uint64_t passed) {
+    uint64_t idle[CORES] = {0}, own = ticks_of(CUR_THREAD_HANDLE, TickCountInfo_Total);
+    idle_read(idle);
+    char text[256];
+    int length = snprintf(text, sizeof text, "cores %u: the profile %.1f %%", number, 100.0 * (double)(own - own_ticks) / (double)passed);
+    for (uint32_t core = 0; core < CORES; ++core) {
+        if (!idle[core]) continue;
+        double free = 100.0 * (double)(idle[core] - idle_ticks[core]) / (double)passed, game = 100.0 * (double)game_ticks[core] / (double)passed;
+        length += snprintf(text + length, sizeof text - (size_t)length, "; core %u: idle %.1f, game %.1f, others %.1f", core, free, game, 100 - free - game);
+        idle_ticks[core] = idle[core];
+        game_ticks[core] = 0;
+    }
+    own_ticks = own;
+    text[length++] = '\n';
+    host_log(text, (size_t)length);
+}
+
 static void report(uint64_t passed) {
     static uint32_t number;
     char text[160];
@@ -83,6 +118,7 @@ static void report(uint64_t passed) {
         host_log(text, (size_t)snprintf(text, sizeof text, "profile %u: %3u.%u %% %s\n", number, share / 10, share % 10, one->thread.name));
         fprintf(file, "T %u %u %u %s\n", number, one->thread.handle, share, one->thread.name);
     }
+    cores_tell(number, passed);
     fprintf(file, "S %u %u\n", number, samples_count);
     fwrite(samples, sizeof *samples, samples_count, file);
     fputc('\n', file);
@@ -130,6 +166,7 @@ static void costs_tell(void) {
 static void run(void *unused) {
     costs_tell();
     const uint64_t frequency = armGetSystemTickFreq();
+    idle_read(idle_ticks);
     uint64_t second = armGetSystemTick(), began = second;
     for (;;) {
         svcSleepThread(1000000);
