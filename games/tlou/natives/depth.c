@@ -157,6 +157,7 @@ GUEST Ret f_0b74860(u64 part, u64 rsi, u64 view, u64 pass, u64 r8, u64 mesh, u64
     if ((drawing & (CHECKED | THING)) == (CHECKED | FIGURE) && figure_hidden(mesh - DRAW_MESH - FIGURE_MESH)) return (Ret){0};
     if (!unseen_ready(part, (u32)view, (u32)pass, mesh - DRAW_MESH)) return (Ret){0};
     if ((u32)pass == LAMP_PASS && lamp_part_waits(part, mesh - DRAW_MESH, LS32(rsp + ARGUMENT_FADE), (drawing & THING) != OTHER)) return (Ret){0};
+    if ((u32)pass == SUN_PASS && sun_part_aside(part, mesh - DRAW_MESH)) return (Ret){0};
     if (may_join(drawing) && joins(part, mesh - DRAW_MESH, LS32(rsp + ARGUMENT_FADE), trace_of((u32)pass))) {
         if ((u32)pass == DEPTH_PASS) return (Ret){0};
         if ((u32)pass == NORMAL_PASS) SS64(rsp + ARGUMENT_STATE, writing_state(part, mesh - DRAW_MESH, drawing & THING, LS64(rsp + ARGUMENT_STATE)));
