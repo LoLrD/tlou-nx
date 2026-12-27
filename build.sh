@@ -69,7 +69,7 @@ check_game() {
   docker image inspect "$CHECKER" > /dev/null 2>&1 || docker pull -q "$CHECKER" > /dev/null ||
     stop "Could not download from Docker Hub. Check your internet connection and run the same command again."
   docker run --rm "${FOLDERS[@]}" -e PYTHONDONTWRITEBYTECODE=1 -e "DOCKER_FREE=$(( $(free_kb "$docker_folder") * 1024 ))" \
-    -e "SAME_DISK=$same" -e "IMAGE_READY=$ready" \
+    -e "SAME_DISK=$same" -e "IMAGE_READY=$ready" -e KEEP_FULL_MIPS \
     "$CHECKER" python3 /src/tools/docker/game_folder.py check /data /work /out || code=$?
   case "$code" in
     0) ;;

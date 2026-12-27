@@ -145,6 +145,20 @@ prepare_folders() {
   fi
 }
 
+check_mip_mode() {
+  local archive
+  [ "${KEEP_FULL_MIPS:-0}" = 1 ] || return 0
+  [ ! -f "$PACKED/full-mips" ] || return 0
+  # Older builds could zero archives without leaving any marker in this folder.
+  archive="$(find "$PACKED" -name '*.psarc.lz4b' -print -quit)"
+  if [ -n "$archive" ]; then
+    echo "KEEP_FULL_MIPS=1 cannot reuse these packed archives: their upper mips may have been removed." >&2
+    echo "Pass a new result folder as the second argument to pack the original archives again." >&2
+    return 1
+  fi
+  touch "$PACKED/full-mips"
+}
+
 use_clang() {
   export CC=clang CXX=clang++ CFLAGS=-fsigned-char CXXFLAGS="-stdlib=libc++ -fsigned-char" LDFLAGS=-stdlib=libc++
 }
@@ -170,10 +184,12 @@ shaders() {
   if [ "${KEEP_FULL_MIPS:-0}" = 1 ]; then
     rm -f generated/edits.bin
   else
-    [ generated/edits.bin -nt "$edits" ] || python3 "$edits" --packed "$PACKED"
-    if [ -f "$zero_mips" ] && [ ! -f "$WORK/zero-mips.done" ]; then
+    python3 "$edits" --packed "$PACKED"
+    if [ -f "$zero_mips" ] && [ ! -f "$PACKED/zero-mips.done" ]; then
+      # Invalidate the full mip marker before any archive can be changed.
+      rm -f "$PACKED/full-mips"
       python3 "$zero_mips" --packed "$PACKED" --out "$PACKED"
-      touch "$WORK/zero-mips.done"
+      touch "$PACKED/zero-mips.done"
     fi
   fi
   local packers="$JOBS"
@@ -211,6 +227,8 @@ build_card() {
   local name
   DISC_DATA="$(python3 tools/docker/game_folder.py find /data)"
   PACKED="$CARD/game"
+  mkdir -p "$PACKED"
+  check_mip_mode
   prepare_folders
   STEP=0
   trap interrupted INT TERM

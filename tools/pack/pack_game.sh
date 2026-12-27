@@ -33,6 +33,7 @@ find . -type f ! -name eboot.bin ! -name "$MOVIE_FILES" | sed 's#^\./##' | while
       keep_speech "$file" || { echo "SKIP speech $file"; continue; }
       [ -e "$PACKED/$file.lz4b" ] && continue
       "$PACK" "$file" "$PACKED/$file.part" "$THREADS"
+      rm -f "$PACKED/zero-mips.done"
       mv "$PACKED/$file.part" "$PACKED/$file.lz4b" ;;
     *) clone "$file" "$PACKED/$file" ;;
   esac

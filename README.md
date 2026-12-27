@@ -48,7 +48,7 @@ played on the console yet.
 
 - **Your own copy of The Last of Us Remastered for the PS4,** disc `CUSA00557` with update **1.11**, decrypted on your own
   console. The port knows the places of this exact version by heart, another one will not do.
-- **A first generation Nintendo Switch that can run homebrew,** with about 29 GB free on the card.
+- **A first generation Nintendo Switch that can run homebrew,** with about 23 GB free on the card.
 - **A computer with Windows, Linux or macOS,** 16 GB of memory and [Docker](https://docs.docker.com/get-started/get-docker/). The
   files of the game take about 50 GB, the build needs about 46 GB more.
 
