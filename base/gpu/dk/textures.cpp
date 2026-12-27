@@ -25,7 +25,7 @@ using AmdGpu::NumberFormat;
 
 std::multimap<u64, Image *> images;
 std::unordered_multimap<u64, Place> smaller;
-std::unordered_map<u64, Meta> metas;
+std::map<u64, Meta> metas;
 std::unordered_map<u64, u32> samplers;
 std::unordered_set<u64> loose;
 u32 nothing[4][2];
@@ -952,16 +952,15 @@ bool images_copy(u64 to, u64 from, u64 size) {
 void meta_register(u64 at) { metas.try_emplace(at); }
 bool meta_clear(u64 at, u64 size, u32 value) {
     bool found = false;
-    for (auto &[start, meta] : metas)
-        if (start >= at && start < at + size) meta = {value, ~0ull}, found = true;
+    for (auto it = metas.lower_bound(at); it != metas.end() && it->first < at + size; ++it)
+        it->second = {value, ~0ull}, found = true;
     images_altered += found;
     return found;
 }
 void meta_copy(u64 to, u64 from, u64 size) {
-    for (auto &[start, meta] : metas) {
-        if (start < to || start >= to + size) continue;
-        auto source = metas.find(from + (start - to));
-        meta = source == metas.end() ? Meta{} : source->second;
+    for (auto it = metas.lower_bound(to); it != metas.end() && it->first < to + size; ++it) {
+        auto source = metas.find(from + (it->first - to));
+        it->second = source == metas.end() ? Meta{} : source->second;
         ++images_altered;
     }
 }
