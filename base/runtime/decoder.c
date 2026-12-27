@@ -554,8 +554,12 @@ i32 IMPORT(sceAjmBatchStartBuffer)(u32 context, u8 *buffer, u32 size, i32 priori
     }
     Batch *batch = &batches[id % BATCHES];
     if (batch->room < size) {
-        free(batch->data);
-        batch->data = malloc(size);
+        u8 *data = realloc(batch->data, size);
+        if (!data) {
+            lock_give(&line);
+            return (i32)ERROR_FULL;
+        }
+        batch->data = data;
         batch->room = size;
     }
     memcpy(batch->data, buffer, size);

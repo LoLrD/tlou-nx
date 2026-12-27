@@ -2,6 +2,7 @@
 #include "edits.h"
 
 #include <fcntl.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -29,7 +30,10 @@ static u32 scratch_take(void) {
     for (;;) {
         for (u32 k = 0; k < SCRATCHES; ++k) {
             if (__atomic_exchange_n(&scratches[k].busy, 1, __ATOMIC_ACQUIRE)) continue;
-            if (!scratches[k].data) scratches[k].data = malloc(SCRATCH);
+            if (!scratches[k].data) {
+                scratches[k].data = malloc(SCRATCH);
+                if (!scratches[k].data) stop("cannot allocate archive scratch");
+            }
             return k;
         }
         host_sleep(50000);
@@ -114,7 +118,14 @@ i64 packed_read(Packed *packed, void *out, u64 size, u64 at) {
         }
         u32 piece = plain - inside < left ? plain - inside : (u32)left;
         lock_take(&packed->guard);
-        if (!packed->kept) packed->kept = malloc(packed->head.block);
+        if (!packed->kept) {
+            packed->kept = malloc(packed->head.block);
+            if (!packed->kept) {
+                lock_give(&packed->guard);
+                errno = ENOMEM;
+                return -1;
+            }
+        }
         bool good = packed->kept_block == block || blocks_read(packed, block, block + 1, packed->kept);
         packed->kept_block = good ? block : ~0u;
         if (good) memcpy((u8 *)out + done, packed->kept + inside, piece);
