@@ -78,7 +78,7 @@ interrupted() {
 }
 
 attempt() {
-  local name="$1" start=$SECONDS shown=-300 code=0
+  local name="$1" start=$SECONDS shown=-300 code=0 timer finished
   setsid bash "$SELF" --step "$name" > "$LOGS/$name.log" 2>&1 &
   CHILD=$!
   while kill -0 "$CHILD" 2> /dev/null; do
@@ -88,8 +88,16 @@ attempt() {
       progress "$name" $(( SECONDS - start ))
       shown=$(( SECONDS - start ))
     fi
+    # The step can finish while we count files. Otherwise wait for it or the next update.
+    kill -0 "$CHILD" 2> /dev/null || break
     sleep 5 &
-    wait $! || true
+    timer=$!
+    wait -n -p finished || true
+    if [ "${finished:-}" = "$CHILD" ]; then
+      kill "$timer" 2> /dev/null || true
+      wait "$timer" 2> /dev/null || true
+      break
+    fi
   done
   [ ! -t 1 ] || printf '\r\033[K'
   wait "$CHILD" || code=$?
