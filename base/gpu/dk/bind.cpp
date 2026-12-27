@@ -86,8 +86,11 @@ void put_list(const Item *items, u32 count, Work work) {
         memcpy(list.items, items, count * sizeof(Item));
         put([=](DkCmdBuf to) { work(to, list.items, count); });
     };
-    if (count <= 4) send.template operator()<4>();
+    if (count <= 1) send.template operator()<1>();
+    else if (count <= 4) send.template operator()<4>();
+    else if (count <= 8) send.template operator()<8>();
     else if (count <= 12) send.template operator()<12>();
+    else if (count <= 16) send.template operator()<16>();
     else send.template operator()<32>();
 }
 
