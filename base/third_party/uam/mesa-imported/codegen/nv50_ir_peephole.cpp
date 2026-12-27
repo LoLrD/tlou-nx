@@ -34,6 +34,7 @@ extern "C" {
 #include "util/u_math.h"
 }
 
+thread_local unsigned uamChanged = 0;
 namespace nv50_ir {
 
 bool
@@ -5114,6 +5115,7 @@ DomCSE::visitBlock(BasicBlock *bb)
          if (twin) {
             ir->def(0).replace(twin->getDef(0), false);
             delete_Instruction(prog, ir);
+            uamChanged |= 32u;
             ++replaced;
          }
       }
@@ -5151,6 +5153,7 @@ DomCSE::visitBlock(BasicBlock *bb)
             ir->def(d).replace(twin->getDef(d), false);
       }
       delete_Instruction(prog, ir);
+      uamChanged |= 32u;
       ++replaced;
    }
 }
@@ -5371,6 +5374,7 @@ TexCluster::visit(BasicBlock *bb)
          bb->insertAfter(pos, i);
       else
          bb->insertHead(i);
+      uamChanged |= 512u;
       ++moved;
    }
    return true;
