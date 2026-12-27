@@ -105,7 +105,7 @@ if (-not (Test-Image $Checker)) {
         Stop-Build 'Could not download from Docker Hub. Check your internet connection and run the same command again.'
     }
 }
-docker run --rm @folders -e PYTHONDONTWRITEBYTECODE=1 -e "DOCKER_FREE=$dockerFree" -e "SAME_DISK=$same" -e "IMAGE_READY=$([int]$ready)" `
+docker run --rm @folders -e PYTHONDONTWRITEBYTECODE=1 -e "DOCKER_FREE=$dockerFree" -e "SAME_DISK=$same" -e "IMAGE_READY=$([int]$ready)" -e KEEP_FULL_MIPS `
     $Checker python3 /src/tools/docker/game_folder.py check /data /work /out
 if ($LASTEXITCODE -eq 125) {
     Stop-Build 'Docker could not open one of the folders:', "  $Root", "  $Game", "  $Result",
@@ -124,7 +124,8 @@ Write-Host 'Building. The first time takes hours. To stop, press Ctrl+C: the sam
 $window = @()
 if (-not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) { $window = @('-it') }
 $logs = Join-Path $Result 'logs'
-docker run --rm --init --name $Image @window @folders -e JOBS -e "LOGS_NAME=$logs" $Image card
+docker run --rm --init --name $Image @window @folders -e JOBS -e KEEP_FULL_MIPS -e KEEP_SPEECH -e MOVIE_RES -e MOVIE_FPS `
+    -e MOVIE_SKIP -e MOVIE_ENCODER -e "LOGS_NAME=$logs" $Image card
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $card = Join-Path (Join-Path $Result 'sd') 'switch'

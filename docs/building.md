@@ -19,7 +19,7 @@ Everything made here holds the code and the data of the game. It is for you alon
 - A computer with Windows, Linux or macOS, **16 GB** of memory and about **46 GB** of free disk space besides the game itself.
 - **Docker**, installed and running: [Docker Desktop](https://www.docker.com/products/docker-desktop/) on Windows and macOS,
   [Docker Engine](https://docs.docker.com/engine/install/) on Linux.
-- A first generation Switch that can run homebrew, and about 29 GB free on its SD card.
+- A first generation Switch that can run homebrew, and about 23 GB free on its SD card with the default build.
 
 ## Your game files
 
@@ -77,6 +77,12 @@ The first build takes hours. You can stop it with Ctrl+C or turn the computer of
 
 When it says "Ready", the folder for the SD card is `out/sd/switch`. To put it on another disk, write a second folder after the
 first one: `./build.sh "/path/to/The Last of Us" "/path/to/another disk"`.
+
+The default build drops the highest texture mip levels to fit the Switch's memory and save space. Allow about 25 GB in the
+result folder while packing, even though about 23 GB go on the card. For testing full textures,
+set the environment variable `KEEP_FULL_MIPS=1` (`$env:KEEP_FULL_MIPS = '1'` in PowerShell) and give the build a new result folder.
+Full textures take about 29 GB on the card and can exceed the Switch's memory. The build reuses an existing result folder in
+this mode only if it can confirm that the archives were packed with full mips.
 
 ## Install
 
