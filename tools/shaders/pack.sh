@@ -24,7 +24,8 @@ if [ -f "$EVERY" ]; then
   if [ ! -f "$STATES" ] || [ -n "$(find "$GAME_FOLDER/scripts" tools/shaders/states.py tools/psarc.py -name "*.py" -newer "$STATES")" ]; then
     nice -n 10 python3 "$EVERY" "$PACKED" "$STATES"
   fi
-  if [ ! -f "$FORESEEN/done" ] || [ -n "$(find "$STATES" out/tools/foresee -newer "$FORESEEN/done")" ]; then
+  if [ ! -f "$FORESEEN/done" ] || [ ! -f "$FORESEEN/levels.txt" ] ||
+     [ -n "$(find "$STATES" tools/shaders/foresee.py out/tools/foresee -newer "$FORESEEN/done" -print -quit)" ]; then
     rm -f "$FORESEEN/done"
     find "$FORESEEN" -name "*.rec" -delete
     nice -n 10 python3 tools/shaders/foresee.py "$STATES" "$PACKED" out/shaders/jobs.bin "$FORESEEN/levels.txt"

@@ -11,9 +11,11 @@ build() { nice -n 10 ninja -C "$1" -j "${JOBS:-5}" "$2" | tail -1; }
 build_library() {
   prepare out/shader -S base/third_party/gcn-recompiler -DGCN_BUILD_TOOLS=OFF -DGCN_SPIRV_CROSS_DIR="$SDK/include/spirv_cross"
   build out/shader gcn_recompiler
-  touch out/shader/libgcn_recompiler.a
+  # Updating the library itself forces the shader tools to relink on every build.
+  touch out/shader/checked
 }
 library_is_new() {
-  local library=out/shader/libgcn_recompiler.a
-  [ -f "$library" ] && [ -z "$(find base/third_party/gcn-recompiler -type f -newer "$library" -print -quit)" ]
+  local stamp=out/shader/checked
+  [ -f out/shader/libgcn_recompiler.a ] && [ -f "$stamp" ] &&
+    [ -z "$(find base/third_party/gcn-recompiler -type f -newer "$stamp" -print -quit)" ]
 }
