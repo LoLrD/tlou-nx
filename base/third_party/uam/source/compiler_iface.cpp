@@ -677,6 +677,7 @@ void DekoCompiler::GenerateHeaders()
 	}
 }
 
+extern thread_local unsigned uamChanged;
 extern "C" unsigned nv50_ir_get_banjo_flags();
 extern "C" void nv50_ir_set_banjo_flags(unsigned flags);
 extern "C" int nv50_ir_banjo_last_final_clobbered();  // renut-ultimate (2026-12-18): nv50_ir.cpp
@@ -696,6 +697,7 @@ std::unique_ptr<DekoCompiler> DekoCompiler::CompileBest(pipeline_stage stage, co
 	} cap(glsl);
 	std::unique_ptr<DekoCompiler> best(new DekoCompiler(stage, optLevel));
 	const unsigned flags = nv50_ir_get_banjo_flags();
+	uamChanged = 0;
 	if (!best->CompileGlsl(glsl))
 	{
 		// renut-ultimate (2026-12-18): a colour output overwritten after its final move (nv50_ir.cpp,
@@ -714,21 +716,34 @@ std::unique_ptr<DekoCompiler> DekoCompiler::CompileBest(pipeline_stage stage, co
 	}
 	if (stage != pipeline_stage_fragment || !(flags & 16))
 		return TryRescue(std::move(best), stage, optLevel, flags, glsl);  // port 163 (nothing without flag 2048)
+	const unsigned base = uamChanged;
+	bool same40 = !(base & 8u) && !(base & 32u);
 	static const unsigned drops[] = { 8, 32, 40, 512 };
 	for (unsigned drop : drops)
 	{
 		if ((flags & drop) != drop)
 			continue;
+		const bool skip = drop == 40 ? same40 : !(base & drop);
+#ifndef UAM_VERIFY_DROPS
+		if (skip)
+			continue;
+#endif
+		uamChanged = 0;
 		nv50_ir_set_banjo_flags(flags & ~drop);
 		std::unique_ptr<DekoCompiler> alt(new DekoCompiler(stage, optLevel));
 		const bool ok = alt->CompileTgsiOf(*best);
 		nv50_ir_set_banjo_flags(flags);
 		if (!ok)
 			continue;
+		if ((drop == 8 && !(uamChanged & 32u)) || (drop == 32 && !(base & 8u)))
+			same40 = true;
 		const uint32_t bb = (best->m_dkph.num_gprs + 7) / 8, ba = (alt->m_dkph.num_gprs + 7) / 8;
 		// without the clustering only for a step of registers fewer (its few moves more or less are not the point)
 		if (ba < bb || (drop != 512 && ba == bb && alt->m_codeSize < best->m_codeSize))
 		{
+#ifdef UAM_VERIFY_DROPS
+			if (skip) std::abort();
+#endif
 			alt->TakeGlslProgram(*best);
 			best = std::move(alt);
 		}
@@ -758,19 +773,29 @@ std::unique_ptr<DekoCompiler> DekoCompiler::TryRescue(std::unique_ptr<DekoCompil
 		(flags | add | costly) & ~16u,
 		(flags | add | costly | 16384u | 32768u) & ~(16u | 8192u),
 	};
+	unsigned previous = flags & ~16u;
 	for (unsigned set : sets)
 	{
 		if (best->m_dkph.num_gprs <= limit)
 			break;
+		const bool skip = set == previous || set == (flags & ~16u);
+#ifndef UAM_VERIFY_DROPS
+		if (skip)
+			continue;
+#endif
 		nv50_ir_set_banjo_flags(set);
 		std::unique_ptr<DekoCompiler> alt(new DekoCompiler(stage, optLevel));
 		const bool ok = alt->CompileTgsiOf(*best);
 		nv50_ir_set_banjo_flags(flags);
 		if (!ok)
 			continue;
+		previous = set;
 		const uint32_t bb = (best->m_dkph.num_gprs + 7) / 8, ba = (alt->m_dkph.num_gprs + 7) / 8;
 		if (ba < bb || (ba == bb && alt->m_codeSize < best->m_codeSize))
 		{
+#ifdef UAM_VERIFY_DROPS
+			if (skip) std::abort();
+#endif
 			alt->TakeGlslProgram(*best);
 			best = std::move(alt);
 		}
