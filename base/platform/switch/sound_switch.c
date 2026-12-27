@@ -17,6 +17,12 @@ static bool begin(void) {
     if (R_FAILED(audoutInitialize()) || R_FAILED(audoutStartAudioOut())) return false;
     for (uint32_t k = 0; k < BUFFERS; ++k) {
         buffers[k].buffer = memalign(0x1000, ROOM);
+        if (!buffers[k].buffer) {
+            while (k) free(buffers[--k].buffer);
+            audoutStopAudioOut();
+            audoutExit();
+            return false;
+        }
         buffers[k].buffer_size = ROOM;
     }
     return ready = true;
@@ -33,7 +39,7 @@ bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool rea
         if (R_FAILED(audoutWaitPlayFinish(&released, &number, 100000000)) || !number) return false;
         queued -= number;
     }
-    AudioOutBuffer *buffer = &buffers[next++ % BUFFERS];
+    AudioOutBuffer *buffer = &buffers[next % BUFFERS];
     int16_t *out = buffer->buffer;
     uint32_t right = channels > 1;
     for (uint32_t k = 0; k < count; ++k) {
@@ -58,6 +64,7 @@ bool host_sound(const void *samples, uint32_t count, uint32_t channels, bool rea
     buffer->data_offset = 0;
     armDCacheFlush(out, count * 4);
     if (R_FAILED(audoutAppendAudioOutBuffer(buffer))) return false;
+    ++next;
     ++queued;
     return true;
 }
