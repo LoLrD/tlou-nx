@@ -16,6 +16,8 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <errno.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <thread>
 #include <tuple>
@@ -1146,7 +1148,12 @@ struct Doubts {
     }
 };
 
-int work(const Groups &groups, const std::filesystem::path &folder, uint32_t part, uint32_t parts) {
+struct Scheduled {
+    const Group *group;
+    size_t cost;
+};
+
+int work(const std::vector<Scheduled> &order, const std::filesystem::path &folder, uint32_t part, uint32_t *cursor) {
     constexpr int WARNINGS = 3;
     std::string base = (folder / ("part" + std::to_string(part))).string();
     FILE *log = fopen((base + ".log").c_str(), "w"), *fresh = fopen((base + ".new").c_str(), "w");
@@ -1156,9 +1163,10 @@ int work(const Groups &groups, const std::filesystem::path &folder, uint32_t par
     gcn_set_log_callback(Doubts::hear, &doubts);
     uam::init();
     if (!uam_flags().empty()) uam::setBanjoFlags((unsigned)std::stoul(uam_flags()));
-    uint32_t number = 0;
-    for (const auto &[program, group] : groups) {
-        if (number++ % parts != part) continue;
+    for (;;) {
+        uint32_t idx = __atomic_fetch_add(cursor, 1, __ATOMIC_RELAXED);
+        if (idx >= order.size()) break;
+        const Group &group = *order[idx].group;
         doubts.shader = std::stoull(group.files.front().stem().string().substr(0, 16), nullptr, 16);
         for (uint32_t scene : scenes_of(group.files.front())) {
             std::vector<gcn_shader *> pool;
@@ -1407,14 +1415,37 @@ int main(int count, char **arguments) {
     gather(recorded, levels, true, groups, names);
     gather(foreseen, levels, false, groups, names);
     if (count > WHOLE_GAME) find_lost_texts(names);
-    for (uint32_t part = 0; part < parts; ++part)
-        if (!fork()) _exit(work(groups, folder, part, parts));
+    std::vector<Scheduled> order;
+    order.reserve(groups.size());
+    for (const auto &[program, group] : groups)
+        order.push_back({&group, group.files.size() * scenes_of(group.files.front()).size()});
+    std::stable_sort(order.begin(), order.end(), [](const Scheduled &a, const Scheduled &b) { return a.cost > b.cost; });
+    void *shared = mmap(nullptr, sizeof(uint32_t), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (shared == MAP_FAILED) return perror("mmap"), 1;
+    uint32_t *cursor = static_cast<uint32_t *>(shared);
+    *cursor = 0;
+    std::vector<pid_t> children;
+    children.reserve(parts);
     bool failed = false;
     for (uint32_t part = 0; part < parts; ++part) {
-        int status;
-        wait(&status);
-        failed |= status != 0;
+        pid_t pid = fork();
+        if (pid < 0) {
+            perror("fork");
+            failed = true;
+            break;
+        }
+        if (pid == 0) _exit(work(order, folder, part, cursor));
+        children.push_back(pid);
     }
+    for (pid_t pid : children) {
+        int status = 0;
+        pid_t done;
+        do {
+            done = waitpid(pid, &status, 0);
+        } while (done < 0 && errno == EINTR);
+        if (done < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) failed = true;
+    }
+    munmap(shared, sizeof(uint32_t));
     if (failed) return fprintf(stderr, "a worker stopped, see the logs\n"), 1;
     forget_texts(folder / "glsl", begun);
     tell_fresh(folder, parts);
