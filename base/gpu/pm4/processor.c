@@ -103,7 +103,6 @@ void gpu_label_write(u64 at, u32 select, u64 value) {
     else if (select == 1) __atomic_store_n((u32 *)at, (u32)value, __ATOMIC_RELEASE);
     else if (select == 2) __atomic_store_n((u64 *)at, value, __ATOMIC_RELEASE);
     else if (select == 3 || select == 4) __atomic_store_n((u64 *)at, gpu_clock(), __ATOMIC_RELEASE);
-    host_wake((u32 *)at, true);
 }
 
 void gpu_labels_done(u32 count) {
@@ -353,7 +352,6 @@ static bool advance(Line *line, Cursor *cursor) {
             }
             for (u32 k = 3; k < count; ++k) __atomic_store_n(same ? to : to + k - 3, body[k], __ATOMIC_RELEASE);
             ++counters.labels;
-            host_wake(to, true);
             break;
         }
         case OP_DMA_DATA: copy_data(body[0], body); break;
