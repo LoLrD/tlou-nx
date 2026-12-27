@@ -77,6 +77,9 @@ static bool unpack(const u8 *from, u32 size, u8 *to, u32 plain) {
 }
 
 static bool blocks_read(Packed *packed, u32 first, u32 last, u8 *out) {
+    u64 range_start = packed->places[first], range_size = packed->places[last] - range_start;
+    u64 plain_total = (u64)(last - first - 1) * packed->head.block + plain_size(packed, last - 1);
+    if (range_size == plain_total) return host_read_at(packed->file, out, plain_total, (i64)range_start) == (i64)plain_total;
     u32 k = scratch_take();
     bool good = true;
     while (good && first < last) {
