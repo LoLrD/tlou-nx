@@ -32,12 +32,16 @@ esac
 
 size() { wc -c < "$1" | tr -d ' '; }
 frames() { ffprobe -v error -f h264 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$1" | head -1 | tr -d ','; }
-about() { ffprobe -v error -f h264 -show_entries "stream=$2" -of csv=p=0 "$1" | head -1 | tr -d ','; }
 
 source_meta() {
   local from="$1" cache="$TO/.meta-$2"
   if [ ! -f "$cache" ]; then
-    printf '%s %s %s\n' "$(frames "$from")" "$(about "$from" r_frame_rate)" "$(about "$from" level)" > "$cache.part"
+    ffprobe -v error -f h264 -select_streams v:0 -count_packets \
+      -show_entries stream=nb_read_packets,r_frame_rate,level -of default=nw=1 "$from" |
+      awk -F= '{v[$1]=$2} END {
+        if (v["nb_read_packets"]+0 <= 0 || v["r_frame_rate"] !~ /^[1-9][0-9]*\/[1-9][0-9]*$/ || v["level"] == "") exit 1
+        print v["nb_read_packets"], v["r_frame_rate"], v["level"]
+      }' > "$cache.part" || return 1
     mv "$cache.part" "$cache"
   fi
   cat "$cache"
@@ -91,12 +95,28 @@ encode() {
     vf="${vf:+$vf,}format=nv12,hwupload"
   fi
   [ -z "$vf" ] || vf_args=(-vf "$vf")
-  nice -n 10 ffmpeg -nostdin -v error -y $DECODE -r "$speed" -f h264 -i "$from" ${vf_args[@]+"${vf_args[@]}"} -fps_mode passthrough -frames:v "$before" \
-    -c:v $ENCODE -b:v "$bits" -profile:v high -g 1000000 -bf 0 \
-    -bsf:v "h264_metadata=tick_rate=$ticks:level=$level" -f h264 "$to.part" 2> "$to.log"
+  transcode() {
+    nice -n 10 ffmpeg -nostdin -v error -y $DECODE -r "$speed" -f h264 -i "$from" ${vf_args[@]+"${vf_args[@]}"} -fps_mode passthrough -frames:v "$1" \
+      -c:v $ENCODE -b:v "$bits" -profile:v high -g 1000000 -bf 0 \
+      -bsf:v "h264_metadata=tick_rate=$ticks:level=$level" -f h264 "$to.part" 2> "$to.log"
+  }
+  local trial=$((LOOK_AT + 200))
+  if [ "${MOVIE_TRIAL:-0}" = 1 ] && [ "$before" -gt "$((trial * 3))" ] &&
+     { [ "$SHARE" = 37 ] || [ "$SHARE" = 55 ]; }; then
+    if transcode "$trial" && like="$(likeness "$to.part" "$from" "$before" "$(filters_for 60)")" &&
+       [ "$(echo "$like < 0.95" | bc)" = 1 ]; then
+      echo "REFUSED $1: trial likeness $like"
+      return 1
+    fi
+  fi
+  transcode "$before"
   after="$(frames "$to.part")"
+  if [ "$before" != "$after" ]; then
+    echo "REFUSED $1: $before frames became $after"
+    return 1
+  fi
   like="$(likeness "$to.part" "$from" "$before" "$(filters_for 60)")"
-  if [ "$before" != "$after" ] || [ "$(echo "$like < $LEAST" | bc)" = 1 ]; then
+  if [ "$(echo "$like < $LEAST" | bc)" = 1 ]; then
     echo "REFUSED $1: $before frames became $after, likeness $like"
     return 1
   fi
