@@ -12,31 +12,37 @@ sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tools" / "shaders")]
 from effects import Shader, effects_of
 from game import workers
 from pak import Pak
-from pixel_states import Pixels, game_pixels
+from pixel_states import HELD, Pixels
 from psarc import Archive
 from service_files import fetch_code, fetching, service_shaders, vertex_table
 from shader_files import CONSTANTS, PIXEL, VERTEX, constants_of, fetched, loaded, vertex_runtime
 from shader_levels import shader_worlds
 from states import Program, State, Stream, place, save
-from vertex_formats import ARCHIVES, Layout, game_formats
+from vertex_formats import ARCHIVES, Formats, Layout, formats_in, nothing
 
 SERVICES, NO_USER = "patch.psarc", bytes(64)
 
 Places = dict[tuple[int, bytes], tuple[int, Shader]]
 
 
-def shaders_in(path: Path) -> Places:
+def scan(path: Path) -> tuple[Places, Formats, Pixels]:
+    formats, pixels = nothing(), Pixels()
     archive, result = Archive(path), {}
     for number, entry in enumerate(archive.entries):
         if not entry.name.endswith(".pak"):
             continue
         data = archive.read(entry)
         if Pak.holds(data):
-            for technique in (technique for techniques in effects_of(Pak(data)).values() for technique in techniques):
+            pak = Pak(data)
+            effects = effects_of(pak)
+            formats |= formats_in(pak, effects)
+            pixels.add(pak, bool(HELD.search(entry.name)), effects)
+            for technique in (technique for techniques in effects.values() for technique in techniques):
                 for stage, shader in ((VERTEX, technique.vertex), (PIXEL, technique.pixel)):
                     if shader:
                         result.setdefault((stage, shader.code), (number, shader))
-    return result
+            del pak, effects
+    return result, formats, pixels
 
 
 def constants(shader: Shader) -> Layout:
@@ -56,11 +62,16 @@ def pixel_states(shader: Shader, pixels: Pixels) -> list[State]:
 
 def level_programs(game: Path, paths: list[Path]) -> Iterator[Program]:
     places: dict = {}
+    layouts, pixels = nothing(), Pixels()
     with ProcessPoolExecutor(workers()) as pool:
-        for path, found in zip(paths, pool.map(shaders_in, paths)):
+        for path, (found, forms, states_for_path) in zip(paths, pool.map(scan, paths)):
+            layouts |= forms
+            pixels.join(states_for_path)
             for key, (entry, shader) in found.items():
                 places.setdefault(key, (str(path.relative_to(game)).removesuffix(".lz4b"), entry, shader))
-    formats, pixels, worlds = game_formats(game), game_pixels(game), shader_worlds(game)
+    formats = layouts.by_shader()
+    del layouts
+    worlds = shader_worlds(game)
     for (stage, code), (archive, entry, shader) in places.items():
         states = pixel_states(shader, pixels) if stage == PIXEL else vertex_states(shader, formats.get(shader.hash, set()))
         levels = sorted(worlds.get(shader.hash, ()))
