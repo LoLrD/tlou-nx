@@ -51,7 +51,53 @@ if [ "${1:-}" = --one ]; then
   exit
 fi
 [ $# -gt 0 ] || set -- $(cd "$FROM" && ls $MOVIE_FILES)
-for name in "$@"; do
-  [ -e "$TO/$name" ] || "${BASH_SOURCE[0]}" --one "$name" || true
-done
+if [ -z "${MOVIE_JOBS:-}" ]; then
+  if [ "$(uname)" = Darwin ]; then
+    MOVIE_JOBS=1
+  else
+    MOVIE_JOBS=$(( (${THREADS:-4} + 2) / 4 ))
+    [ "$MOVIE_JOBS" -ge 1 ] || MOVIE_JOBS=1
+    [ "$MOVIE_JOBS" -le 3 ] || MOVIE_JOBS=3
+  fi
+fi
+if [ "$MOVIE_JOBS" -le 1 ]; then
+  for name in "$@"; do
+    [ -e "$TO/$name" ] || "${BASH_SOURCE[0]}" --one "$name" || true
+  done
+else
+  if [ -z "${HEAVY_LOCK_HELD:-}" ]; then
+    source "$ROOT/tools/mac/queues.sh"
+    build_queue "movies $GAME"
+    export HEAVY_LOCK_HELD=1
+  fi
+  PER_JOB=$(( ${THREADS:-4} / MOVIE_JOBS ))
+  [ "$PER_JOB" -ge 1 ] || PER_JOB=1
+  pids=()
+  seen=()
+  cleanup() {
+    for pid in "${pids[@]}"; do
+      kill "$pid" 2> /dev/null || true
+    done
+  }
+  trap cleanup INT TERM
+  for name in "$@"; do
+    [ ! -e "$TO/$name" ] || continue
+    dup=0
+    for prev in "${seen[@]}"; do
+      if [ "$prev" = "$name" ]; then dup=1; break; fi
+    done
+    [ "$dup" = 0 ] || continue
+    seen+=("$name")
+    THREADS="$PER_JOB" "${BASH_SOURCE[0]}" --one "$name" &
+    pids+=("$!")
+    if [ "${#pids[@]}" -ge "$MOVIE_JOBS" ]; then
+      wait "${pids[0]}" || true
+      pids=("${pids[@]:1}")
+    fi
+  done
+  for pid in "${pids[@]}"; do
+    wait "$pid" || true
+  done
+  trap - INT TERM
+fi
 echo "movies are done"
