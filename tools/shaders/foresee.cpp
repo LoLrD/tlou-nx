@@ -355,18 +355,27 @@ State invented(const gcn_shader *shader, const Job &job, const uint8_t *code, co
     return state;
 }
 
-std::optional<State> completed(const Job &job, const uint8_t *code, const Words &program, State state) {
+struct Completed {
+    State state;
+    bool settled;
+};
+
+std::optional<Completed> completed(const Job &job, const uint8_t *code, const Words &program, State state) {
     std::string why;
+    bool settled = false;
     for (int turn = 0; turn < TURNS; ++turn) {
         Memory memory = remembered(job, code, program, state);
         gcn_shader *made = translate(state.head, memory, why);
         if (!made) return std::nullopt;
         std::vector<State> next = filled(made, state);
         gcn_shader_destroy(made);
-        if (next.empty()) break;
+        if (next.empty()) {
+            settled = true;
+            break;
+        }
         state = next[0];
     }
-    return state;
+    return Completed{std::move(state), settled};
 }
 
 bool foresee(const std::filesystem::path &folder, const Job &job, const uint8_t *code, const Words &flat) {
@@ -378,18 +387,21 @@ bool foresee(const std::filesystem::path &folder, const Job &job, const uint8_t 
     Words program = made->info.srt_info.program;
     if (job.bare_size) state = invented(made, job, code, program, flat);
     gcn_shader_destroy(made);
+    bool settled = false;
     if (job.bare_size) {
-        std::optional<State> whole = completed(job, code, program, state);
+        std::optional<Completed> whole = completed(job, code, program, state);
         if (!whole) return false;
-        state = *whole;
+        state = std::move(whole->state);
+        settled = whole->settled;
     }
     memory = remembered(job, code, program, state);
     char name[64];
     int length = snprintf(name, sizeof name, "%016llx_%u_", (unsigned long long)job.head.hash, job.head.stage);
     snprintf(name + length, sizeof name - (size_t)length, "f%03u.rec", job.number);
     save(folder / name, state.head, memory);
+    if (job.head.stage == GCN_HW_VS || settled) return true;
     made = translate(state.head, memory, why);
-    std::vector<State> others = job.head.stage == GCN_HW_VS ? std::vector<State>() : filled(made, state);
+    std::vector<State> others = filled(made, state);
     gcn_shader_destroy(made);
     for (size_t k = 0; k < others.size(); ++k) {
         snprintf(name + length, sizeof name - (size_t)length, "g%03u_%zu.rec", job.number, k);
@@ -404,10 +416,13 @@ int work(const std::vector<uint8_t> &data, const std::filesystem::path &folder, 
         Job job;
         memcpy(&job, &data[at], sizeof job);
         const uint8_t *code = &data[at + sizeof job];
-        Words flat(job.flat_count);
-        memcpy(flat.data(), code + job.code_size, flat.size() * 4);
-        at += sizeof job + job.code_size + flat.size() * 4;
-        if (count % parts == part) good += foresee(folder, job, code, flat);
+        size_t flat_bytes = (size_t)job.flat_count * 4;
+        if (count % parts == part) {
+            Words flat(job.flat_count);
+            memcpy(flat.data(), code + job.code_size, flat_bytes);
+            good += foresee(folder, job, code, flat);
+        }
+        at += sizeof job + job.code_size + flat_bytes;
     }
     uint32_t mine = (count + parts - 1 - part) / parts;
     if (good != mine) fprintf(stderr, "%u of %u states were not foreseen\n", mine - good, mine);
