@@ -91,7 +91,7 @@ encode() {
     vf="${vf:+$vf,}format=nv12,hwupload"
   fi
   [ -z "$vf" ] || vf_args=(-vf "$vf")
-  nice -n 10 ffmpeg -nostdin -v error -y $DECODE -r "$speed" -f h264 -i "$from" ${vf_args[@]+"${vf_args[@]}"} -fps_mode passthrough \
+  nice -n 10 ffmpeg -nostdin -v error -y $DECODE -r "$speed" -f h264 -i "$from" ${vf_args[@]+"${vf_args[@]}"} -fps_mode passthrough -frames:v "$before" \
     -c:v $ENCODE -b:v "$bits" -profile:v high -g 1000000 -bf 0 \
     -bsf:v "h264_metadata=tick_rate=$ticks:level=$level" -f h264 "$to.part" 2> "$to.log"
   after="$(frames "$to.part")"
