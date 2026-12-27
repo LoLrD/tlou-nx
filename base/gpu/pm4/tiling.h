@@ -19,6 +19,10 @@ typedef struct {
     bool macro;
 } Level;
 
+static inline bool surface_is_point(const Surface *surface) {
+    return surface->width == 1 && surface->height == 1 && surface->levels == 1 && surface->layers == 1 && !surface->volume;
+}
+
 u32 format_bits(u32 data_format);
 bool format_block(u32 data_format);
 u64 surface_layout(const Surface *surface, Level *levels);

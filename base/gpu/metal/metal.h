@@ -35,7 +35,7 @@ struct View {
 };
 
 struct Image {
-    u64 address, bytes, print, checked, order, seen, stored;
+    u64 address, bytes, print, checked, order, seen, stored, answered;
     Surface surface;
     Level levels[MAX_LEVELS];
     MTLPixelFormat format;
@@ -142,6 +142,7 @@ void meta_copy(u64 to, u64 from, u64 size);
 bool meta_take(u64 at, u32 slice);
 u64 meta_waiting(u64 at, u32 slices);
 void image_touch(Image *image);
+void image_answer(Image *image);
 void layers_empty(Image *image);
 bool layer_taken(Image *image, u32 slice);
 void layers_taken(Image *image);

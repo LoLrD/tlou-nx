@@ -438,7 +438,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
         stage_trace(stages[0], "vertex", count);
         stage_trace(stages[1], "pixel", count);
         for (const Target &color : pass.colors)
-            if (color.image) image_touch(color.image);
+            if (color.image) image_touch(color.image), image_answer(color.image);
         if (pass.depth.image && (pass.depth_write || pass.depth.clear || registers.depth_control.stencil_enable)) image_touch(pass.depth.image);
         for (const Bound &bound : bounds)
             for (Image *image : bound.written) image_touch(image);

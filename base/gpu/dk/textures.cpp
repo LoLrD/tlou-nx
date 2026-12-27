@@ -30,7 +30,7 @@ std::unordered_map<u64, u32> samplers;
 std::unordered_set<u64> loose;
 u32 nothing[4][2];
 DkImage empty[4];
-u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, scene_began, cubes_torn, cube_torn;
+u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, scene_began, cubes_torn, cube_torn, answers;
 u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
@@ -372,6 +372,10 @@ void refresh(Image *image, Access access) {
     if (image->stale) return load(image);
     if (image->checked == frame_number) return;
     image->checked = frame_number;
+    if (image->answered) {
+        if (access != READ || batch_done() < image->answered) return;
+        image->answered = 0;
+    }
     if (fingerprint(image->address, image->bytes) != image->print) image->changes = true, load(image);
 }
 
@@ -897,6 +901,23 @@ void image_touch(Image *image) {
     std::fill_n(touched, count - before, work_order);
 }
 
+void image_answer(Image *image) {
+    const Surface &surface = image->surface;
+    if (!option(SET_ANSWER_PICTURES) || !surface_is_point(&surface) || !can_store(image)) return;
+    DkGpuAddr to = guest_gpu(image->address, surface.bits / 8, true);
+    if (to == DK_GPU_ADDR_INVALID) return;
+    image_read(image);
+    barrier_wanted();
+    barrier_place();
+    copy_out(image, 0, to);
+    barrier_wanted();
+    guest_written(image->address, surface.bits / 8);
+    image->stale = false;
+    image->stored = image->order;
+    image->answered = batch_number;
+    ++answers;
+}
+
 void images_flush(u64 at, u64 size) {
     leaving.finish(at, size);
     if (!touched_last(at, size)) return;
@@ -1028,7 +1049,7 @@ void images_print(void) {
     if (squeezing()) squeezed_print();
     layers_print();
     say("copies: %llu pictures handed over instead, %llu of them copied back, %llu depths lent, %llu of them copied after all, %llu read too late", swaps, returns, loan.given, loan.returned, loan.missed);
-    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown);
+    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up, %llu of one pixel given to the game", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown, answers);
     if (cubes_torn) say("  a cube without six square faces was read as black %llu times, the last one at %llx", cubes_torn, cube_torn);
     std::vector<std::pair<u32, std::string>> list;
     for (const auto &[text, count] : stops) list.push_back({count, text});

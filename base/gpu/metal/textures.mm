@@ -22,7 +22,7 @@ std::unordered_multimap<u64, Place> smaller;
 std::unordered_map<u64, Meta> metas;
 std::unordered_map<u64, id<MTLSamplerState>> samplers;
 id<MTLTexture> nothing[4];
-u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, cubes_torn, cube_torn;
+u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, cubes_torn, cube_torn, answers;
 u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
@@ -248,6 +248,10 @@ void refresh(Image *image, Access access) {
     if (image->stale) return reason("GPU wrote", image, nullptr), load(image);
     if (image->checked == frame_number) return;
     image->checked = frame_number;
+    if (image->answered) {
+        if (access != READ || batch_done() < image->answered) return;
+        image->answered = 0;
+    }
     if (fingerprint(image->address, image->bytes) != image->print) reason("CPU wrote", image, nullptr), load(image);
 }
 
@@ -633,6 +637,19 @@ void image_touch(Image *image) {
     std::fill_n(touched, count - before, work_order);
 }
 
+void image_answer(Image *image) {
+    const Surface &surface = image->surface;
+    if (!option(SET_ANSWER_PICTURES) || !surface_is_point(&surface) || !can_store(image)) return;
+    Span to = guest_span(image->address);
+    if (!to.buffer) return;
+    copy_out(image, 0, to.buffer, to.offset);
+    guest_written(image->address, surface.bits / 8);
+    image->stale = false;
+    image->stored = image->order;
+    image->answered = batch_number;
+    ++answers;
+}
+
 void images_flush(u64 at, u64 size) {
     leaving.finish(at, size);
     if (!touched_last(at, size)) return;
@@ -773,7 +790,7 @@ void images_filled(u64 at, u64 size, u32 value) {
 
 void images_print(void) {
     layers_print();
-    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown);
+    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up, %llu of one pixel given to the game", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown, answers);
     if (cubes_torn) say("  a cube without six square faces was read as black %llu times, the last one at %llx", cubes_torn, cube_torn);
     u64 kinds[3] = {}, top = 0;
     for (auto &[at, image] : images) {

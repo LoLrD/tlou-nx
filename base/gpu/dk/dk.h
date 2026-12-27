@@ -67,7 +67,7 @@ struct alignas(64) Image {
     Surface surface;
     u32 skipped;
     std::vector<View> views;
-    u64 stored, stencil, twin, filled, htile;
+    u64 stored, answered, stencil, twin, filled, htile;
     Room room;
     u64 blank_slices;
     u32 fill;
@@ -204,6 +204,7 @@ void meta_copy(u64 to, u64 from, u64 size);
 bool meta_take(u64 at, u32 slice);
 u64 meta_waiting(u64 at, u32 slices);
 void image_touch(Image *image);
+void image_answer(Image *image);
 void image_read(const Image *image);
 void image_used(Image *image);
 void image_covered(const Image *image);
