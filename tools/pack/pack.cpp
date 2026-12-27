@@ -15,7 +15,9 @@ constexpr int LEVEL = 9;
 
 int main(int count, char **arguments) {
     if (count < 4) return fprintf(stderr, "pack IN OUT THREADS\n"), 2;
-    size_t threads = (size_t)atoi(arguments[3]);
+    const int requested = atoi(arguments[3]);
+    if (requested <= 0) return 2;
+    const size_t threads = (size_t)requested;
     FILE *in = fopen(arguments[1], "rb"), *out = fopen(arguments[2], "wb");
     if (!in || !out) return perror("open"), 1;
     fseeko(in, 0, SEEK_END);
@@ -25,16 +27,19 @@ int main(int count, char **arguments) {
     memcpy(head.mark, PACKED_MARK, sizeof head.mark);
     fwrite(&head, sizeof head, 1, out);
     std::vector<uint32_t> sizes;
-    std::vector<std::vector<char>> plain(threads * 16, std::vector<char>(BLOCK)), packed(plain.size(), std::vector<char>((size_t)LZ4_compressBound(BLOCK)));
+    sizes.reserve(head.count);
+    const size_t batch = std::min<size_t>(threads * 16, head.count);
+    std::vector<std::vector<char>> plain(batch, std::vector<char>(BLOCK)), packed(plain.size(), std::vector<char>((size_t)LZ4_compressBound(BLOCK)));
     std::vector<size_t> lengths(plain.size()), results(plain.size());
-    for (bool more = true; more;) {
+    std::vector<std::vector<char>> checks(std::min(threads, batch), std::vector<char>(BLOCK));
+    while (sizes.size() < head.count) {
         size_t filled = 0;
         while (filled < plain.size() && (lengths[filled] = fread(plain[filled].data(), 1, BLOCK, in))) ++filled;
-        more = filled == plain.size();
+        if (!filled) break;
         std::atomic<size_t> next = 0;
         std::atomic<bool> broken = false;
-        auto work = [&] {
-            std::vector<char> check(BLOCK);
+        auto work = [&](size_t id) {
+            auto &check = checks[id];
             for (size_t k; (k = next++) < filled;) {
                 int made = LZ4_compress_HC(plain[k].data(), packed[k].data(), (int)lengths[k], (int)packed[k].size(), LEVEL);
                 results[k] = made > 0 && (size_t)made < lengths[k] ? (size_t)made : lengths[k];
@@ -43,7 +48,7 @@ int main(int count, char **arguments) {
             }
         };
         std::vector<std::thread> workers;
-        for (size_t k = 0; k < threads; ++k) workers.emplace_back(work);
+        for (size_t k = 0; k < std::min(threads, filled); ++k) workers.emplace_back(work, k);
         for (std::thread &worker : workers) worker.join();
         if (broken) return fprintf(stderr, "a block does not unpack to itself\n"), 1;
         for (size_t k = 0; k < filled; ++k) {
