@@ -103,7 +103,8 @@ build_card() {
   check_game
   build_image
   echo "Building. The first time takes hours. To stop, press Ctrl+C: the same command goes on later."
-  docker run --rm --init --name "$IMAGE" ${window[@]+"${window[@]}"} "${FOLDERS[@]}" -e JOBS -e "LOGS_NAME=$OUT/logs" \
+  docker run --rm --init --name "$IMAGE" ${window[@]+"${window[@]}"} "${FOLDERS[@]}" \
+    -e JOBS -e KEEP_FULL_MIPS -e MOVIE_RES -e MOVIE_FPS -e MOVIE_SKIP -e MOVIE_ENCODER -e "LOGS_NAME=$OUT/logs" \
     "$IMAGE" card || code=$?
   [ "$code" = 0 ] || exit "$code"
   cat <<DONE

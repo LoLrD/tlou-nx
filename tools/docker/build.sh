@@ -165,8 +165,17 @@ sounds() {
 
 shaders() {
   local edits="$GAME_FOLDER/scripts/smaller_textures.py"
+  local zero_mips="$GAME_FOLDER/scripts/zero_skipped_mips.py"
   use_clang
-  [ generated/edits.bin -nt "$edits" ] || python3 "$edits" --packed "$PACKED"
+  if [ "${KEEP_FULL_MIPS:-0}" = 1 ]; then
+    rm -f generated/edits.bin
+  else
+    [ generated/edits.bin -nt "$edits" ] || python3 "$edits" --packed "$PACKED"
+    if [ -f "$zero_mips" ] && [ ! -f "$WORK/zero-mips.done" ]; then
+      python3 "$zero_mips" --packed "$PACKED" --out "$PACKED"
+      touch "$WORK/zero-mips.done"
+    fi
+  fi
   local packers="$JOBS"
   JOBS="$COMPILE_JOBS" PACKERS="$packers" bash tools/shaders/pack.sh
 }
@@ -179,7 +188,10 @@ link() {
 }
 
 movies_left() {
-  comm -23 <(cd "$DISC_DATA/$MOVIES" && ls $MOVIE_FILES | sort) <(cd "$PACKED/$MOVIES" && ls | sort)
+  local skip="${MOVIE_SKIP:-}"
+  comm -23 <(cd "$DISC_DATA/$MOVIES" && ls $MOVIE_FILES | sort) <(
+    { cd "$PACKED/$MOVIES" && ls; for s in ${skip//,/ }; do echo "$s"; done; } | sort -u
+  )
 }
 
 movies() {
