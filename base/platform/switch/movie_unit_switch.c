@@ -81,6 +81,7 @@ void movie_unit_close(MovieUnit *unit) {
 
 int movie_unit_copy(AVFrame *to, const AVFrame *from) {
     int problem = av_hwframe_transfer_data(to, from, 0);
+    if (problem < 0) return problem;
     armDCacheFlush(to->data[0], to->buf[0]->size);
     return problem;
 }

@@ -199,24 +199,30 @@ static bool frame_next(HostVideo *video) {
 
 static void room_free(void *unused, uint8_t *room) { free(room); }
 
-static void plain_make(AVFrame *plain, int width, int height) {
-    if (plain->buf[0] && plain->width == width && plain->height == height) return;
+static bool plain_make(AVFrame *plain, int width, int height) {
+    if (plain->buf[0] && plain->width == width && plain->height == height) return true;
     av_frame_unref(plain);
     size_t pitch = FFALIGN((size_t)width, ROW), luma = pitch * FFALIGN((size_t)height, 2), size = FFALIGN(luma * 3 / 2, PAGE);
     uint8_t *room = aligned_alloc(PAGE, size);
+    if (!room) return false;
     plain->buf[0] = av_buffer_create(room, size, room_free, NULL, 0);
+    if (!plain->buf[0]) {
+        free(room);
+        return false;
+    }
     plain->format = AV_PIX_FMT_NV12;
     plain->width = width;
     plain->height = height;
     plain->data[0] = room;
     plain->data[1] = room + luma;
     plain->linesize[0] = plain->linesize[1] = (int)pitch;
+    return true;
 }
 
 static bool unit_copies(HostVideo *video) {
     if (video->by_hand) return false;
     uint64_t began = host_now();
-    plain_make(video->plain, video->frame->width, video->frame->height);
+    if (!plain_make(video->plain, video->frame->width, video->frame->height)) return false;
     int problem = movie_unit_copy(video->plain, video->frame);
     video->copy_time += host_now() - began;
     ++video->copied;
