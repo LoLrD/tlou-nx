@@ -445,6 +445,8 @@ void gpu_stuck(void) {
     for (u32 id = 0; id <= count; ++id) line_stuck(id);
 }
 
+static u32 work_waiters;
+
 static void gpu_main(void *unused) {
     u32 idle = 0;
     for (;;) {
@@ -458,8 +460,13 @@ static void gpu_main(void *unused) {
             continue;
         }
         if (rendering) render_submit();
-        if (seen == __atomic_load_n(&done, __ATOMIC_SEQ_CST)) host_wait(&work, seen, HOST_FOREVER);
-        else host_wait(&kept, before, ++idle < 50 ? 20000 : 200000);
+        if (seen == __atomic_load_n(&done, __ATOMIC_SEQ_CST)) {
+            __atomic_add_fetch(&work_waiters, 1, __ATOMIC_SEQ_CST);
+            if (__atomic_load_n(&work, __ATOMIC_SEQ_CST) == seen) host_wait(&work, seen, HOST_FOREVER);
+            __atomic_sub_fetch(&work_waiters, 1, __ATOMIC_SEQ_CST);
+        } else {
+            host_wait(&kept, before, ++idle < 50 ? 20000 : 200000);
+        }
     }
 }
 
@@ -490,7 +497,7 @@ static void push(Line *line, Job job) {
     lock_take(&guard);
     push_held(line, job);
     lock_give(&guard);
-    host_wake(&work, true);
+    if (__atomic_load_n(&work_waiters, __ATOMIC_SEQ_CST)) host_wake(&work, false);
 }
 
 void gpu_submit_graphics(const u32 *commands, u32 words, const u32 *constants, u32 constant_words) {
@@ -555,7 +562,7 @@ void gpu_ring(u32 queue, u32 offset) {
     lock_take(&guard);
     bool rung = queue && queue <= ring_count && ring_push(&rings[queue - 1], offset);
     lock_give(&guard);
-    if (rung) host_wake(&work, true);
+    if (rung && __atomic_load_n(&work_waiters, __ATOMIC_SEQ_CST)) host_wake(&work, false);
 }
 
 i32 IMPORT(sceGnmAddEqEvent)(Queue *queue, u64 id, u64 user) {
