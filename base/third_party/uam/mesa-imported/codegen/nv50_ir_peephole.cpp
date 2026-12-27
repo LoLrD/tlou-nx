@@ -3696,11 +3696,14 @@ MemoryOpt::combineSt(Record *rec, Instruction *st)
    // no unaligned stores
    if (size == 8 && MIN2(offRc, offSt) & 0x7)
       return false;
+   const bool wide = (g_banjo_flags2 & WIDE_READS) && size == 8 && st->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL &&
+      rec->rel[0] && !rec->rel[1] && st->cache == rec->insn->cache && st->cache != CACHE_CV &&
+      wideAllowed(prog, rec->rel[0], size);
    // for compute indirect stores are not guaranteed to be aligned
-   if (prog->getType() == Program::TYPE_COMPUTE && rec->rel[0] && (rec->rel[1] || !sharedRow(st, st->src(st->src(0).indirect[0]), size)))
+   if (prog->getType() == Program::TYPE_COMPUTE && rec->rel[0] && !wide && (rec->rel[1] || !sharedRow(st, st->src(st->src(0).indirect[0]), size)))
       return false;
    // banjo-nx (2026-10-18): nor are global ones in any stage once GlobalOffsetFold runs (see combineLd)
-   if ((banjoFlags & 2) && st->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL && rec->rel[0])
+   if ((banjoFlags & 2) && st->getSrc(0)->reg.file == FILE_MEMORY_GLOBAL && rec->rel[0] && !wide)
       return false;
 
    // There's really no great place to put this in a generic manner. Seemingly
