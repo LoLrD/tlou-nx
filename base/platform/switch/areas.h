@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { AREAS = 64 };
+enum { AREAS = 256 };
 
 typedef struct {
     uint64_t start, end;
@@ -15,8 +15,10 @@ typedef struct {
 } Areas;
 
 static inline bool areas_add(Areas *areas, uint64_t start, uint64_t end) {
-    for (Area *area = areas->items; area < areas->items + areas->count; ++area) {
-        if (start < area->start || start > area->end) continue;
+    for (uint32_t k = 0; k < areas->count; ++k) {
+        Area *area = &areas->items[k];
+        if (end < area->start || start > area->end) continue;
+        if (start < area->start) __atomic_store_n(&area->start, start, __ATOMIC_RELEASE);
         if (end > area->end) __atomic_store_n(&area->end, end, __ATOMIC_RELEASE);
         return true;
     }
