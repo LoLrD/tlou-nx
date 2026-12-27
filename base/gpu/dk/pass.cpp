@@ -178,7 +178,10 @@ void pass_begin(const Pass &pass) {
     u32 call = call_add({.kind = CALL_PASS, .count = clears, .width = pass.width, .height = pass.height});
     for (const Target &color : pass.colors)
         if (color.image) hazards.image(color.image->marks, Use::Draw);
-    if (pass.depth.image) hazards.image(pass.depth.image->marks, Use::Draw);
+    if (pass.depth.image) {
+        bool depth_writes = pass.depth.clear || pass.depth_write || pass.stencil || !option(SET_READONLY_DEPTH);
+        hazards.image(pass.depth.image->marks, depth_writes ? Use::Draw : Use::Sample);
+    }
     hazards_place(false);
     call_waited(call);
     struct Targets {
