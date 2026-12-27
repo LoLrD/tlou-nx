@@ -16,6 +16,7 @@ build_library() {
 }
 library_is_new() {
   local stamp=out/shader/checked
-  [ -f out/shader/libgcn_recompiler.a ] && [ -f "$stamp" ] &&
+  [ -f "$stamp" ] || stamp=out/shader/libgcn_recompiler.a
+  [ -f out/shader/libgcn_recompiler.a ] && [ -f out/shader/gcn_build_id.h ] &&
     [ -z "$(find base/third_party/gcn-recompiler -type f -newer "$stamp" -print -quit)" ]
 }
