@@ -176,8 +176,14 @@ static inline __attribute__((always_inline)) void walk(const Surface *surface, c
     Macro m = macro_of(surface);
     u32 part_bytes = level->macro && mode.thickness == 1 && m.tile_bytes > m.split ? m.split : m.tile_bytes;
     u32 piece = level->macro ? least(part_bytes, 1 << INTERLEAVE_BITS) : m.tile_bytes, pieces = m.tile_bytes / piece;
-    u16 offsets[TILE * TILE];
-    for (u32 k = 0; k < TILE * TILE; ++k) offsets[k] = (u16)(element_index(&mode, surface->bits, k % TILE, k / TILE, slice) * bytes);
+    struct {
+        u16 base, delta;
+    } offsets[TILE * TILE];
+    for (u32 k = 0; k < TILE * TILE; ++k) {
+        u32 off = element_index(&mode, surface->bits, k % TILE, k / TILE, slice) * bytes;
+        offsets[k].base = (u16)(off / piece);
+        offsets[k].delta = (u16)(off % piece);
+    }
     for (u32 y = first; y < first + count; y += TILE) {
         for (u32 x = 0; x < level->columns; x += TILE) {
             u8 *bases[PIECES];
@@ -188,8 +194,8 @@ static inline __attribute__((always_inline)) void walk(const Surface *surface, c
             for (u32 v = 0; v < tall; ++v) {
                 u8 *line = linear + (y - first + v) * row + (u64)x * bytes;
                 for (u32 h = 0; h < wide; ++h) {
-                    u32 offset = offsets[v * TILE + h];
-                    u8 *at = bases[offset / piece] + offset % piece;
+                    u32 i = v * TILE + h;
+                    u8 *at = bases[offsets[i].base] + offsets[i].delta;
                     if (store) element_copy(at, line + h * bytes, bytes);
                     else element_copy(line + h * bytes, at, bytes);
                 }
