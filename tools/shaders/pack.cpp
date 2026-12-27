@@ -759,10 +759,18 @@ Fast pixels_code(const std::filesystem::path &folder, uint32_t stage, Made made,
     made.glsl = discards_first(made.glsl);
     Table table = Tables(made).find();
     if (!table.words) table.glsl = made.glsl;
-    Code best = compile_cached(folder, stage, table.glsl, Way::Wide), other = compile_cached(folder, stage, table.glsl, Way::Branches);
-    if (!best.ok || !other.ok) throw spirv_cross::CompilerError("the fast code: " + best.log + other.log);
-    if (registers_of(best.dksh) > std::max(CHEAP_REGISTERS, registers_of(other.dksh))) best = other;
-    if (scratch_of(best.dksh) > PACK_SCRATCH || best.dksh == plain) return {0, 1, 0, {}};
+    Code best = compile_cached(folder, stage, table.glsl, Way::Wide);
+    bool best_ok = best.ok && scratch_of(best.dksh) <= PACK_SCRATCH;
+    if (!best_ok || registers_of(best.dksh) > CHEAP_REGISTERS) {
+        Code other = compile_cached(folder, stage, table.glsl, Way::Branches);
+        bool other_ok = other.ok && scratch_of(other.dksh) <= PACK_SCRATCH;
+        if (!best_ok && !other_ok) {
+            if (!best.ok && !other.ok) throw spirv_cross::CompilerError("the fast code: " + best.log + other.log);
+            return {0, 1, 0, {}};
+        }
+        if (!best_ok || (other_ok && registers_of(best.dksh) > registers_of(other.dksh))) best = other;
+    }
+    if (best.dksh == plain) return {0, 1, 0, {}};
     return {best.name, 1, best.wide, table};
 }
 
