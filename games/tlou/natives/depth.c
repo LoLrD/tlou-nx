@@ -86,7 +86,7 @@ static bool solid(u64 part, u32 fade) {
 static u64 *choice_of(u64 part, u64 mesh, u32 fade) {
     u64 name = (part ^ mesh * 0x9E3779B97F4A7C15ull) * 0xBF58476D1CE4E5B9ull, key = name >> NAME_AT << (NAME_AT - FRAME_AT) | frame;
     name ^= name >> 32;
-    for (u64 at = name % CHOICES;; at = (at + 1) % CHOICES) {
+    for (u32 step = 0, at = (u32)(name % CHOICES); step < CHOICES; ++step, at = (at + 1) % CHOICES) {
         u64 have = __atomic_load_n(&choices[at], __ATOMIC_RELAXED);
         if ((have >> FRAME_AT & FRAMES) != frame) {
             u64 made = key << FRAME_AT | (solid(part, fade) && unseen_shown(mesh) ? JOINS : 0);
@@ -94,11 +94,12 @@ static u64 *choice_of(u64 part, u64 mesh, u32 fade) {
         }
         if (have >> FRAME_AT == key) return &choices[at];
     }
+    return NULL;
 }
 
 static bool joins(u64 part, u64 mesh, u32 fade, u64 mark) {
     u64 *choice = choice_of(part, mesh, fade);
-    if (!(__atomic_load_n(choice, __ATOMIC_RELAXED) & JOINS)) return false;
+    if (!choice || !(__atomic_load_n(choice, __ATOMIC_RELAXED) & JOINS)) return false;
     u64 before = __atomic_fetch_or(choice, mark, __ATOMIC_RELAXED);
     if (before & mark || mark == SHADED) return true;
     if (mark == LEFT) __atomic_fetch_add(&joined, 1, __ATOMIC_RELAXED);
