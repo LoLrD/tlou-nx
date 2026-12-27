@@ -16,6 +16,8 @@ if [ "$MOVIE_ENCODER" = auto ]; then
     MOVIE_ENCODER=videotoolbox
   elif command -v nvidia-smi > /dev/null 2>&1 && ffmpeg -hide_banner -encoders 2> /dev/null | grep -q ' h264_nvenc '; then
     MOVIE_ENCODER=nvenc
+  elif [ -e /dev/dri/renderD128 ] && ffmpeg -hide_banner -encoders 2> /dev/null | grep -q ' h264_vaapi '; then
+    MOVIE_ENCODER=vaapi
   else
     MOVIE_ENCODER=x264
   fi
@@ -23,8 +25,9 @@ fi
 case "$MOVIE_ENCODER" in
   videotoolbox) DECODE="-hwaccel videotoolbox" ENCODE="h264_videotoolbox" ;;
   nvenc) DECODE="" ENCODE="h264_nvenc -preset p4 -rc vbr -bf 0" ;;
+  vaapi) DECODE="-vaapi_device /dev/dri/renderD128" ENCODE="h264_vaapi -bf 0" ;;
   x264) DECODE="" ENCODE="libx264 -preset veryfast -threads ${THREADS:-4} -x264-params scenecut=0:weightp=0" ;;
-  *) echo "Unknown MOVIE_ENCODER=$MOVIE_ENCODER (use auto, x264, nvenc, videotoolbox)" >&2; exit 2 ;;
+  *) echo "Unknown MOVIE_ENCODER=$MOVIE_ENCODER (use auto, x264, nvenc, vaapi, videotoolbox)" >&2; exit 2 ;;
 esac
 
 size() { wc -c < "$1" | tr -d ' '; }
@@ -66,7 +69,9 @@ likeness() {
   local ref_vf="${4:-}"
   local ref_chain="[1:v]"
   [ -z "$ref_vf" ] || ref_chain="[1:v]${ref_vf},"
-  ffmpeg -nostdin -v info $DECODE -r 60 -f h264 -i "$1" $DECODE -r 60 -f h264 -i "$2" \
+  local ldec="$DECODE"
+  [ "$MOVIE_ENCODER" != vaapi ] || ldec=""
+  ffmpeg -nostdin -v info $ldec -r 60 -f h264 -i "$1" $ldec -r 60 -f h264 -i "$2" \
     -lavfi "[0:v]${pick}[x];${ref_chain}${pick}[y];[x][y]ssim" -frames:v 60 -f null - 2>&1 | grep -oE "All:[0-9.]+" | tail -1 | cut -d: -f2
 }
 
@@ -82,6 +87,9 @@ encode() {
   speed="${ticks%/*}/$((${ticks#*/} * 2))"
   bits="$(echo "$(size "$from") * 8 * $SHARE * ($speed) / 100 / $before" | bc)"
   vf="$(filters_for "$speed")"
+  if [ "$MOVIE_ENCODER" = vaapi ]; then
+    vf="${vf:+$vf,}format=nv12,hwupload"
+  fi
   [ -z "$vf" ] || vf_args=(-vf "$vf")
   nice -n 10 ffmpeg -nostdin -v error -y $DECODE -r "$speed" -f h264 -i "$from" ${vf_args[@]+"${vf_args[@]}"} -fps_mode passthrough \
     -c:v $ENCODE -b:v "$bits" -profile:v high -g 1000000 -bf 0 \
