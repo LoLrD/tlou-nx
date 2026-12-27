@@ -442,7 +442,8 @@ static void read_write_wait(ReadWrite *lock, bool (*try)(ReadWrite *)) {
     while (!try(lock)) {
         __atomic_add_fetch(&lock->waiters, 1, __ATOMIC_SEQ_CST);
         u32 seen = __atomic_load_n(&lock->state, __ATOMIC_SEQ_CST);
-        if (seen) host_wait(&lock->state, seen, HOST_FOREVER);
+        bool blocked = try == read_try ? (seen & WRITER) != 0 : seen != 0;
+        if (blocked) host_wait(&lock->state, seen, HOST_FOREVER);
         __atomic_sub_fetch(&lock->waiters, 1, __ATOMIC_SEQ_CST);
     }
 }
@@ -501,7 +502,10 @@ i32 IMPORT(sceKernelWaitSema)(Semaphore *semaphore, i32 need, u32 *us) {
         if (seen < (u32)need) host_wait(&semaphore->count, seen, us ? limit - spent : HOST_FOREVER);
         __atomic_sub_fetch(&semaphore->waiters, 1, __ATOMIC_SEQ_CST);
     }
-    if (us) *us = (u32)((limit - (host_now() - start)) / 1000);
+    if (us) {
+        u64 spent = host_now() - start;
+        *us = spent >= limit ? 0 : (u32)((limit - spent) / 1000);
+    }
     return 0;
 }
 i32 IMPORT(sceKernelSignalSema)(Semaphore *semaphore, i32 count) {
