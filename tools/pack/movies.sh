@@ -75,15 +75,16 @@ else
   pids=()
   seen=()
   cleanup() {
-    for pid in "${pids[@]}"; do
+    for pid in ${pids[@]+"${pids[@]}"}; do
       kill "$pid" 2> /dev/null || true
     done
+    exit 130
   }
   trap cleanup INT TERM
   for name in "$@"; do
     [ ! -e "$TO/$name" ] || continue
     dup=0
-    for prev in "${seen[@]}"; do
+    for prev in ${seen[@]+"${seen[@]}"}; do
       if [ "$prev" = "$name" ]; then dup=1; break; fi
     done
     [ "$dup" = 0 ] || continue
@@ -95,7 +96,7 @@ else
       pids=("${pids[@]:1}")
     fi
   done
-  for pid in "${pids[@]}"; do
+  for pid in ${pids[@]+"${pids[@]}"}; do
     wait "$pid" || true
   done
   trap - INT TERM
