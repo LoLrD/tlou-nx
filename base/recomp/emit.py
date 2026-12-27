@@ -1202,7 +1202,8 @@ def mask_bits(e: Emitter, ins: Instruction, name: str) -> list[str]:
     function = {"VMOVMSKPS": "v_mask32", "VMOVMSKPD": "v_mask64", "VPMOVMSKB": "v_mask8"}[name]
     parts = [f"{function}({e.vector(ins, 1, half)})" for half in e.halves(ins)]
     if len(parts) == 2:
-        parts[1] += f" << {4 if name == 'VMOVMSKPS' else 2}"
+        shift = {"VMOVMSKPS": 4, "VMOVMSKPD": 2, "VPMOVMSKB": 16}[name]
+        parts[1] += f" << {shift}"
     return [e.write(ins, 0, " | ".join(parts))]
 
 
