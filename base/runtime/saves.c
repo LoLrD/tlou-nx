@@ -92,7 +92,7 @@ _Static_assert(sizeof(MountResult) == 64, "mount result layout");
 
 typedef struct {
     char name[NAME];
-    bool staged;
+    bool staged, failed;
 } Slot;
 
 static Slot slots[SLOTS];
@@ -135,6 +135,7 @@ static bool save_stage(i32 slot) {
     folder_of(now, sizeof now, slots[slot].name, "");
     folder_of(part, sizeof part, slots[slot].name, PART);
     folder_remove(part);
+    slots[slot].failed = false;
     return slots[slot].staged = folder_exists(now) ? folder_copy(now, part) : !mkdir(part, 0755);
 }
 
@@ -143,8 +144,10 @@ static bool save_commit(i32 slot) {
     char part[1024], ready[1024];
     folder_of(part, sizeof part, slots[slot].name, PART);
     folder_of(ready, sizeof ready, slots[slot].name, READY);
+    bool failed = slots[slot].failed;
     slots[slot].staged = false;
-    if (measure_chosen()) return folder_remove(part), true;
+    slots[slot].failed = false;
+    if (failed || measure_chosen()) return folder_remove(part), !failed;
     folder_remove(ready);
     return folder_flush(part) && !rename(part, ready) && save_finish(slots[slot].name);
 }
@@ -176,17 +179,22 @@ void saves_start(void) {
     }
 }
 
-static void about_write(i32 slot, const SaveAbout *about) {
+static bool about_write(i32 slot, const SaveAbout *about) {
     char path[1024];
     slot_folder(path, sizeof path, slot, SYSTEM);
     mkdir(path, 0755);
     slot_folder(path, sizeof path, slot, ABOUT);
     FILE *file = fopen(path, "wb");
-    if (!file) stop("cannot write %s", path);
+    if (!file) {
+        slots[slot].failed = true;
+        return false;
+    }
     SaveAbout copy = *about;
     copy.time = time(NULL);
-    fwrite(&copy, sizeof copy, 1, file);
-    fclose(file);
+    bool ok = fwrite(&copy, sizeof copy, 1, file) == 1 && fflush(file) == 0;
+    if (fclose(file) != 0) ok = false;
+    if (!ok) slots[slot].failed = true;
+    return ok;
 }
 static FILE *about_open(const char *name, bool staged) {
     const char *places[] = {staged ? PART ABOUT : ABOUT, ".about"};
