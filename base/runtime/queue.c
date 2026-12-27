@@ -11,7 +11,7 @@ typedef struct {
 } Slot;
 
 struct Queue {
-    u32 lock, sequence;
+    u32 lock, sequence, waiters;
     Slot slots[SLOTS];
     char name[32];
 };
@@ -56,7 +56,7 @@ void queue_trigger(Queue *queue, u64 id, i16 filter, i64 data, const u64 *user) 
         __atomic_add_fetch(&queue->sequence, 1, __ATOMIC_SEQ_CST);
     }
     lock_give(&queue->lock);
-    if (slot) host_wake(&queue->sequence, true);
+    if (slot && __atomic_load_n(&queue->waiters, __ATOMIC_SEQ_CST)) host_wake(&queue->sequence, true);
 }
 
 static i32 collect(Queue *queue, GuestEvent *events, i32 count) {
@@ -88,7 +88,9 @@ i32 IMPORT(sceKernelWaitEqueue)(Queue *queue, GuestEvent *events, i32 count, i32
         if (found) return 0;
         u64 now = host_now();
         if (us && now >= end) return SCE_ERROR(GUEST_ETIMEDOUT);
-        host_wait(&queue->sequence, sequence, us ? end - now : HOST_FOREVER);
+        __atomic_add_fetch(&queue->waiters, 1, __ATOMIC_SEQ_CST);
+        if (__atomic_load_n(&queue->sequence, __ATOMIC_SEQ_CST) == sequence) host_wait(&queue->sequence, sequence, us ? end - now : HOST_FOREVER);
+        __atomic_sub_fetch(&queue->waiters, 1, __ATOMIC_SEQ_CST);
     }
 }
 i32 IMPORT(sceKernelGetEventId)(const GuestEvent *event) { return (i32)event->id; }
