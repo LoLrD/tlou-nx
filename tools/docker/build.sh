@@ -23,11 +23,15 @@ CARD="$SD/switch/$APP"
 ICONS="$WORK/icons"
 
 if [ -z "${JOBS:-}" ]; then
-  JOBS=$(( $(awk '/^MemTotal/ {print $2}' /proc/meminfo) / 2000000 ))
-  [ "$JOBS" -le "$(nproc)" ] || JOBS="$(nproc)"
+  JOBS="$(nproc)"
   [ "$JOBS" -ge 1 ] || JOBS=1
+  COMPILE_JOBS=$(( $(awk '/^MemTotal/ {print $2}' /proc/meminfo) / 2000000 ))
+  [ "$COMPILE_JOBS" -le "$JOBS" ] || COMPILE_JOBS="$JOBS"
+  [ "$COMPILE_JOBS" -ge 1 ] || COMPILE_JOBS=1
+else
+  COMPILE_JOBS="$JOBS"
 fi
-export JOBS
+export JOBS COMPILE_JOBS
 
 STEPS=(program pack sounds shaders link movies)
 declare -A TITLES=(
@@ -103,11 +107,24 @@ step() {
   STEP=$(( STEP + 1 ))
   before="$(killed)"
   until attempt "$name"; do
-    if [ "$JOBS" -gt 1 ] && out_of_memory "$name" "$before"; then
-      JOBS=$(( JOBS / 2 ))
-      before="$(killed)"
-      echo "The computer ran out of memory. Trying this step again, slower (JOBS=$JOBS)."
-      continue
+    if out_of_memory "$name" "$before"; then
+      if [ "$name" = program ] && [ "$COMPILE_JOBS" -gt 1 ]; then
+        COMPILE_JOBS=$(( COMPILE_JOBS / 2 ))
+        before="$(killed)"
+        echo "The computer ran out of memory. Trying this step again, slower (COMPILE_JOBS=$COMPILE_JOBS)."
+        continue
+      elif [ "$name" = shaders ] && { [ "$JOBS" -gt 1 ] || [ "$COMPILE_JOBS" -gt 1 ]; }; then
+        [ "$JOBS" -le 1 ] || JOBS=$(( JOBS / 2 ))
+        [ "$COMPILE_JOBS" -le 1 ] || COMPILE_JOBS=$(( COMPILE_JOBS / 2 ))
+        before="$(killed)"
+        echo "The computer ran out of memory. Trying this step again, slower (JOBS=$JOBS, COMPILE_JOBS=$COMPILE_JOBS)."
+        continue
+      elif [ "$name" != program ] && [ "$JOBS" -gt 1 ]; then
+        JOBS=$(( JOBS / 2 ))
+        before="$(killed)"
+        echo "The computer ran out of memory. Trying this step again, slower (JOBS=$JOBS)."
+        continue
+      fi
     fi
     tail -n 30 "$LOGS/$name.log" >&2
     printf '\nThis step failed: %s. The lines above are the end of its log, %s\n' "${TITLES[$name]}" "$LOGS_NAME/$name.log" >&2
@@ -134,7 +151,7 @@ use_clang() {
 
 program() {
   use_clang
-  GENERATE=1 TRANSLATORS="$(( JOBS < 3 ? JOBS : 3 ))" bash tools/mac/build.sh switch
+  JOBS="$COMPILE_JOBS" GENERATE=1 TRANSLATORS="$(( COMPILE_JOBS < 3 ? COMPILE_JOBS : 3 ))" bash tools/mac/build.sh switch
 }
 
 pack() {
@@ -150,7 +167,8 @@ shaders() {
   local edits="$GAME_FOLDER/scripts/smaller_textures.py"
   use_clang
   [ generated/edits.bin -nt "$edits" ] || python3 "$edits" --packed "$PACKED"
-  PACKERS="$JOBS" bash tools/shaders/pack.sh
+  local packers="$JOBS"
+  JOBS="$COMPILE_JOBS" PACKERS="$packers" bash tools/shaders/pack.sh
 }
 
 link() {
