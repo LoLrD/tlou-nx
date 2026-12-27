@@ -125,7 +125,10 @@ static i32 open_file(const char *path, i32 flags, bool posix) {
         errno = EIO;
     } else {
         struct stat about;
-        bool is_folder = !stat(real, &about) && S_ISDIR(about.st_mode);
+        int status = stat(real, &about);
+        bool immutable = !strncmp(path, "/app0/", 6) || !strncmp(path, "/hostapp/", 9);
+        bool missing = status < 0 && errno == ENOENT;
+        bool is_folder = !status && S_ISDIR(about.st_mode);
         if (is_folder) {
             folder = opendir(real);
             host = folder ? FOLDER_HANDLE(folder) : -1;
@@ -137,7 +140,8 @@ static i32 open_file(const char *path, i32 flags, bool posix) {
             if (flags & OPEN_TRUNCATE) wanted |= O_TRUNC;
             if (flags & OPEN_EXCLUSIVE) wanted |= O_EXCL;
             if (flags & OPEN_APPEND) wanted |= O_APPEND;
-            host = open(real, wanted, 0644);
+            if (missing && !writes && immutable) errno = ENOENT;
+            else host = open(real, wanted, 0644);
             if (host < 0 && errno == ENOENT && !(flags & 3)) {
                 strlcat(real, PACKED_SUFFIX, sizeof real);
                 host = open(real, O_RDONLY);
