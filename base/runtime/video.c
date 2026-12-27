@@ -27,7 +27,7 @@ static struct {
     i32 index;
     i64 argument;
 } pending[BUFFERS];
-static u32 guard, count, waiting, rate;
+static u32 guard, count, waiting, rate, event_lock;
 static u64 flips, labels[BUFFERS];
 
 u64 *video_labels(void) { return labels; }
@@ -92,7 +92,9 @@ static void refresh(void *unused) {
         if (!flipped) continue;
         due = next_due(due, tick);
         __atomic_add_fetch(&flips, 1, __ATOMIC_RELAXED);
+        lock_take(&event_lock);
         for (u32 k = 0; k < waiting; ++k) queue_trigger(waiters[k].queue, FLIP_EVENT, FILTER_VIDEO, argument << 16, NULL);
+        lock_give(&event_lock);
     }
 }
 
@@ -128,10 +130,35 @@ i32 IMPORT(sceVideoOutRegisterBuffers)(i32 handle, i32 start, const u64 *address
 }
 i32 IMPORT(sceVideoOutUnregisterBuffers)(i32 handle, i32 set) { return 0; }
 i32 IMPORT(sceVideoOutSetFlipRate)(i32 handle, i32 value) { return rate = (u32)value, 0; }
+void video_events_remove_queue(Queue *queue) {
+    lock_take(&event_lock);
+    for (u32 k = 0; k < waiting;) {
+        if (waiters[k].queue == queue) waiters[k] = waiters[--waiting];
+        else ++k;
+    }
+    lock_give(&event_lock);
+}
+
 i32 IMPORT(sceVideoOutAddFlipEvent)(Queue *queue, i32 handle, u64 user) {
-    waiters[waiting].queue = queue;
-    waiters[waiting++].user = user;
+    lock_take(&event_lock);
+    bool found = false;
+    for (u32 k = 0; k < waiting; ++k) {
+        if (waiters[k].queue == queue) {
+            waiters[k].user = user;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        if (waiting == WAITERS) {
+            lock_give(&event_lock);
+            stop("too many flip event waiters");
+        }
+        waiters[waiting].queue = queue;
+        waiters[waiting++].user = user;
+    }
     queue_add(queue, FLIP_EVENT, FILTER_VIDEO, user);
+    lock_give(&event_lock);
     return 0;
 }
 i32 IMPORT(sceVideoOutSubmitFlip)(i32 handle, i32 index, i32 mode, i64 argument) { return video_submit(index, argument); }

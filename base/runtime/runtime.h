@@ -73,6 +73,8 @@ Queue *queue_create(const char *name);
 void queue_add(Queue *queue, u64 id, i16 filter, u64 user);
 void queue_remove(Queue *queue, u64 id, i16 filter);
 void queue_trigger(Queue *queue, u64 id, i16 filter, i64 data, const u64 *user);
+void gpu_events_remove_queue(Queue *queue);
+void video_events_remove_queue(Queue *queue);
 
 i32 system_language(void);
 bool buttons_by_letter(void);
