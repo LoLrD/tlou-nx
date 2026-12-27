@@ -20,6 +20,8 @@ layout(binding = 2) uniform sampler2D _483;
 const int REACH = 12, LINE = 64;
 
 shared vec3 line[LINE + 2 * REACH + 1];
+const int N = REACH + 2;
+shared float w[N];
 
 void main()
 {
@@ -27,6 +29,11 @@ void main()
     int last = int(bitfieldExtract(constants_1.data[4u].z, 14, 14));
     line[lane] = texelFetch(_477, ivec2(across, max(REACH, at) - REACH), 0).xyz;
     if (lane <= 2 * REACH) line[LINE + lane] = texelFetch(_477, ivec2(across, min(last, at + LINE - REACH)), 0).xyz;
+    if (lane < N)
+    {
+        w[lane] = 0.0;
+        if (lane < weights.data.length()) w[lane] = weights.data[lane];
+    }
     barrier();
     if (at > last) return;
     ivec2 here = ivec2(across, at);
@@ -35,7 +42,7 @@ void main()
     float least = 0.0;
     if (steps > 0)
     {
-        float nearer = weights.data[steps], further = weights.data[steps + 1];
+        float nearer = w[steps], further = w[steps + 1];
         least = (further - nearer) * fract(radius) + nearer;
     }
     int middle = lane + REACH;
@@ -43,7 +50,7 @@ void main()
     vec3 color = total * line[middle];
     for (int k = 1; k <= steps; ++k)
     {
-        float weight = weights.data[k - 1] - least;
+        float weight = w[k - 1] - least;
         color = (line[middle - k] + line[middle + k]) * weight + color;
         total = 2.0 * weight + total;
     }
