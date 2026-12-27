@@ -28,7 +28,8 @@ if [ -z "${JOBS:-}" ]; then
   COMPILE_JOBS=$(( $(awk '/^MemTotal/ {print $2}' /proc/meminfo) / 2000000 ))
   [ "$COMPILE_JOBS" -le "$JOBS" ] || COMPILE_JOBS="$JOBS"
   [ "$COMPILE_JOBS" -ge 1 ] || COMPILE_JOBS=1
-else
+elif [ "${1:-}" != --step ] || [ -z "${COMPILE_JOBS:-}" ]; then
+  # A child step inherits both limits, including reductions after an OOM.
   COMPILE_JOBS="$JOBS"
 fi
 export JOBS COMPILE_JOBS
