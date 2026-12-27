@@ -109,8 +109,6 @@ void main()
     uint first = spans.data[vertex * 2u + 1u] >> 2u;
     uint last = first + min(spans.data[vertex * 2u], MOST_BONES);
     vec3 point = vec3(points.data[vertex * 3u], points.data[vertex * 3u + 1u], points.data[vertex * 3u + 2u]);
-    vec3 normal = vec3(normals.data[vertex * 3u], normals.data[vertex * 3u + 1u], normals.data[vertex * 3u + 2u]);
-    vec4 tangent = vec4(tangents.data[vertex * 4u], tangents.data[vertex * 4u + 1u], tangents.data[vertex * 4u + 2u], tangents.data[vertex * 4u + 3u]);
     uint word = weights.data[min(first, last - 1u)];
     uint row = (word >> 22u) * 12u;
     float weight = first < last ? float(word & 4194303u) * WEIGHT : 0.0;
@@ -129,6 +127,8 @@ void main()
         z = z_bone * weight + z;
         before = vec4(moved(x_bone_before, point), moved(y_bone_before, point), moved(z_bone_before, point), 1.0) * weight + before;
     }
+    vec3 normal = vec3(normals.data[vertex * 3u], normals.data[vertex * 3u + 1u], normals.data[vertex * 3u + 2u]);
+    vec4 tangent = vec4(tangents.data[vertex * 4u], tangents.data[vertex * 4u + 1u], tangents.data[vertex * 4u + 2u], tangents.data[vertex * 4u + 3u]);
     vec3 place = vec3(moved(x, point), moved(y, point), moved(z, point));
     keep(to, place);
     vec3 up = unit(vec3(across(x, normal), across(y, normal), across(z, normal)));
