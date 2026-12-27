@@ -78,7 +78,8 @@ The first build takes hours. You can stop it with Ctrl+C or turn the computer of
 When it says "Ready", the folder for the SD card is `out/sd/switch`. To put it on another disk, write a second folder after the
 first one: `./build.sh "/path/to/The Last of Us" "/path/to/another disk"`.
 
-The default build drops the highest texture mip levels to fit the Switch's memory and save space. For testing full textures,
+The default build drops the highest texture mip levels to fit the Switch's memory and save space. Allow about 25 GB in the
+result folder while packing, even though about 23 GB go on the card. For testing full textures,
 set the environment variable `KEEP_FULL_MIPS=1` (`$env:KEEP_FULL_MIPS = '1'` in PowerShell) and give the build a new result folder.
 Full textures take about 29 GB on the card and can exceed the Switch's memory. The build reuses an existing result folder in
 this mode only if it can confirm that the archives were packed with full mips.

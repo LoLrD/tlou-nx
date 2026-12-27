@@ -146,17 +146,20 @@ prepare_folders() {
 }
 
 check_mip_mode() {
-  local archive
+  local archives archive
   [ "${KEEP_FULL_MIPS:-0}" = 1 ] || return 0
-  [ ! -f "$PACKED/full-mips" ] || return 0
-  # Older builds could zero archives without leaving any marker in this folder.
-  archive="$(find "$PACKED" -name '*.psarc.lz4b' -print -quit)"
-  if [ -n "$archive" ]; then
-    echo "KEEP_FULL_MIPS=1 cannot reuse these packed archives: their upper mips may have been removed." >&2
-    echo "Pass a new result folder as the second argument to pack the original archives again." >&2
-    return 1
-  fi
-  touch "$PACKED/full-mips"
+  # Older builds could compact a folder without removing its full-mip marker.
+  # Check each archive against the sizes recorded when it was packed.
+  archives="$(find "$PACKED" -name '*.psarc.lz4b' -printf '%s %P\n')"
+  [ -n "$archives" ] || return 0
+  while IFS= read -r archive; do
+    if [ -f "$PACKED/zero-mips.done" ] || [ ! -f "$PACKED/full-mips" ] ||
+       ! grep -Fxq -- "$archive" "$PACKED/full-mips"; then
+      echo "KEEP_FULL_MIPS=1 cannot reuse these packed archives: their upper mips may have been removed." >&2
+      echo "Pass a new result folder as the second argument to pack the original archives again." >&2
+      return 1
+    fi
+  done <<< "$archives"
 }
 
 use_clang() {

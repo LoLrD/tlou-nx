@@ -34,6 +34,11 @@ find . -type f ! -name eboot.bin ! -name "$MOVIE_FILES" | sed 's#^\./##' | while
       [ -e "$PACKED/$file.lz4b" ] && continue
       "$PACK" "$file" "$PACKED/$file.part" "$THREADS"
       rm -f "$PACKED/zero-mips.done"
+      if [ "${KEEP_FULL_MIPS:-0}" = 1 ]; then
+        # Record before publishing so interruption cannot leave an unmarked archive.
+        bytes="$(wc -c < "$PACKED/$file.part")"
+        printf '%d %s\n' "$bytes" "$file.lz4b" >> "$PACKED/full-mips"
+      fi
       mv "$PACKED/$file.part" "$PACKED/$file.lz4b" ;;
     *) clone "$file" "$PACKED/$file" ;;
   esac

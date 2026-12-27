@@ -15,7 +15,7 @@ from image import PT_LOAD, PT_SCE_DYNLIBDATA, PT_SCE_RELRO, read_elf
 
 GB = 10 ** 9
 IMAGE_GB, WORK_GB, CARD_GB, MEMORY_GB = 5, 10, 23, 7
-FULL_MIPS_CARD_GB = 29
+FULL_MIPS_CARD_GB, COMPACT_WORK_GB = 29, 25
 SELF_MARKS, ELF_MARK = (b"O\x15=\x1d", b"T\x14\xf5\xee"), b"\x7fELF"
 EXECUTABLE = "eboot.bin"
 TOLD = 5
@@ -95,8 +95,15 @@ def room(needed: int, free: int) -> str:
 
 def space_problems(work: Path, out: Path) -> list[str]:
     docker = left(WORK_GB, work) + (0 if os.environ["IMAGE_READY"] == "1" else IMAGE_GB * GB)
-    card_gb = FULL_MIPS_CARD_GB if os.environ.get("KEEP_FULL_MIPS") == "1" else CARD_GB
-    card = left(card_gb, out / "sd")
+    full = os.environ.get("KEEP_FULL_MIPS") == "1"
+    packed = out / "sd" / "switch" / ABOUT["APP"] / "game"
+    if not full and not (packed / "zero-mips.done").is_file():
+        # Before compacting, all archives still contain full textures. Allow for
+        # one temporary replacement as well, even when reusing a full build.
+        largest = max((p.stat().st_size for p in packed.rglob("*.psarc.lz4b")), default=0)
+        card = max(left(COMPACT_WORK_GB, out / "sd"), largest)
+    else:
+        card = left(FULL_MIPS_CARD_GB if full else CARD_GB, out / "sd")
     docker_free = min(shutil.disk_usage(work).free, int(os.environ["DOCKER_FREE"]))
     card_free = shutil.disk_usage(out).free
     if os.environ["SAME_DISK"] == "1":
