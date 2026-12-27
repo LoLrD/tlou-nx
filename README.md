@@ -1,7 +1,5 @@
 # tlou-nx
 
-[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/lolrd)
-
 An unofficial native port of **The Last of Us Remastered** (PS4) to the first Nintendo Switch.
 
 It is not an emulator and not a video stream. The code of the game is turned into C on a computer once and compiled for the
