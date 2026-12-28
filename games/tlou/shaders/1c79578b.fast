@@ -20,6 +20,8 @@ layout(binding = 2) uniform sampler2D _477;
 const int REACH = 12, LINE = 64;
 
 shared vec3 line[LINE + 2 * REACH + 1];
+const int N = REACH + 1;
+shared float w[N];
 
 void main()
 {
@@ -27,6 +29,11 @@ void main()
     int last = int(constants_1.data[4u].z & 16383u);
     line[lane] = texelFetch(_471, ivec2(max(REACH, at) - REACH, across), 0).xyz;
     if (lane <= 2 * REACH) line[LINE + lane] = texelFetch(_471, ivec2(min(last, at + LINE - REACH), across), 0).xyz;
+    if (lane < N)
+    {
+        w[lane] = 0.0;
+        if (lane < weights.data.length()) w[lane] = weights.data[lane];
+    }
     barrier();
     ivec2 here = ivec2(at, across);
     float radius = min(float(REACH), max(texelFetch(_477, here, 0).x, texelFetch(_474, here >> 1, 0).x));
@@ -34,7 +41,7 @@ void main()
     float least = 0.0;
     if (steps > 0)
     {
-        float nearer = weights.data[steps - 1], further = weights.data[steps];
+        float nearer = w[steps - 1], further = w[steps];
         least = (further - nearer) * fract(radius) + nearer;
     }
     int middle = lane + REACH;
@@ -42,7 +49,7 @@ void main()
     vec3 color = total * line[middle];
     for (int k = 1; k <= steps; ++k)
     {
-        float weight = weights.data[k - 1] - least;
+        float weight = w[k - 1] - least;
         color = (line[middle - k] + line[middle + k]) * weight + color;
         total = 2.0 * weight + total;
     }
