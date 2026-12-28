@@ -95,17 +95,18 @@ double IMPORT(_Sin)(double a, u32 quarter) {
 float IMPORT(_FSinh)(float a, float scale) { return scale * sinhf(a); }
 float IMPORT(_FLog)(float a, i32 decimal) { return decimal > 0 ? log10f(a) : decimal < 0 ? log2f(a) : logf(a); }
 
-static u32 once_lock;
+static u32 once_lock, once_sequence;
 i32 IMPORT(__cxa_guard_acquire)(u8 *guard) {
     if (__atomic_load_n(guard, __ATOMIC_ACQUIRE)) return 0;
     for (;;) {
+        u32 seen = __atomic_load_n(&once_sequence, __ATOMIC_SEQ_CST);
         lock_take(&once_lock);
         bool done = guard[0], busy = guard[1];
         if (!done && !busy) guard[1] = 1;
         lock_give(&once_lock);
         if (done) return 0;
         if (!busy) return 1;
-        host_sleep(100000);
+        host_wait(&once_sequence, seen, HOST_FOREVER);
     }
 }
 void IMPORT(__cxa_guard_release)(u8 *guard) {
@@ -113,6 +114,8 @@ void IMPORT(__cxa_guard_release)(u8 *guard) {
     guard[1] = 0;
     __atomic_store_n(guard, 1, __ATOMIC_RELEASE);
     lock_give(&once_lock);
+    __atomic_add_fetch(&once_sequence, 1, __ATOMIC_SEQ_CST);
+    host_wake(&once_sequence, true);
 }
 i32 IMPORT(__cxa_atexit)(u64 function, u64 argument, u64 module) { return 0; }
 i32 IMPORT(atexit)(u64 function) { return 0; }
