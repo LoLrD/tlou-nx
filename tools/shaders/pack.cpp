@@ -1331,15 +1331,13 @@ void squeeze_all(std::vector<Piece> &pieces, const Bytes &dictionary, uint32_t p
     for (std::thread &thread : threads) thread.join();
 }
 
-void write(const std::filesystem::path &path, std::vector<Piece> &pieces, const Levels &levels, uint32_t parts) {
+void write(const std::filesystem::path &path, std::vector<Piece> &pieces, const Levels &levels, const Bytes &dictionary) {
     PackHead head = {PACK_MARK, sizeof(PackEntry), (uint32_t)pieces.size(), 0, 0, 0, {}, {}, scene_sizes[0], 0};
-    Bytes dictionary = Phrases(pieces).best(PACK_DICTIONARY);
     head.dictionary = (uint32_t)dictionary.size();
     snprintf(head.maker, sizeof head.maker, "%s-%08zx", gcn_shader_cache_id(), std::hash<std::string>{}(std::string(uam_version) + wide_version + bare_version + rest_version + shared_version + ordered_version) & 0xFFFFFFFF);
     for (size_t k = 0; k < levels.names.size(); ++k) snprintf(head.levels[k], sizeof head.levels[k], "%s", levels.names[k].c_str());
     uint64_t at = sizeof head + pieces.size() * sizeof(PackProgram) + dictionary.size();
     size_t good = 0;
-    squeeze_all(pieces, dictionary, parts);
     for (Piece &piece : pieces) {
         piece.about.at = at;
         piece.about.packed = (uint32_t)piece.packed.size();
@@ -1363,9 +1361,12 @@ void write(const std::filesystem::path &path, std::vector<Piece> &pieces, const 
 void join(const std::filesystem::path &folder, uint32_t parts, const Groups &groups, const Levels &levels, uint32_t near) {
     std::vector<Bytes> bodies;
     std::vector<Piece> pieces = pieces_of(folder, parts, groups, bodies);
-    write(folder / "all.bin", pieces, levels, parts);
+    bodies.clear();
+    const Bytes dictionary = Phrases(pieces).best(PACK_DICTIONARY);
+    squeeze_all(pieces, dictionary, parts);
+    write(folder / "all.bin", pieces, levels, dictionary);
     std::erase_if(pieces, [&](const Piece &piece) { return !piece.recorded && piece.about.levels && !(piece.about.levels & near); });
-    write(folder / "shaders.bin", pieces, levels, parts);
+    write(folder / "shaders.bin", pieces, levels, dictionary);
 }
 
 void tell_fresh(const std::filesystem::path &folder, uint32_t parts) {
