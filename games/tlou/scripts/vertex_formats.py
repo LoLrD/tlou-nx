@@ -187,8 +187,10 @@ def nothing() -> Formats:
     return Formats(defaultdict(set), defaultdict(set))
 
 
-def formats_in(pak: Pak) -> Formats:
-    effects, result = effects_of(pak), nothing()
+def formats_in(pak: Pak, effects: Effects | None = None) -> Formats:
+    if effects is None:
+        effects = effects_of(pak)
+    result = nothing()
     drawn = [pair for item in pak.items() if item.kind == "GEOMETRY_1" for pair in Geometry(pak, item.at, effects).layouts()]
     for techniques in effects.values():
         drawn += drawn_by_code(techniques)

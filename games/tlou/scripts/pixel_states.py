@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "tools" / "shaders")]
 
-from effects import Shader, Technique, effects_of
+from effects import Effects, Shader, Technique, effects_of
 from game import workers
 from pak import Pak
 from psarc import Archive
@@ -117,8 +117,9 @@ class Pixels:
     bound: dict[bytes, set[tuple[str, int]]] = field(default_factory=lambda: defaultdict(set))
     usual: dict[str, set[int]] = field(default_factory=lambda: defaultdict(set))
 
-    def add(self, pak: Pak, held: bool) -> None:
-        effects = effects_of(pak)
+    def add(self, pak: Pak, held: bool, effects: Effects | None = None) -> None:
+        if effects is None:
+            effects = effects_of(pak)
         for technique in (technique for techniques in effects.values() for technique in techniques if technique.pixel):
             shader = technique.pixel
             self.shaders[shader.code] = shader
