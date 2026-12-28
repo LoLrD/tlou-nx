@@ -48,7 +48,7 @@ struct alignas(64) Recent {
 static_assert(sizeof(Recent) == 64 && PAGES <= 1 << 20 && ALTERED <= 1 << 12);
 u32 altered[ALTERED];
 std::vector<Image *> stencilled;
-std::map<std::string, u32> stops;
+std::map<std::string, u32> writebacks;
 
 u32 slot_of(u64 address) { return (u32)((address >> 8 ^ address >> 20) % ALTERED); }
 void alter(u64 address) { ++altered[slot_of(address)], ++images_altered; }
@@ -294,7 +294,7 @@ std::string look_of(const Image *image) {
 
 void store(Image *image, const std::string &reader) {
     if (image->stored == image->order || !can_store(image)) return;
-    ++stops[look_of(image) + reader];
+    ++writebacks[look_of(image) + reader];
     image_read(image);
     leaving.finish(image->address, image->bytes);
     const Surface &surface = image->surface;
@@ -1051,8 +1051,8 @@ void images_print(void) {
     say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up, %llu of one pixel given to the game", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown, answers);
     if (cubes_torn) say("  a cube without six square faces was read as black %llu times, the last one at %llx", cubes_torn, cube_torn);
     std::vector<std::pair<u32, std::string>> list;
-    for (const auto &[text, count] : stops) list.push_back({count, text});
+    for (const auto &[text, count] : writebacks) list.push_back({count, text});
     std::sort(list.rbegin(), list.rend());
-    for (size_t k = 0; k < list.size() && k < SHOWN; ++k) say("  the GPU stopped %u times: %s", list[k].first, list[k].second.c_str());
-    stops.clear();
+    for (size_t k = 0; k < list.size() && k < SHOWN; ++k) say("  synchronous image writebacks: %u (%s)", list[k].first, list[k].second.c_str());
+    writebacks.clear();
 }
