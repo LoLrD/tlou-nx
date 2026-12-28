@@ -41,6 +41,7 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 | `MOVIES`, `MOVIE_FILES` | folder and pattern of the movies |
 
 `games/<name>/files.txt` lists the files of the dump the build needs, one line for each: its size and its path in the dump.
+For a file that only some discs have, put `?` after the size. The build checks its size if the file is present.
 
 `games/<name>/config` steers the translation:
 

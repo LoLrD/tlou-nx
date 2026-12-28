@@ -29,9 +29,10 @@ def discs_in(folder: Path) -> list[Path]:
     return [place for place in places if (place / EXECUTABLE).is_file()]
 
 
-def needed_files() -> dict[str, int]:
+def needed_files(disc: Path) -> dict[str, int]:
     lines = (GAME / "files.txt").read_text().splitlines()
-    return {name: int(size) for size, name in (line.split(" ", 1) for line in lines)}
+    return {name: int(size.removesuffix("?")) for size, name in (line.split(" ", 1) for line in lines)
+            if not size.endswith("?") or (disc / name).exists()}
 
 
 def folder_problems(folder: Path, discs: list[Path]) -> list[str]:
@@ -71,9 +72,9 @@ def executable_problems(path: Path) -> list[str]:
 
 
 def file_problems(disc: Path) -> list[str]:
-    needed = needed_files()
-    icons = [f'sce_sys/{ABOUT[name]}' for name in ("ICON", "RUSSIAN_ICON")]
-    missing = [name for name in (*needed, *icons) if not (disc / name).is_file()]
+    needed = needed_files(disc)
+    icon = f'sce_sys/{ABOUT["ICON"]}'
+    missing = [name for name in (*needed, icon) if not (disc / name).is_file()]
     cut = [name for name, size in needed.items() if name not in missing and (disc / name).stat().st_size != size]
     return [f"{what}: {', '.join(names[:TOLD])}{f' and {len(names) - TOLD} more' if len(names) > TOLD else ''}"
             for what, names in (("these files are missing", missing), ("these files have another size, copy them again", cut)) if names]
