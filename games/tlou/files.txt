@@ -59,7 +59,7 @@
 166477 build/ps4/main/paks.txt
 0 build/ps4/main/rulebook-audio-precache.txt
 1429531644 build/ps4/main/sound1/streams/speech/english-sp.psarc
-1471494348 build/ps4/main/sound1/streams/speech/russian-sp.psarc
+1471494348? build/ps4/main/sound1/streams/speech/russian-sp.psarc
 1037591497 build/ps4/main/sp-common.psarc
 156312 build/ps4/main/ss-audio-precache.txt
 940762320 build/ps4/main/world-bills-textures.psarc
