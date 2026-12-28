@@ -232,7 +232,7 @@ void pass_begin(const Pass &pass) {
         }
         if (about.clear_depth) dkCmdBufClearDepthStencil(to, true, about.far, about.stencil ? 255 : 0, about.mark);
     }, call);
-    state_known = false;
+    if (clears || attached_batch != batch_number) state_known = false;
     memcpy(attached, wished, sizeof attached);
     attached_batch = batch_number;
     attached_since = work_order;
