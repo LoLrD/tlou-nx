@@ -43,7 +43,7 @@ static struct {
     Queue *queue;
     u64 id;
 } waiters[WAITERS];
-static u32 waiter_count;
+static u32 waiter_count, event_lock;
 static GpuCounters counters;
 static struct {
     u32 operation, detail;
@@ -86,8 +86,19 @@ void gpu_print(void) {
 static u64 pair(const u32 *at) { return at[0] | (u64)at[1] << 32; }
 
 void gpu_event(u64 id) {
+    lock_take(&event_lock);
     for (u32 k = 0; k < waiter_count; ++k)
         if (waiters[k].id == id) queue_trigger(waiters[k].queue, id, FILTER_GRAPHICS, (i64)id, NULL);
+    lock_give(&event_lock);
+}
+
+void gpu_events_remove_queue(Queue *queue) {
+    lock_take(&event_lock);
+    for (u32 k = 0; k < waiter_count;) {
+        if (waiters[k].queue == queue) waiters[k] = waiters[--waiter_count];
+        else ++k;
+    }
+    lock_give(&event_lock);
 }
 
 static void samples_write(u64 at, u64 passed) {
@@ -566,10 +577,34 @@ void gpu_ring(u32 queue, u32 offset) {
 }
 
 i32 IMPORT(sceGnmAddEqEvent)(Queue *queue, u64 id, u64 user) {
+    lock_take(&event_lock);
+    bool found = false;
+    for (u32 k = 0; k < waiter_count; ++k) {
+        if (waiters[k].queue == queue && waiters[k].id == id) {
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        if (waiter_count == WAITERS) {
+            lock_give(&event_lock);
+            stop("too many GPU event waiters");
+        }
+        waiters[waiter_count].queue = queue;
+        waiters[waiter_count++].id = id;
+    }
     queue_add(queue, id, FILTER_GRAPHICS, user);
-    waiters[waiter_count].queue = queue;
-    waiters[waiter_count++].id = id;
+    lock_give(&event_lock);
     return 0;
 }
-i32 IMPORT(sceGnmDeleteEqEvent)(Queue *queue, u64 id) { return queue_remove(queue, id, FILTER_GRAPHICS), 0; }
+i32 IMPORT(sceGnmDeleteEqEvent)(Queue *queue, u64 id) {
+    lock_take(&event_lock);
+    for (u32 k = 0; k < waiter_count;) {
+        if (waiters[k].queue == queue && waiters[k].id == id) waiters[k] = waiters[--waiter_count];
+        else ++k;
+    }
+    queue_remove(queue, id, FILTER_GRAPHICS);
+    lock_give(&event_lock);
+    return 0;
+}
 i32 IMPORT(sceGnmGetEqEventType)(const GuestEvent *event) { return (i32)event->data; }

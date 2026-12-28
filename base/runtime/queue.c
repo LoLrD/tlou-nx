@@ -74,7 +74,12 @@ static i32 collect(Queue *queue, GuestEvent *events, i32 count) {
 }
 
 i32 IMPORT(sceKernelCreateEqueue)(Queue **out, const char *name) { return *out = queue_create(name), 0; }
-i32 IMPORT(sceKernelDeleteEqueue)(Queue *queue) { return free(queue), 0; }
+i32 IMPORT(sceKernelDeleteEqueue)(Queue *queue) {
+    gpu_events_remove_queue(queue);
+    video_events_remove_queue(queue);
+    free(queue);
+    return 0;
+}
 i32 IMPORT(sceKernelAddUserEvent)(Queue *queue, i32 id) { return queue_add(queue, (u64)id, FILTER_USER, 0), 0; }
 i32 IMPORT(sceKernelDeleteUserEvent)(Queue *queue, i32 id) { return queue_remove(queue, (u64)id, FILTER_USER), 0; }
 i32 IMPORT(sceKernelTriggerUserEvent)(Queue *queue, i32 id, u64 user) { return queue_trigger(queue, (u64)id, FILTER_USER, 0, &user), 0; }
