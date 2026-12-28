@@ -52,9 +52,11 @@ void state_send(DkCmdBuf to, const State &state, u32 changed) {
     if (changed & 4) {
         dkCmdBufBindColorState(to, &state.color);
         dkCmdBufBindColorWriteState(to, &state.writes);
-        dkCmdBufBindBlendStates(to, 0, state.blends, 8);
-        alpha_factors_send(to, state);
-        dkCmdBufSetBlendConst(to, state.constants[0], state.constants[1], state.constants[2], state.constants[3]);
+        if (state.color.blendEnableMask) {
+            dkCmdBufBindBlendStates(to, 0, state.blends, 8);
+            alpha_factors_send(to, state);
+            dkCmdBufSetBlendConst(to, state.constants[0], state.constants[1], state.constants[2], state.constants[3]);
+        }
     }
     if (changed & 8) {
         dkCmdBufSetStencil(to, DkFace_Front, state.marks[0][0], state.marks[0][1], state.marks[0][2]);
