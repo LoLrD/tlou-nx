@@ -68,7 +68,14 @@ static void filter_pass(Filter *f, const float *out, u32 count, u32 step) {
 static void voices_filter(u64 filters, const float *in, float *out, u32 count, u32 step) {
     Filter *stages[STAGES];
     for (u32 k = 0; k < STAGES; ++k) stages[k] = (Filter *)(filters + k * STAGE);
-    for (u32 k = 0; k < STAGES;) {
+    u32 first = 0;
+    if (in != out && count >= 2 && !(count & 1)) {
+        while (first + 1 < STAGES && !works(stages[first])) {
+            filter_pass(stages[first], in, count, step);
+            ++first;
+        }
+    }
+    for (u32 k = first; k < STAGES;) {
         if (in == out && !works(stages[k])) {
             filter_pass(stages[k++], out, count, step);
         } else if (k + 1 < STAGES && works(stages[k + 1])) {
@@ -83,7 +90,7 @@ static void voices_filter(u64 filters, const float *in, float *out, u32 count, u
 
 GUEST Ret f_0da0430(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     const u32p *from = (const u32p *)rsi, *to = (const u32p *)rdx;
-    if (!option(SET_JOINED_FILTERS) || from[2] <= PLAIN || to[2] <= PLAIN || !from[1] || !to[1]) return f_0da0430_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
+    if (!option(SET_JOINED_FILTERS) || from[2] <= PLAIN || to[2] <= PLAIN || !from[1] || !to[1] || to[0] < 2 || (to[0] & 1)) return f_0da0430_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     const float *in = *(const float *const *)(rsi + 0x40);
     float *out = *(float *const *)(rdx + 0x40);
     u32 count = to[0], voices = from[8], step = voices > LANES ? 2 * LANES : LANES;
