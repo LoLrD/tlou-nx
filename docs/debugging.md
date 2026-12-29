@@ -16,7 +16,7 @@ The game prints its own checks: look for `ASSERTION`. The base adds `STOP`, `CRA
 | --- | --- | --- |
 | Before any build goes on the console | `tools/stand/check.sh FOLDER` | the last line: YES or NO, the reasons are above it |
 | The game closed, `CRASH` in the journal | `tools/switch/console.sh log`, then `crash.py` with the ELF of that build | the first functions with names |
-| The game closed, `the GPU stopped` in the journal | `console.sh log`, then `stopped.py`, see [When the GPU stops](#when-the-gpu-stops) | lines with `WRONG`, calls with `>` |
+| The game closed, `the GPU stopped:` in the journal | `console.sh log`, then `stopped.py`, see [When the GPU stops](#when-the-gpu-stops) | lines with `WRONG`, calls with `>` |
 | The game closed, `STOP` in the journal | nothing more | the text after `STOP`, it is the reason |
 | `STOP: shader … is not readable` | `tools/stand/same_translator.py ELF shaders.bin all.bin` | which of the two is old and what to run |
 | It froze, the journal goes on | `console.sh log` | threads at the end, `data waits`, jobs that do not move |
@@ -117,6 +117,10 @@ To look inside, put the address in `config/replaced.txt` and write the function 
 `f_0123456_original`.
 
 ## When the GPU stops
+
+`synchronous image writebacks: N` (formerly `the GPU stopped N times`) counts how often the renderer waited for the GPU
+and copied an image back to game memory since the previous report. These waits can cost frame time. The count alone
+does not indicate a GPU fault.
 
 The journal ends with `the GPU stopped: …`. The first words are the reason, from the number the system gives:
 
