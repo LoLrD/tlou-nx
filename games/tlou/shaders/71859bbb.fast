@@ -74,6 +74,12 @@ layout(binding = 2) uniform sampler2D _1694;
 shared uint shared_mem_u32[2176];
 
 
+uvec2 mergeDepth(uvec2 bounds, uint peer)
+{
+    uvec2 other = readInvocationARB(bounds, peer);
+    return uvec2(min(bounds.x, other.x), max(bounds.y, other.y));
+}
+
 void main()
 {
     uint _128 = constants_1.data[0u].x;
@@ -317,8 +323,21 @@ void main()
     }
     memoryBarrierShared();
     barrier();
-    uint _845 = atomicMin(shared_mem_u32[4096u >> 2u], _286);
-    uint _848 = atomicMax(shared_mem_u32[4100u >> 2u], _286);
+    // UAM lowers a varying readInvocationARB index to Maxwell SHFL.IDX.
+    // All eight warps are full here. Keep the original unsigned depth bits
+    // and let the atomics include the seeded bounds, even for NaNs.
+    uint lane = gl_SubgroupInvocationID;
+    uvec2 bounds = uvec2(_286);
+    bounds = mergeDepth(bounds, lane ^ 16u);
+    bounds = mergeDepth(bounds, lane ^ 8u);
+    bounds = mergeDepth(bounds, lane ^ 4u);
+    bounds = mergeDepth(bounds, lane ^ 2u);
+    bounds = mergeDepth(bounds, lane ^ 1u);
+    if (lane == 0u)
+    {
+        atomicMin(shared_mem_u32[4096u >> 2u], bounds.x);
+        atomicMax(shared_mem_u32[4100u >> 2u], bounds.y);
+    }
     memoryBarrierShared();
     barrier();
     subgroupMemoryBarrierShared();
