@@ -11,6 +11,7 @@ SKIPPED = {"third_party", "__pycache__"}
 SOURCES = {".c", ".cpp", ".h", ".hpp", ".mm", ".s", ".S", ".py", ".sh", ".cmake", ".txt"}
 NAMED = ("TITLE", "TITLE_08", "DISC", "PROGRAM", "APP")
 FUNCTIONS = re.compile(r"\b(?:f_|sub_)(?:0x)?[0-9a-f]{5,}\b", re.I)
+TRANSLATED, NAMES_MOST = re.compile(r"\b_\d{2,}\b"), 10
 NUMBERS = re.compile(r"\b0x([0-9a-f]{5,16})(?:u|ull|ul)?\b", re.I)
 
 
@@ -33,6 +34,12 @@ def files() -> list[Path]:
             if path.is_file() and (path.suffix in SOURCES or not path.suffix) and not SKIPPED & set(path.parts)]
 
 
+def translations(games: list[Path]) -> list[str]:
+    texts = {path: set(TRANSLATED.findall(path.read_text())) for game in games for path in sorted((game / "shaders").glob("*"))}
+    return [f"{path.relative_to(ROOT)}: {len(names)} names like {min(names)}, it is a translated shader of the game and must not be kept"
+            for path, names in texts.items() if len(names) > NAMES_MOST]
+
+
 def main() -> int:
     games = sorted(path.parent for path in (ROOT / "games").glob("*/game.env"))
     names = re.compile(r"cusa\d{5}|(?<![a-z])(?:" + "|".join(re.escape(name) for game in games for name in names_of(game)) + ")", re.I)
@@ -44,7 +51,9 @@ def main() -> int:
             if names.search(line) or FUNCTIONS.search(line) or any(int(text, 16) in known for text in NUMBERS.findall(line)):
                 found.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()[:120]}")
     print("\n".join(found) if found else f"base and tools name no game: {len(shaders)} shaders and {len(starts)} functions looked for")
-    return bool(found) | check_natives.main()
+    kept = translations(games)
+    print("\n".join(kept) if kept else "no shader in games is a translation")
+    return bool(found) | bool(kept) | check_natives.main()
 
 
 if __name__ == "__main__":
