@@ -35,7 +35,7 @@ struct View {
 };
 
 struct Image {
-    u64 address, bytes, print, checked, order, seen, stored, answered;
+    u64 address, bytes, print, checked, order, seen, stored, owed, answered;
     Surface surface;
     Level levels[MAX_LEVELS];
     MTLPixelFormat format;

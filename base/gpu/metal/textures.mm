@@ -229,6 +229,12 @@ void clean(void) {
     if (full) cleaned = frame_number + 1 - CLEAN_FRAMES;
 }
 
+void leave_out(Image *source, const Image *reader) {
+    if (source->stored == source->order || !can_store(source)) return;
+    source->owed = source->order;
+    reason("left out", reader, source);
+}
+
 void refresh(Image *image, Access access) {
     image->used = frame_number;
     if (access == READ && touched_last(image->address, image->bytes) > MAX(image->order, image->seen)) {
@@ -239,13 +245,16 @@ void refresh(Image *image, Access access) {
         bool whole = newest && newest->address <= image->address && newest->address + newest->bytes >= image->address + image->bytes;
         image->seen = work_order;
         if (newest && (!image->on_gpu || whole)) {
-            reason("read", image, newest);
             if (newest->order > image->filled) image->filled = 0;
-            store(newest);
+            if (ways.filled && image->filled && newest->stale) leave_out(newest, image);
+            else reason("read", image, newest), store(newest);
             return load(image);
         }
     }
-    if (image->stale) return reason("GPU wrote", image, nullptr), load(image);
+    if (image->stale) {
+        if (image->owed == image->order) reason("needed after all", image, nullptr), store(image);
+        return reason("GPU wrote", image, nullptr), load(image);
+    }
     if (image->checked == frame_number) return;
     image->checked = frame_number;
     if (image->answered) {
@@ -572,6 +581,11 @@ id<MTLTexture> target_view(const Place &place, MTLPixelFormat format, u32 layer)
     return view(image, {format, MTLTextureType2D, place.level, 1, MIN(layer, image->surface.layers - 1), 1, 0x7654, nil});
 }
 
+static bool starts_clean(const AmdGpu::ColorBuffer &target, const Image *image) {
+    const Surface &surface = image->surface;
+    return !surface.volume && surface.levels == 1 && surface.layers == 1 && target.info.fast_clear && target.CmaskAddress() && meta_waiting(target.CmaskAddress(), 1);
+}
+
 Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
     DataFormat data = target.GetDataFmt();
     MTLPixelFormat format = color_format(data, target.GetNumberFmt());
@@ -586,7 +600,9 @@ Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
     surface.bits = format_bits((u32)data);
     surface.tile_mode = (u32)target.GetTileMode();
     Place place = find(target.Address(), surface, format, false, false, WRITE);
-    if (place.image) refresh(place.image, WRITE);
+    if (!place.image) return place;
+    if (starts_clean(target, place.image)) place.image->owed = 0;
+    refresh(place.image, WRITE);
     return place;
 }
 

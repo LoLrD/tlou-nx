@@ -31,7 +31,7 @@ std::unordered_map<u64, u32> samplers;
 std::unordered_set<u64> loose;
 u32 nothing[4][2];
 DkImage empty[4];
-u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, scene_began, cubes_torn, cube_torn, answers;
+u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, scene_began, cubes_torn, cube_torn, answers, needed, spared_since;
 u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
@@ -50,7 +50,7 @@ struct alignas(64) Recent {
 static_assert(sizeof(Recent) == 64 && PAGES <= 1 << 20 && ALTERED <= 1 << 12);
 u32 altered[ALTERED];
 std::vector<Image *> stencilled;
-std::map<std::string, u32> writebacks;
+std::map<std::string, u32> writebacks, spared;
 
 u32 slot_of(u64 address) { return (u32)((address >> 8 ^ address >> 20) % ALTERED); }
 void alter(u64 address) { ++altered[slot_of(address)], ++images_altered; }
@@ -340,6 +340,7 @@ std::string look_of(const Image *image) {
 
 void store(Image *image, const std::string &reader) {
     if (image->stored == image->order || !can_store(image)) return;
+    needed += image->owed == image->order;
     ++writebacks[look_of(image) + reader];
     image_read(image);
     leaving.finish(image->address, image->bytes);
@@ -505,6 +506,12 @@ void clean(void) {
     if (full) cleaned = frame_number + 1 - CLEAN_FRAMES;
 }
 
+void leave_out(Image *source, const Image *reader) {
+    if (source->stored == source->order || !can_store(source)) return;
+    source->owed = source->order;
+    ++spared[look_of(source) + " is read as " + look_of(reader)];
+}
+
 void refresh(Image *image, Access access) {
     image->used = frame_number;
     if (access == READ && touched_last(image->address, image->bytes) > std::max(image->order, image->seen)) {
@@ -516,11 +523,15 @@ void refresh(Image *image, Access access) {
         image->seen = work_order;
         if (newest && (!image->on_gpu || whole)) {
             if (newest->order > image->filled) image->filled = 0;
-            store(newest, " is read as " + look_of(image));
+            if (ways.filled && image->filled && newest->stale) leave_out(newest, image);
+            else store(newest, " is read as " + look_of(image));
             return load(image);
         }
     }
-    if (image->stale) return load(image);
+    if (image->stale) {
+        if (image->owed == image->order) store(image, " is needed after all");
+        return load(image);
+    }
     if (image->checked == frame_number) return;
     image->checked = frame_number;
     if (image->answered) {
@@ -947,6 +958,11 @@ DkImageView target_view(const Place &place, DkImageFormat format, u32 layer) {
     return about;
 }
 
+static bool starts_clean(const AmdGpu::ColorBuffer &target, const Image *image) {
+    const Surface &surface = image->surface;
+    return !surface.volume && surface.levels == 1 && surface.layers == 1 && target.info.fast_clear && target.CmaskAddress() && meta_waiting(target.CmaskAddress(), 1);
+}
+
 Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
     DataFormat data = target.GetDataFmt();
     DkImageFormat format = color_format(data, target.GetNumberFmt());
@@ -961,7 +977,9 @@ Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
     surface.bits = format_bits((u32)data);
     surface.tile_mode = (u32)target.GetTileMode();
     Place place = find(target.Address(), surface, format, false, false, DRAW);
-    if (place.image) refresh(place.image, WRITE);
+    if (!place.image) return place;
+    if (starts_clean(target, place.image)) place.image->owed = 0;
+    refresh(place.image, WRITE);
     return place;
 }
 
@@ -1196,6 +1214,14 @@ void images_spare(void) {
     std::for_each(kept, idle.end(), [](Image *image) { store(image, " leaves"), retire(image); });
 }
 
+static void spared_print(void) {
+    double frames = (double)(frame_number - spared_since);
+    for (const auto &[text, count] : spared) say("  image writebacks left out: %.2f a frame (%s)", count / frames, text.c_str());
+    if (needed) say("  image writebacks left out and needed after all: %llu", needed);
+    spared.clear();
+    spared_since = frame_number;
+}
+
 void images_print(void) {
     if (squeezing()) squeezed_print();
     if (checks_pictures()) say("pictures checked: %llu, %llu differed from the memory of the game", pictures_checked, pictures_differ);
@@ -1208,4 +1234,5 @@ void images_print(void) {
     std::sort(list.rbegin(), list.rend());
     for (size_t k = 0; k < list.size() && k < SHOWN; ++k) say("  synchronous image writebacks: %u (%s)", list[k].first, list[k].second.c_str());
     writebacks.clear();
+    spared_print();
 }

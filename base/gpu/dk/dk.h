@@ -67,7 +67,7 @@ struct alignas(64) Image {
     Surface surface;
     u32 skipped;
     std::vector<View> views;
-    u64 stored, answered, stencil, twin, filled, htile;
+    u64 stored, owed, answered, stencil, twin, filled, htile;
     Room room;
     u64 blank_slices;
     u32 fill;
