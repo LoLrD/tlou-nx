@@ -31,9 +31,10 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 
 | Line | Meaning |
 | --- | --- |
-| `TITLE`, `RUSSIAN_TITLE`, `ICON`, `RUSSIAN_ICON` | names and pictures of the program on the HOME menu, pictures from `sce_sys` |
+| `TITLE`, `ICON`, `TITLE_08` and the like | names and pictures of the program on the HOME menu, pictures from `sce_sys`. `TITLE` is the English name. The other languages come from the disc, `TITLE_08` and the like put another name in the place of the one on the disc, the number is the one the PS4 gives to the language |
 | `AUTHOR`, `VERSION` | shown for the NRO |
 | `DISC`, `DATA` | folder of the disc and the folder it lies in |
+| `DISCS`, `SPEECH` | numbers of the discs the program knows, and the folder of the speech, one archive for every language |
 | `UPDATE`, `EXECUTABLE_SUMS` | version of the update and the sums of the programs that fit, `build.sh` checks the dump of the player with them. A sum is of the segments of `eboot.bin`, not of the file, `program_sum` in `tools/docker/game_folder.py` counts it: dumps in different wrappers have the same one |
 | `APP` | name of the NRO and of its folder in `/switch` on the card |
 | `PROGRAM` | program ID of the forwarder, `01…000`, not used by anything else |
@@ -41,7 +42,7 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 | `MOVIES`, `MOVIE_FILES` | folder and pattern of the movies |
 
 `games/<name>/files.txt` lists the files of the dump the build needs, one line for each: its size and its path in the dump.
-For a file that only some discs have, put `?` after the size. The build checks its size if the file is present.
+Archives are checked against the table in their own head, and movies of another size only get a note, because the same game can come on several discs. Leave out what is not on every disc, like the speech.
 
 `games/<name>/config` steers the translation:
 
@@ -64,6 +65,7 @@ For a file that only some discs have, put `?` after the size. The build checks i
 | `game_memory_print` | how full the game's own memory pools are, printed after the `memory:` line |
 | `game_layers` | how many layers the array of depth at this address has, 1 when it is not an array: the port makes all of them at once |
 | `game_settings`, `setting_groups`, `game_items` | usual values of settings for this game; settings gathered into steps; its own entries in the menu |
+| `game_chunk_here` | whether a part of the game is there: games ask it before they take the speech of a language, and a disc does not have all of them |
 | `game_accepts_by_circle` | whether circle or cross confirms in the menus of the game, called at every look at the controller; games keep such a mark for the PS4 of Japan |
 | `game_icons`, `game_icon_count` | the pictures where the game keeps the signs of the buttons: a print of the first level, cells, kind |
 | `shader_edits` | single words of the game's shaders to change by hash, for the Mac and for `tools/shaders/pack.sh` |
@@ -177,7 +179,9 @@ which `pack.sh` checks. Compare it with the original on made-up inputs before tr
 `pack.sh` reads the code of every program it packs, `tools/shaders/program_check.h`, and stops at two mistakes of the compiler. A program
 without a way out has no `EXIT` or jumps to its own first word, which is where a block the compiler lost seems to be: the GPU would never
 leave it. A program that reads a predicate sooner than 13 clocks after it was set takes the old one. The message names the shader and its
-file in `cache`. After a change of the compiler raise `uam_version` in `pack.cpp`, or the old code comes out of `cache`.
+file in `cache`. A program in `cache` that fails the check is compiled again. When a change of the compiler
+gives other code for good programs, raise the version of their kind in `pack.cpp`, or the old code comes out of `cache`: everybody
+compiles that kind again.
 
 `<hash>.fast` in the same folder replaces only the fast code of a shader, and `fast_compute` off brings the translation back. It is
 worth writing for a shader that emulates a group of 64 lanes with barriers inside its loops. The text writes red, green, blue and
