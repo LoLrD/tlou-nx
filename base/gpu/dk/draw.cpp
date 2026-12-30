@@ -195,7 +195,9 @@ void render_draw(const GpuState *state, const Draw *draw) {
     static Bound bounds[2];
     bool pixels = registers.ps_program.Address<u64>() != 0;
     stages[1].shader = nullptr;
-    if (!shader_prepare(state, GCN_HW_VS, &stages[0]) || (pixels && !shader_prepare(state, GCN_HW_PS, &stages[1]))) return clears_only(pass), void(++skipped[SKIP_SHADER]);
+    bool ready = shader_prepare(state, GCN_HW_VS, &stages[0]);
+    if (pixels) ready &= shader_prepare(state, GCN_HW_PS, &stages[1]);
+    if (!ready) return clears_only(pass), void(++skipped[SKIP_SHADER]);
     if (stages[1].shader && stages[1].shader->pack->idle) stages[1].shader = nullptr;
     u32 bits = (pass.depth_write || pass.depth.clear ? Loaned::DEPTH : 0) | stencil_written(registers);
     if (pass.depth.image && bits) depth_written(pass.depth.image, bits);

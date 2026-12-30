@@ -375,7 +375,9 @@ void render_draw(const GpuState *state, const Draw *draw) {
         if (!draw->indirect && !draw->count) return clears_only(pass), void(++skipped[SKIP_EMPTY]);
         Stage stages[2] = {};
         bool pixels = registers.ps_program.Address<u64>() != 0;
-        if (!shader_prepare(state, GCN_HW_VS, &stages[0]) || (pixels && !shader_prepare(state, GCN_HW_PS, &stages[1]))) return clears_only(pass), void(++skipped[SKIP_SHADER]);
+        bool ready = shader_prepare(state, GCN_HW_VS, &stages[0]);
+        if (pixels) ready &= shader_prepare(state, GCN_HW_PS, &stages[1]);
+        if (!ready) return clears_only(pass), void(++skipped[SKIP_SHADER]);
         Bound bounds[2] = {};
         for (u32 k = 0; k < 2; ++k)
             if (stages[k].shader) textures_prepare(stages[k], bounds[k]);
