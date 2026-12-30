@@ -6,8 +6,8 @@ It is not an emulator and not a video stream. The code of the game is turned int
 Switch like any other program, so the console runs the game itself. The picture is drawn by the GPU of the Switch through deko3d.
 
 > [!WARNING]
-> **Work in progress.** Only the prologue and the beginning of Boston have been played on a real console. Expect crashes, wrong
-> pictures and slow moments, and keep more than one save.
+> **Work in progress.** Players have got as far as Tommy's dam on a real console, nobody has finished the story yet. Expect crashes,
+> wrong pictures and slow moments, and keep more than one save.
 
 **There are no files of the game here, and there is no ready program to download.** You need your own copy of the game, and you
 build the program from it yourself.
@@ -28,7 +28,8 @@ The scene is drawn a little smaller than the screen and sharpened to 720p. Text,
 
 ## What works
 
-- The prologue and the beginning of Boston, played through on a real console.
+- The story up to Tommy's dam, as far as players have told us.
+- Sleep and the HOME menu.
 - Saves, movies, sound.
 - The buttons of the Switch in the hints of the game, vibration, aiming by turning the console.
 - A settings menu of its own over the game.
@@ -37,7 +38,7 @@ The scene is drawn a little smaller than the screen and sharpened to 720p. Text,
 
 - **The rest of the story.** Nobody has played it through on the console yet.
 - **TV mode.** Everything was tried and measured in handheld mode only.
-- Factions, the online part of the game, and the store. They are not planned, and the port takes them out of the menu of the game.
+- Factions, the online part of the game, and the store. They are not planned for now, and the port takes them out of the menu of the game.
 
 It is an early version. There can be mistakes in the picture, errors in the game and crashes, more of them in the places nobody has
 played on the console yet.
@@ -66,8 +67,8 @@ Linux and macOS:
 
 It takes hours the first time, and goes on from where it was if you stop it. Then copy `out/sd/switch` to the card.
 
-This command is new and **not run from start to finish yet**. If it stops on your computer, please open an issue with its last lines
-and your system. All of it, the icon for the HOME menu and the steps for developers: **[docs/building.md](docs/building.md)**.
+People have built the port with it on Windows, Linux and a Steam Deck. If it stops on your computer, please open an issue with its last
+lines and your system. All of it, the icon for the HOME menu and the steps for developers: **[docs/building.md](docs/building.md)**.
 
 ## Settings
 
