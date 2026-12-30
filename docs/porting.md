@@ -63,6 +63,7 @@ beside it. The executable is the one of a decrypted dump, still in its SELF wrap
 | `game_memory_print` | how full the game's own memory pools are, printed after the `memory:` line |
 | `game_layers` | how many layers the array of depth at this address has, 1 when it is not an array: the port makes all of them at once |
 | `game_settings`, `setting_groups`, `game_items` | usual values of settings for this game; settings gathered into steps; its own entries in the menu |
+| `game_accepts_by_circle` | whether circle or cross confirms in the menus of the game, called at every look at the controller; games keep such a mark for the PS4 of Japan |
 | `game_icons`, `game_icon_count` | the pictures where the game keeps the signs of the buttons: a print of the first level, cells, kind |
 | `shader_edits` | single words of the game's shaders to change by hash, for the Mac and for `tools/shaders/pack.sh` |
 | `gpu_shader_copies`, `gpu_shader_fills` | shaders that only copy a buffer or fill it with one value |

@@ -78,6 +78,7 @@ void video_events_remove_queue(Queue *queue);
 
 i32 system_language(void);
 bool buttons_by_letter(void);
+void game_accepts_by_circle(bool circle);
 bool input_turned(float *left, float *up);
 void game_patch(u8 *image);
 const u8 *game_image(void);

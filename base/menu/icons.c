@@ -15,8 +15,8 @@ static const struct {
     u16 letter;
     float size;
 } signs[] = {
-    [ICON_CROSS] = {0xE005, 96},
-    [ICON_CIRCLE] = {0xE007, 96},
+    [ICON_CROSS] = {0xE007, 96},
+    [ICON_CIRCLE] = {0xE005, 96},
     [ICON_SQUARE] = {0xE01B, 96},
     [ICON_TRIANGLE] = {0xE019, 96},
     [ICON_L1] = {0xE00B, 96},

@@ -21,7 +21,7 @@ const MenuItem base_items[] = {
      {"How fast the aim follows the movement.", "Насколько быстро прицел следует за движением."},
      CHOICES({"1", {"Low", "Низкая"}}, {"2", {"Medium", "Средняя"}}, {"3", {"High", "Высокая"}}), false, gyro_off, NULL},
     {PAGE_CONTROLS, SET_BUTTONS, {"Buttons", "Кнопки"},
-     {"Button layout and icons in hints.", "Расположение кнопок и значки в подсказках."},
+     {"Nintendo: A selects in menus, B goes back. PS4: the other way round.", "Nintendo: в меню A выбирает, B — назад. PS4: наоборот."},
      CHOICES({"nintendo", {"Nintendo", "Nintendo"}}, {"ps4", {"PS4", "PS4"}}), false, NULL, icons_changed},
 };
 const u32 base_item_count = sizeof base_items / sizeof *base_items;

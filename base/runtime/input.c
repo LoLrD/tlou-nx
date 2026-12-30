@@ -49,9 +49,13 @@ static const struct {
 };
 static const char *const sticks[] = {"lx", "ly", "rx", "ry"}, *const turns[] = {"turn", "tilt"};
 
+bool buttons_by_letter(void) { return !strcmp(option_text(SET_BUTTONS), "nintendo"); }
+
 static u32 button_of(const char *name) {
     for (size_t k = 0; k < sizeof names / sizeof *names; ++k)
         if (!strcmp(name, names[k].name)) return names[k].button;
+    if (!strcmp(name, "accept")) return buttons_by_letter() ? CIRCLE : CROSS;
+    if (!strcmp(name, "back")) return buttons_by_letter() ? CROSS : CIRCLE;
     return 0;
 }
 
@@ -120,13 +124,6 @@ static void released(PadState *out) {
     out->left[0] = out->left[1] = out->right[0] = out->right[1] = 128;
 }
 
-bool buttons_by_letter(void) { return !strcmp(option_text(SET_BUTTONS), "nintendo"); }
-
-static u32 laid(u32 buttons, bool by_letter) {
-    if (!by_letter) return buttons;
-    return (buttons & ~(u32)(CIRCLE | CROSS)) | (buttons & CIRCLE ? CROSS : 0) | (buttons & CROSS ? CIRCLE : 0);
-}
-
 static float swing(u32 buttons) {
     static u32 before;
     static u64 shaken_at;
@@ -158,18 +155,18 @@ static void pad_read(PadState *out, bool whole) {
     out->connected = 1;
     out->connections = 1;
     out->time = host_now() / 1000;
-    bool by_letter = buttons_by_letter();
+    game_accepts_by_circle(buttons_by_letter());
     HostPad pad;
     if (!measuring() && host_pad(&pad)) {
-        out->buttons = laid(pad.buttons, by_letter);
+        out->buttons = pad.buttons;
         memcpy(out->left, pad.left, sizeof pad.left);
         memcpy(out->right, pad.right, sizeof pad.right);
         memcpy(out->triggers, pad.triggers, sizeof pad.triggers);
-        pressed |= laid(pad.pressed, by_letter);
+        pressed |= pad.pressed;
     }
     if (whole) pressed_give(out);
     scripted(out);
-    away = menu_takes(laid(out->buttons, by_letter), out->left);
+    away = menu_takes(out->buttons, out->left);
     if (away) released(out);
     away |= measuring();
     motion_read(out);
