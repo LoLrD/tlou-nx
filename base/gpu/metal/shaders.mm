@@ -121,6 +121,7 @@ void setup(void) {
     profile.emulate_absent_lanes = true;
     profile.lower_lane_pointers = true;
     profile.open_table_entries = 16;
+    profile.grid_step = shader_grid_step;
     gcn_msl_options_default(&options);
     options.msl_version_major = 3;
     options.msl_version_minor = 1;

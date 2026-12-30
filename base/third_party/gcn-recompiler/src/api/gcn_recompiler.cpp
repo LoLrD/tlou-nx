@@ -95,6 +95,7 @@ Profile ToProfile(const gcn_profile& p) {
     r.needs_buffer_bounds_checks = p.needs_buffer_bounds_checks;
     r.deko3d = p.deko3d;
     r.fast_code = p.fast_code;
+    r.grid_step = static_cast<u8>(p.grid_step);
     r.needs_unorm_fixup = p.needs_unorm_fixup;
     r.needs_clip_distance_emulation = p.needs_clip_distance_emulation;
     r.lower_left_origin_mode = p.lower_left_origin_mode;

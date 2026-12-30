@@ -154,6 +154,7 @@ typedef struct gcn_profile {
                                                          of them do with 0) */
     bool deko3d;
     bool fast_code;
+    uint32_t grid_step;
 } gcn_profile;
 
 /* supports_expanded_vertex_params: vertex k (0..2) of the primitive's per-vertex parameter at

@@ -68,6 +68,7 @@ struct Profile {
     u8 open_table_entries{};
     bool deko3d{};
     bool fast_code{};
+    u8 grid_step{};
     bool wave64_force_fallback{}; // PS4Recomp: testing only (GCN_COMPILE_WAVE64_FALLBACK)
 
     template <typename Stage>

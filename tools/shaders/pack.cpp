@@ -626,6 +626,7 @@ bool has_tables(const std::vector<gcn_shader *> &pool) {
 gcn_shader *compile(Input &input, const std::vector<gcn_shader *> &pool, std::string &why, bool fast = false) {
     gcn_profile profile = profile_switch();
     profile.fast_code = fast;
+    profile.grid_step = shader_grid_step;
     gcn_compile_desc about = {};
     about.hw_stage = input.head.stage;
     about.sw_stage = input.head.runtime.sw_stage;

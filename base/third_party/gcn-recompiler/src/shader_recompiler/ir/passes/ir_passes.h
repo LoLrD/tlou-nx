@@ -58,6 +58,7 @@ void LowerHardwareIntrinsics(IR::Program& program);
 void LowerPhisToRegsPass(IR::Program& program);
 void DeadCodeEliminationPass(IR::Program& program);
 void ConstantPropagationPass(IR::BlockList& program);
+void PlaneWeightsPass(IR::Program& program, u32 grid_step);
 void FlattenExtendedUserdataPass(IR::Program& program, const Profile& profile);
 void ReadLaneEliminationPass(IR::Program& program);
 // PS4Recomp (absent_lanes_pass.cpp, Profile::emulate_absent_lanes): reads of lanes a compute workgroup

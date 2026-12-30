@@ -1173,6 +1173,14 @@ F32 IREmitter::FPExp2(const F32& value) {
     return Inst<F32>(Opcode::FPExp2, value);
 }
 
+F32 IREmitter::FPDerivativeX(const F32& value) {
+    return Inst<F32>(Opcode::FPDerivativeX, value);
+}
+
+F32 IREmitter::FPDerivativeY(const F32& value) {
+    return Inst<F32>(Opcode::FPDerivativeY, value);
+}
+
 F32 IREmitter::FPLdexp(const F32& value, const U32& exp) {
     return Inst<F32>(Opcode::FPLdexp, value, exp);
 }

@@ -118,6 +118,14 @@ Id EmitFPExp2(EmitContext& ctx, Id value) {
     return ctx.OpExp2(ctx.F32[1], value);
 }
 
+Id EmitFPDerivativeX(EmitContext& ctx, Id value) {
+    return ctx.OpDPdx(ctx.F32[1], value);
+}
+
+Id EmitFPDerivativeY(EmitContext& ctx, Id value) {
+    return ctx.OpDPdy(ctx.F32[1], value);
+}
+
 Id EmitFPPow(EmitContext& ctx, Id x, Id y) {
     return ctx.OpPow(ctx.F32[1], x, y);
 }

@@ -106,7 +106,6 @@ extern "C" {
     X(SYSTEM, SKIP_UNREAD, SWITCH, "1", "Leave out pictures the game draws for effects that are not there") \
     X(SYSTEM, SKIP_ASIDE, SWITCH, "1", "Leave out of a shadow map of the sun what casts no shadow into the part of the picture the map is for") \
     X(SYSTEM, FAR_ROOFS, SWITCH, "1", "Let what is longer than 20 meters cast the shadow of the sun up to the distance of the PS4 when the rest ends near, off lets the sun shine through the roofs behind that end") \
-    X(SYSTEM, RIMLESS_SHADOWS, SWITCH, "1", "Take the soft shadow under people and cars from inside its pixels and only from where the depth is the same, off leaves a light rim around wheels and boots") \
     X(SYSTEM, SKIP_MIRROR, SWITCH, "1", "Leave out a mirror that is outside the picture, for games that draw into it all the same") \
     X(SYSTEM, CONTROLLER_SPEAKER, SWITCH, "0", "Tell the game that the controller has a speaker, off brings the sounds meant for it to the main output") \
     X(SYSTEM, FAST_PITCH, SWITCH, "1", "Change the pitch of a sound with vector instructions and copy the sounds that keep their own, the samples are the same") \

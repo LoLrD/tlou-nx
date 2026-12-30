@@ -14,6 +14,8 @@ const ShaderEdit shader_edits[] = {
 };
 const u32 shader_edit_count = sizeof shader_edits / sizeof *shader_edits;
 
+const u32 shader_grid_step = 4;
+
 const SceneNumber scene_numbers[] = {{0x43F00000, false, false}, {0x43870000, true, false}, {0x3B088889, false, true}, {0x3B72B9D6, true, true}};
 const u32 scene_number_count = sizeof scene_numbers / sizeof *scene_numbers;
 const u32 scene_sizes[] = {896 << 16 | 504, 768 << 16 | 432, 960 << 16 | 540, 1024 << 16 | 576, 1152 << 16 | 648, 1280 << 16 | 720};

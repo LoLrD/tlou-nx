@@ -17,6 +17,7 @@ extern "C" {
 #endif
 extern const ShaderEdit shader_edits[];
 extern const u32 shader_edit_count;
+extern const u32 shader_grid_step;
 extern const SceneNumber scene_numbers[];
 extern const u32 scene_number_count;
 extern const u32 scene_sizes[];
