@@ -70,10 +70,13 @@ i32 IMPORT(sceAppContentGetAddcontInfoList)(u32 label, void *list, u32 size, u32
 
 i32 IMPORT(sceDiscMapIsRequestOnHDD)(const char *path, i64 at, i64 size, i32 *out) { return *out = 1, 0; }
 
-enum { PLAYGO_HANDLE = 1, LOCAL_FAST = 3 };
+enum { PLAYGO_HANDLE = 1, NOT_HERE = 0, LOCAL_FAST = 3 };
 i32 IMPORT(scePlayGoInitialize)(const void *parameters) { return 0; }
 i32 IMPORT(scePlayGoOpen)(i32 *out, const void *parameters) { return *out = PLAYGO_HANDLE, 0; }
-i32 IMPORT(scePlayGoGetLocus)(i32 handle, const u16 *chunks, u32 count, i8 *out) { return memset(out, LOCAL_FAST, count), 0; }
+i32 IMPORT(scePlayGoGetLocus)(i32 handle, const u16 *chunks, u32 count, i8 *out) {
+    for (u32 k = 0; k < count; ++k) out[k] = game_chunk_here(chunks[k]) ? LOCAL_FAST : NOT_HERE;
+    return 0;
+}
 i32 IMPORT(scePlayGoGetProgress)(i32 handle, const u16 *chunks, u32 count, u64 *out) { return out[0] = out[1] = 1, 0; }
 i32 IMPORT(scePlayGoGetEta)(i32 handle, const u16 *chunks, u32 count, i64 *out) { return *out = 0, 0; }
 i32 IMPORT(scePlayGoGetInstallSpeed)(i32 handle, i32 *out) { return *out = 1, 0; }

@@ -250,6 +250,11 @@ static int stat_file(char *real, size_t room, struct stat *about) {
     close(file);
     return problem;
 }
+bool guest_file_here(const char *path) {
+    char real[1024];
+    struct stat about;
+    return guest_path(path, real, sizeof real) && !stat_file(real, sizeof real, &about);
+}
 static bool stat_opened(const char *path, struct stat *about) {
     bool found = false;
     lock_take(&files_lock);
