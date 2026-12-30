@@ -173,6 +173,11 @@ turns into thousands of comparisons. The log of `pack.sh` then says `scratch: â€
 shader can be written by hand: `games/<name>/shaders/<hash>.glsl` is compiled instead of the translation, with the same bindings,
 which `pack.sh` checks. Compare it with the original on made-up inputs before trusting it.
 
+`pack.sh` reads the code of every program it packs, `tools/shaders/program_check.h`, and stops at two mistakes of the compiler. A program
+without a way out has no `EXIT` or jumps to its own first word, which is where a block the compiler lost seems to be: the GPU would never
+leave it. A program that reads a predicate sooner than 13 clocks after it was set takes the old one. The message names the shader and its
+file in `cache`. After a change of the compiler raise `uam_version` in `pack.cpp`, or the old code comes out of `cache`.
+
 `<hash>.fast` in the same folder replaces only the fast code of a shader, and `fast_compute` off brings the translation back. It is
 worth writing for a shader that emulates a group of 64 lanes with barriers inside its loops. The text writes red, green, blue and
 alpha as they are: for a picture that keeps them in another order the packer takes the translation.

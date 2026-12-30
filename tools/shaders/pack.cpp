@@ -32,6 +32,7 @@
 #include "gpu/shader/record.h"
 #include "lz4.h"
 #include "lz4hc.h"
+#include "program_check.h"
 #include "spirv_glsl.hpp"
 #include "uam_api.h"
 
@@ -72,7 +73,7 @@ uint16_t find(const gcn_shader *shader, uint32_t count, uint32_t wanted) {
     return UINT16_MAX;
 }
 
-constexpr char uam_version[] = "uam sw8 bnx 3", wide_version[] = " wide 4", bare_version[] = " wide 4 branches", rest_version[] = " rest 2", shared_version[] = " shared 1", ordered_version[] = " ordered 2";
+constexpr char uam_version[] = "uam sw8 bnx 4", wide_version[] = " wide 4", bare_version[] = " wide 4 branches", rest_version[] = " rest 2", shared_version[] = " shared 1", ordered_version[] = " ordered 2";
 
 constexpr char SUBGROUPS[] = R"(
 #extension GL_ARB_shader_ballot : require
@@ -724,6 +725,13 @@ Code code_named(const std::filesystem::path &folder, uint64_t name, bool wide) {
     return code;
 }
 
+Bytes code_checked(const std::filesystem::path &folder, uint64_t name, bool wide, const Input &input) {
+    if (!name) return {};
+    Bytes code = code_named(folder, name, wide).dksh;
+    if (std::string problem = program_check::problem_of(code); !problem.empty()) fprintf(stderr, "%s: a program in %016llx.dksh is wrong, %s\n", input.path.stem().c_str(), (unsigned long long)name, problem.c_str()), _exit(1);
+    return code;
+}
+
 Code compile_cached(const std::filesystem::path &folder, uint32_t stage, const std::string &glsl, Way way) {
     uint64_t name = 0xCBF29CE484222325ull + stage;
     bool wide = way != Way::Plain;
@@ -1114,7 +1122,7 @@ void add(Output &out, const std::filesystem::path &folder, const Input &input, b
     entry.blob_at = out.add(blob, size, 16);
     entry.blob_size = (uint32_t)size;
     gcn_free(blob);
-    const Bytes code = about.code ? code_named(folder, about.code, false).dksh : Bytes(), fast = about.fast ? code_named(folder, about.fast, true).dksh : Bytes();
+    const Bytes code = code_checked(folder, about.code, false, input), fast = code_checked(folder, about.fast, true, input);
     entry.code_at = out.add_code(code);
     entry.code_size = (uint32_t)code.size();
     entry.fast_at = out.add_code(fast);
