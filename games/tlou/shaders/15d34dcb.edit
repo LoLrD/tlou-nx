@@ -1,0 +1,70 @@
+1 void main\(\)\n\{
+const uint SIDE = 10u, STEP = 16u;
+
+shared float light[SIDE * STEP];
+uvec2 whole;
+int here;
+
+float lightOf(vec3 color)
+{
+    return (color.z * 0.07209999859333038330078125) + ((color.y * 0.7153999805450439453125) + (0.2125000059604644775390625 * color.x));
+}
+
+float lightAt(int x, int y)
+{
+    return light[here + (y + 1) * int(STEP) + x + 1];
+}
+
+vec4 lightAround(int corner)
+{
+    return vec4(lightAt(corner, corner + 1), lightAt(corner + 1, corner + 1), lightAt(corner + 1, corner), lightAt(corner, corner));
+}
+
+void readLight(sampler2D picture, vec3 middle)
+{
+    uvec2 own = gl_LocalInvocationID.xy;
+    bool corner = own.y > 3u;
+    uint along = corner ? (own.x >> 1u) * (SIDE - 1u) : own.x + 1u, away = ((corner ? own.x : own.y) & 1u) * (SIDE - 1u);
+    uvec2 at = own.y < 2u ? uvec2(along, away) : uvec2(away, along);
+    light[here + int(STEP) + 1] = lightOf(middle);
+    float seen = lightOf(textureLod(picture, (vec2((whole & ~7u) + at) - 0.5) * uintBitsToFloat(constants_1.data[0u].xy), 0.0).xyz);
+    if (here < 4 * int(STEP) + 4)
+        light[at.y * STEP + at.x] = seen;
+    barrier();
+}
+
+void main()
+{
+    whole = gl_WorkGroupID.xy * 8u + gl_LocalInvocationID.xy;
+    here = int(gl_LocalInvocationID.y * STEP + gl_LocalInvocationID.x);
+---
+1 vec4 (\w+) = textureGather\((\w+), (vec2\(\w+, \w+\))\);
+vec4 middle = textureLod($2, $3, 0.0);
+    readLight($2, middle.xyz);
+    vec4 $1 = lightAround(0);
+---
+1 textureGatherOffset\(\w+, vec2\(\w+, \w+\), ivec2\(-1\)\)
+lightAround(-1)
+---
+4 \n    vec4 \w+ = textureGather(Offset)?\([^;]*\);
+
+---
+6 \(\w+\.(\w) \* 0\.0720\d+\) \+ \(\(\w+\.\1 \* 0\.7153\d+\) \+ \(0\.2125\d+ \* (\w+)\.\1\)\)
+$2.$1
+---
+1 \n    vec4 (\w+) = textureLod\([^;]*\);(\s+float)
+
+    vec4 $1 = middle;$2
+---
+1 \n        vec4 (\w+) = textureLodOffset\([^;]*, ivec2\(1, -1\)\);([^]*?) = [^;]*\1\.z[^;]*;
+$2 = lightAt(1, -1);
+---
+1 \n        vec4 (\w+) = textureLodOffset\([^;]*, ivec2\(-1, 1\)\);([^]*?) = [^;]*\1\.z[^;]*;
+$2 = lightAt(-1, 1);
+---
+1 \(gl_WorkGroupID\.x \* 8u\) \+ gl_LocalInvocationID\.x
+whole.x
+---
+1 \(gl_WorkGroupID\.y \* 8u\) \+ gl_LocalInvocationID\.y
+whole.y
+---

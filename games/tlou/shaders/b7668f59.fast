@@ -1,0 +1,64 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(binding = 2, std140) uniform constants
+{
+    uvec4 data[3];
+} constants_1;
+
+layout(binding = 2, std430) readonly buffer ssbo_3
+{
+    uint data[];
+} lamps;
+
+layout(binding = 0) uniform writeonly image2D cs_img2;
+layout(binding = 1) uniform writeonly image2D cs_img3;
+layout(binding = 0) uniform sampler2D _343;
+layout(binding = 1) uniform sampler2D _346;
+
+const uint LAMP = 12u, FACES = 4u, STANDS = 8u, TOGETHER = 4u;
+const float ONE = 1065353216.0;
+
+#define ROW(at, k) uintBitsToFloat(uvec3(lamps.data[at + (k)], lamps.data[at + (k + 1u)], lamps.data[at + (k + 2u)]))
+
+#define ADD(lamp, k)                                                                                                                                        \
+    {                                                                                                                                                    \
+        vec3 way = ROW(lamp, k + STANDS) - place;                                                                                                           \
+        float near = inversesqrt(dot(way, way));                                                                                                         \
+        float strength = clamp(near * dot(ROW(lamp, k + FACES), way), 0.0, 1.0) * min(1.0, near * near);                                                    \
+        float facing = clamp(near * dot(normal, way), 0.0, 1.0), mirrored = clamp(-near * dot(turned, way), 0.0, 1.0);                                   \
+        float power = uintBitsToFloat(uint(gloss * (float(floatBitsToUint(mirrored)) - ONE) + ONE));                                                     \
+        vec3 color = ROW(lamp, k);                                                                                                                          \
+        light += color * (strength * facing);                                                                                                            \
+        shine += color * (strength * power);                                                                                                             \
+    }
+
+void main()
+{
+    ivec2 at = ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy + gl_LocalInvocationID.xy);
+    int level = int(gl_WorkGroupID.z);
+    vec3 place = texelFetch(_343, at, level).xyz;
+    vec4 surface = texelFetch(_346, at, level);
+    vec3 normal = surface.xyz, look = place - uintBitsToFloat(constants_1.data[0u].xyz);
+    look *= inversesqrt(dot(look, look));
+    vec3 turned = normal * (2.0 * dot(look, normal)) - look, light = vec3(0.0), shine = vec3(0.0);
+    float gloss = uintBitsToFloat(constants_1.data[1u].x) * surface.w;
+    uint count = constants_1.data[2u].x, k = 0u;
+    for (; k + 3u < count; k += TOGETHER)
+    {
+        uint first = k * LAMP;
+        ADD(first, 0u)
+        ADD(first, LAMP)
+        ADD(first, 2u * LAMP)
+        ADD(first, 3u * LAMP)
+    }
+    for (; k < count; ++k)
+    {
+        uint first = k * LAMP;
+        ADD(first, 0u)
+    }
+    float share = count > 0u ? uintBitsToFloat(constants_1.data[0u].w) / float(count) : 0.0;
+    imageStore(cs_img2, at, vec4(light * share, 0.0));
+    imageStore(cs_img3, at, vec4(shine * share, 0.0));
+}
