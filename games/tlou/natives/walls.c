@@ -188,6 +188,14 @@ bool walls_part(u64 part, u64 mesh) {
     return false;
 }
 
+static bool depth_found(FarDepth *out) {
+    static float kept[FAR_ROWS * FAR_COLUMNS] __attribute__((aligned(16)));
+    if (!render_far_found(out)) return false;
+    memcpy(kept, out->depth, sizeof *kept * out->columns * out->rows);
+    out->depth = kept;
+    return true;
+}
+
 static const View *view_kept(u64 number, u32 frame) {
     const View *view = &views[number % VIEWS];
     return view->frame == (u32)number && frame - view->frame < VIEWS ? view : NULL;
@@ -211,7 +219,7 @@ void walls_look(u64 shot, u32 frame) {
     if (!option(SET_SKIP_COVERED)) return;
     FarDepth far = {0};
     views[frame % VIEWS] = view_of(shot, frame);
-    const View *seen = render_far_found(&far) ? view_kept(far.number, frame) : NULL, *then = walls_off() ? NULL : seen;
+    const View *seen = depth_found(&far) ? view_kept(far.number, frame) : NULL, *then = walls_off() ? NULL : seen;
     known.now = &views[frame % VIEWS], known.far = far, known.then = option(SET_SKIP_COVERED_WORLD) ? seen : NULL;
     blind += !then;
     lock_take(&people_lock);
