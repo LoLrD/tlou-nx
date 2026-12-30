@@ -35,8 +35,11 @@ open(path, "w").write(text)
 PY
 
 in_switch_image "$SOURCE" make -j4 > /dev/null
+title_args=(--title AmericanEnglish "$TITLE" "$SYSTEM/$ICON")
+if [ -n "${RUSSIAN_TITLE:-}" ] && [ -n "${RUSSIAN_ICON:-}" ] && [ -f "$SYSTEM/$RUSSIAN_ICON" ]; then
+  title_args+=(--title Russian "$RUSSIAN_TITLE" "$SYSTEM/$RUSSIAN_ICON")
+fi
 "${FORWARDER_PYTHON:-$ROOT/../venv/bin/python}" "$ROOT/tools/switch/build_forwarder.py" \
   --loader "$SOURCE/hbl.nso" --nro "$ROOT/out/switch/$APP.nro" --output "$ROOT/out/nsp/$APP.nsp" \
   --process-name "$APP" --title-id "$PROGRAM" \
-  --title AmericanEnglish "$TITLE" "$SYSTEM/$ICON" \
-  --title Russian "$RUSSIAN_TITLE" "$SYSTEM/$RUSSIAN_ICON"
+  "${title_args[@]}"
