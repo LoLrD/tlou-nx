@@ -22,7 +22,7 @@ const MenuItem game_items[] = {
      {"How many small things you see far away and passers-by in the city. Low is smoother.", "Сколько мелочей видно вдали и прохожих в городе. Низкая — плавнее."},
      CHOICES({"1", {"Low", "Низкая"}}, {"2", {"High", "Высокая"}}), false, NULL, NULL},
     {PAGE_PICTURE, SET_DETAILS, {"Detail", "Детализация"},
-     {"Movement of hair and clothes, sharpness of distant surfaces.", "Движение волос и одежды, чёткость поверхностей вдали."},
+     {"Movement of hair and clothes, reflected light of the flashlight, sharpness of distant surfaces.", "Движение волос и одежды, отражённый свет фонарика, чёткость поверхностей вдали."},
      CHOICES({"1", {"Low", "Низкая"}}, {"2", {"Medium", "Средняя"}}, {"3", {"High", "Высокая"}}), false, NULL, cloth_changed},
     {PAGE_PICTURE, SET_MOTION_BLUR, {"Motion blur", "Размытие в движении"},
      {"Smears the picture in fast motion.", "Смазывает картинку при быстрых движениях."},

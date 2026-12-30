@@ -21,7 +21,7 @@ extern "C" {
     X(PICTURE, SCENE_HEIGHT, NUMBER, "504", "Lines of the scene under signs and menus of 720 lines, for games that can change it: 720, 648, 576, 540, 504, 432") \
     X(PICTURE, SHADOWS, NUMBER, "3", "Shadows, for games that gather them into steps: 3 as on the PS4, 2, 1 the lightest") \
     X(PICTURE, DENSITY, NUMBER, "2", "Small things far away and passers-by, for games that gather settings into steps: 2 as on the PS4, 1 fewer") \
-    X(PICTURE, DETAILS, NUMBER, "3", "Hair, cloth, feet and textures at an angle, for games that gather them into steps: 3 as on the PS4, 2, 1 the lightest") \
+    X(PICTURE, DETAILS, NUMBER, "3", "Hair, cloth, feet, the light of the flashlight thrown back by walls and textures at an angle, for games that gather them into steps: 3 as on the PS4, 2, 1 the lightest") \
     X(PICTURE, UPSCALER, NUMBER, "3", "How a scene smaller than the screen is stretched to it: 0 softly, 1 FSR without sharpening, 2 FSR, 3 MAKO") \
     X(PICTURE, ANTIALIASING, NUMBER, "1", "How the edges of the scene are smoothed, for games that can change it: 0 not at all, 1 as on the PS4, 2 SMAA") \
     X(PICTURE, FRAME_GENERATION, NUMBER, "0", "Switch: put a made picture between every two of the game with the shaders in config/lsfg on the card, for games stretched under their signs: 0 off, 1 performance, 2 quality, heavier for the GPU; needs a restart") \
@@ -178,7 +178,7 @@ typedef struct {
     const char *value;
 } GameSetting;
 
-enum { SETTING_PARTS = 3, SETTING_STEPS = 3 };
+enum { SETTING_PARTS = 4, SETTING_STEPS = 3 };
 
 typedef struct {
     Setting step;

@@ -6,6 +6,6 @@ const uint32_t game_setting_count = sizeof game_settings / sizeof *game_settings
 const SettingGroup setting_groups[] = {
     {SET_SHADOWS, 3, {SET_SHADOW_SIZE, SET_SHADOW_DISTANCE, SET_CORNER_SHADE}, {{"1", {"50", "25", "0"}}, {"2", {"75", "50", "2"}}, {"3", {"100", "100", "3"}}}},
     {SET_DENSITY, 2, {SET_FAR_DETAILS, SET_CROWD}, {{"1", {"50", "40"}}, {"2", {"100", "0"}}}},
-    {SET_DETAILS, 3, {SET_CLOTH, SET_FOOT_RAYS, SET_ANISOTROPY}, {{"1", {"1", "0", "1"}}, {"2", {"2", "0", "4"}}, {"3", {"3", "1", "8"}}}},
+    {SET_DETAILS, 4, {SET_CLOTH, SET_FOOT_RAYS, SET_ANISOTROPY, SET_BOUNCED_LIGHT}, {{"1", {"1", "0", "1", "0"}}, {"2", {"2", "0", "4", "1"}}, {"3", {"3", "1", "8", "1"}}}},
 };
 const uint32_t setting_group_count = sizeof setting_groups / sizeof *setting_groups;
