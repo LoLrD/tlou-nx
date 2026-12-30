@@ -305,16 +305,47 @@ static int variant_find(Program &program, u64 key, const gcn_runtime_info &runti
     ++chosen_slow;
     return found;
 }
-static bool choose(Program &program, gcn_runtime_info &runtime, Stage *out) {
+struct Runtime {
+    struct {
+        gcn_runtime_info info;
+        u64 hash;
+    } rated, plain;
+
+    const auto &of(const Program &program) const { return program.rated || rated.info.hw_stage != GCN_HW_VS ? rated : plain; }
+};
+
+static void runtime_read(const GpuState *state, gcn_hw_stage stage, Runtime *out) {
+    gcn_runtime_info_from_regs(state->registers, REGISTERS, stage, catalog_stage(stage), &profile, &out->rated.info);
+    out->rated.hash = catalog_runtime(&out->rated.info);
+    if (stage != GCN_HW_VS) return;
+    out->plain.info = out->rated.info;
+    out->plain.info.vs_sw.step_rate_0 = out->plain.info.vs_sw.step_rate_1 = 1;
+    out->plain.hash = catalog_runtime(&out->plain.info);
+}
+
+static const Runtime &runtime_of(const GpuState *state, gcn_hw_stage stage) {
+    static struct {
+        const GpuState *line;
+        u32 common, programs;
+        Runtime runtime;
+    } kept_runtimes[3];
+    auto &one = kept_runtimes[stage == GCN_HW_CS ? 2 : stage == GCN_HW_PS];
+    if (ways.same && stage != GCN_HW_CS && one.line == state && one.common == state->common && one.programs == state->programs) return one.runtime;
+    runtime_read(state, stage, &one.runtime);
+    one.line = state, one.common = state->common, one.programs = state->programs;
+    return one.runtime;
+}
+
+static bool choose(Program &program, const Runtime &runtime, Stage *out) {
     if (!program.first) return false;
-    if (!program.rated) runtime.vs_sw.step_rate_0 = runtime.vs_sw.step_rate_1 = 1;
+    const auto &own = runtime.of(program);
     flatten(program.first, out);
     out->shader = program.first;
-    u64 key = program.simple ? catalog_key_of(&program.first->info, out->user, &runtime, guest_read, StageWords{*out}) : 0;
+    u64 key = program.simple ? catalog_key_of(&program.first->info, out->user, own.hash, guest_read, StageWords{*out}) : 0;
     if (program.simple && program.latest && program.latest_key == key) {
         ++chosen_fast;
     } else {
-        int found = variant_find(program, key, runtime, out);
+        int found = variant_find(program, key, own.info, out);
         if (found < 0) return false;
         program.latest = program.variants[(size_t)found], program.latest_key = key, program.latest_own_list = program.own_lists[(size_t)found];
     }
@@ -323,7 +354,7 @@ static bool choose(Program &program, gcn_runtime_info &runtime, Stage *out) {
     return true;
 }
 
-static bool choose_similar(Program &program, gcn_runtime_info &runtime, u32 stage, Stage *out) {
+static bool choose_similar(Program &program, const Runtime &runtime, u32 stage, Stage *out) {
     if (stage != GCN_HW_PS || !choose(similar_of(program, out->code, stage), runtime, out) || !out->shader->code) return false;
     if (!program.drawn_similar++ && similar_programs++ < 200) say("shader %016llx (%016llx) is not known, drawn with the similar %016llx variant %u", program.name.name, program.name.whole, out->shader->pack->whole, out->shader->pack->variant);
     ++similar_draws;
@@ -341,14 +372,11 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     if (!gcn_stage_from_regs(state->registers, REGISTERS, stage, &out->code, out->user)) return false;
     Program *program = program_of(out->code, stage);
     if (!program) return false;
-    gcn_runtime_info runtime;
-    gcn_runtime_info_from_regs(state->registers, REGISTERS, stage, catalog_stage(stage), &profile, &runtime);
-    const auto rates = runtime.vs_sw;
+    const Runtime &runtime = runtime_of(state, stage);
     if (choose(*program, runtime, out)) {
         if (ways.ahead) shader_ahead(out->shader);
         return out->shader->code;
     }
-    runtime.vs_sw = rates;
     shader_export(state, stage, program->name, out->code, out->user);
     if (choose_similar(*program, runtime, stage, out)) return true;
     out->shader = nullptr;

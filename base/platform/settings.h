@@ -98,6 +98,7 @@ extern "C" {
     X(SYSTEM, ANSWER_PICTURES, SWITCH, "1", "Give the game what the GPU draws into a picture of one pixel, for games that read such a picture with the processor") \
     X(SYSTEM, KEEP_IMAGES, SWITCH, "1", "Remember the pictures and targets found until something at their address changes, instead of looking again") \
     X(SYSTEM, SHORT_LOOKS, SWITCH, "1", "Switch: read the pictures and buffers of a draw straight from its list and remember the views and samplers found for them") \
+    X(SYSTEM, SAME_STATE, SWITCH, "1", "Switch: keep the targets, the state and the choice of shaders of a draw while the game changes none of the registers they come from") \
     X(SYSTEM, SKIP_EMPTY_EFFECTS, SWITCH, "1", "Copy the picture past an effect the game runs at zero strength") \
     X(SYSTEM, SKIP_UNREAD, SWITCH, "1", "Leave out pictures the game draws for effects that are not there") \
     X(SYSTEM, SKIP_ASIDE, SWITCH, "1", "Leave out of a shadow map of the sun what casts no shadow into the part of the picture the map is for") \

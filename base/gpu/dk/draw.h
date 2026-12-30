@@ -40,6 +40,7 @@ void textures_prepare(Stage &stage, Bound &bound);
 bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage where, u32 groups, bool sharp);
 
 const Pass *targets_find(const GpuState *state);
+u32 pass_number(void);
 bool pass_continues(const Pass &pass, const Bound *bounds);
 void pass_begin(const Pass &pass);
 Image *pass_scene_depth(void);
@@ -47,4 +48,4 @@ void clears_only(const Pass &pass);
 void layers_settle(const Bound &bound);
 
 DkPrimitive primitive(AmdGpu::PrimitiveType type);
-void state_set(const AmdGpu::Regs &registers, const Pass &pass);
+void state_set(const GpuState *line, const Pass &pass);

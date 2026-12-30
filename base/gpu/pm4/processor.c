@@ -218,11 +218,26 @@ static void copy_data(u32 control, const u32 *body) {
         memmove((void *)to, (const void *)from, size);
 }
 
+static bool sets_program(u32 first, u32 count) {
+    enum { STAGE_WORDS = 0x40, USER_FIRST = 0x0C, USER_WORDS = 16, COMPUTE = 0x2E00 };
+    if (first >= COMPUTE) return false;
+    u32 inside = (first - SHADER_BASE) % STAGE_WORDS;
+    return inside < USER_FIRST || inside + count > USER_FIRST + USER_WORDS;
+}
+
 static void set(GpuState *state, u32 base, const u32 *body, u32 count) {
-    u32 first = base + (body[0] & 0xFFFF);
+    static u32 changes;
+    u32 first = base + (body[0] & 0xFFFF), changed = 0;
     if (first + count - 1 > REGISTERS) return;
-    if (count - 1 > SMALL_SET) return (void)memcpy(state->registers + first, body + 1, (count - 1) * 4);
-    for (u32 k = 0; k < count - 1; ++k) state->registers[first + k] = body[1 + k];
+    if (count - 1 > SMALL_SET) {
+        changed = memcmp(state->registers + first, body + 1, (count - 1) * 4) != 0;
+        if (changed) memcpy(state->registers + first, body + 1, (count - 1) * 4);
+    } else {
+        for (u32 k = 0; k < count - 1; ++k) changed |= state->registers[first + k] ^ body[1 + k], state->registers[first + k] = body[1 + k];
+    }
+    if (!changed) return;
+    if (base != SHADER_BASE) state->common = ++changes;
+    else if (sets_program(first, count - 1)) state->programs = ++changes;
 }
 
 static void draw(GpuState *state, u32 operation, const u32 *body) {

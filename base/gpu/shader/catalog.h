@@ -116,9 +116,10 @@ static inline bool catalog_simple(const gcn_shader *const *list, size_t count) {
     return true;
 }
 
+static inline u64 catalog_runtime(const gcn_runtime_info *runtime) { return catalog_mix_runtime(0xCBF29CE484222325ull, runtime); }
+
 template <typename Words>
-u64 catalog_key_of(const gcn_shader_info *info, const u32 *user, const gcn_runtime_info *runtime, gcn_read_guest_fn read, const Words &of) {
-    u64 hash = catalog_mix_runtime(0xCBF29CE484222325ull, runtime);
+u64 catalog_key_of(const gcn_shader_info *info, const u32 *user, u64 hash, gcn_read_guest_fn read, const Words &of) {
     u32 words[16];
     if (info->fetch_shader_inlined) {
         u32 pair = info->fetch_shader_sgpr_base;
@@ -154,5 +155,5 @@ struct CatalogWords {
 };
 
 static inline u64 catalog_key(const gcn_shader *shader, const gcn_shader_info *info, const u32 *flat, const u32 *user, u64 code, const gcn_runtime_info *runtime, gcn_read_guest_fn read) {
-    return catalog_key_of(info, user, runtime, read, CatalogWords{shader, flat, code});
+    return catalog_key_of(info, user, catalog_runtime(runtime), read, CatalogWords{shader, flat, code});
 }

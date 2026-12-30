@@ -14,7 +14,7 @@ enum { LABEL_32 = 1, LABEL_64 = 2, LABEL_CLOCK = 3, LABEL_SAMPLES = 8 };
 typedef struct {
     u32 registers[REGISTERS];
     u64 index_base, indirect_base;
-    u32 index_size, index_type, instances;
+    u32 index_size, index_type, instances, common, programs;
 } GpuState;
 
 typedef struct {

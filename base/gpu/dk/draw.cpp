@@ -250,7 +250,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
                          .other = stages[0].shader->pack->hash,
                          .arguments = draw->indirect ? draw->arguments : 0,
                          .fast = stages[1].shader && codes[1] == stages[1].shader->fast()});
-    state_set(registers, pass);
+    state_set(state, pass);
     programs_set(codes[0], codes[1]);
     DkPrimitive shape = primitive(registers.primitive_type);
     bool indexed = draw->indexed, wide = draw->index_type;

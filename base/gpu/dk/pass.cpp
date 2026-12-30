@@ -25,6 +25,8 @@ struct Asked {
     decltype(Regs::generic_scissor) scissor;
     decltype(Regs::depth_control) depth_control;
     decltype(Regs::color_control) color_control;
+    const GpuState *line;
+    u32 common, number;
     u64 frame, altered;
     Pass pass;
     bool any;
@@ -35,11 +37,19 @@ struct Asked {
                each(&depth_control, &registers.depth_control, sizeof depth_control) && each(&color_control, &registers.color_control, sizeof color_control) && each(depth, (const u8 *)&registers + FIRST, DEPTH) &&
                each(colors, &registers.color_buffers, sizeof colors);
     }
-    bool holds(const Regs &registers) {
-        if (frame != frame_number || altered != images_altered || !every(registers, [](const void *a, const void *b, size_t size) { return !memcmp(a, b, size); })) return false;
+    bool same_registers(const GpuState *state) {
+        if (ways.same && line == state && common == state->common) return true;
+        if (!every(registers_of(state), [](const void *a, const void *b, size_t size) { return !memcmp(a, b, size); })) return false;
+        line = state, common = state->common;
+        return true;
+    }
+    bool holds(const GpuState *state) {
+        if (frame != frame_number || altered != images_altered || !same_registers(state)) return false;
         return std::none_of(std::begin(pass.colors), std::end(pass.colors), [](const Target &color) { return color.image && color.image->stale; });
     }
-    void keep(const Regs &registers, const Pass &found, bool some) {
+    void keep(const GpuState *state, const Pass &found, bool some) {
+        const Regs &registers = registers_of(state);
+        line = state, common = state->common, ++number;
         every(registers, [](void *a, const void *b, size_t size) { return memcpy(a, b, size); });
         frame = frame_number, altered = images_altered, pass = found, any = some;
         for (Target &color : pass.colors) color.clear = false;
@@ -150,12 +160,14 @@ const Pass *targets_find(const GpuState *state) {
     static Pass fresh;
     const AmdGpu::Regs &registers = registers_of(state);
     const Pass *pass = &asked.pass;
-    if (!ways.images || !asked.holds(registers)) asked.keep(registers, fresh, targets_search(registers, fresh)), pass = &fresh;
+    if (!ways.images || !asked.holds(state)) asked.keep(state, fresh, targets_search(registers, fresh)), pass = &fresh;
     u32 slice = registers.depth_view.slice_start;
     if (pass->depth.image && layer_taken(pass->depth.image, slice)) fresh.depth.clear = asked.pass.depth.clear;
     if (pass->depth_write || pass->depth.clear) pass->depth.image->blank_slices &= ~(1ull << (slice & 63)), layer_drawn(pass->depth.image, slice);
     return asked.any ? pass : nullptr;
 }
+
+u32 pass_number(void) { return asked.number; }
 
 bool pass_continues(const Pass &pass, const Bound *bounds) {
     if (attached_batch != batch_number || memcmp(attached, wished, sizeof attached)) return false;
