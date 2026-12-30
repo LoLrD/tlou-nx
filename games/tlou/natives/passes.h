@@ -10,7 +10,7 @@ typedef struct {
 } Box;
 
 void early_depth_frame(void);
-void early_depth_pass(u32 pass, u32 view, bool scene);
+void early_depth_pass(u32 pass, u32 view, bool scene, Thread *c);
 bool early_depth_people(void);
 float passer_by_away(u64 owner);
 bool unseen_away(V place);
@@ -24,9 +24,9 @@ void walls_hero(u64 owner);
 void walls_look(u64 shot, u32 frame);
 bool walls_part(u64 part, u64 mesh);
 void lamp_maps_frame(void);
-bool lamp_part_waits(u64 part, u64 mesh, u32 fade, bool known);
+bool lamp_part_waits(u64 part, u64 mesh, u32 fade, bool known, Thread *c);
 void sun_maps_frame(void);
-bool sun_part_aside(u64 part, u64 mesh);
+bool sun_part_aside(u64 part, u64 mesh, Thread *c);
 void sun_steps(u64 settings, float part);
 Ret sun_draw(u64 camera, u64 commands, u64 rdx, u64 view, u64 lens, u64 rsp, Thread *c, V x1);
 Ret lamp_draw(u64 commands, u64 rdx, u64 lens, u64 rsp, Thread *c, V x1);

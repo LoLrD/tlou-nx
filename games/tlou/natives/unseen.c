@@ -296,7 +296,7 @@ GUEST Ret f_0ab33a0(u64 rdi, u64 rsi, u64 rdx, u64 pass, u64 view, u64 r9, u64 r
     static u64 nobody[64];
     if ((u32)pass == MIRROR_PASS && mirror_outside(LS64(rsp + ARGUMENT_SHOT))) return (Ret){0};
     bool ours = LS64(rsp + ARGUMENT_FIGURES) == scene + LIT_FIGURES;
-    early_depth_pass((u32)pass, (u32)view, ours);
+    early_depth_pass((u32)pass, (u32)view, ours, c);
     if (ours && main_camera((u32)view)) SS64(rsp + ARGUMENT_FIGURES, list_showing());
     if ((u32)pass == SUN_PASS && (u32)view == SUN_VIEW) return sun_draw(LS64(LS64(scene + SCENE_VIEW) + VIEW_SHOT), rsi, rdx, view, r9, rsp, c, x1);
     if ((u32)pass == LAMP_PASS) return lamp_draw(rsi, rdx, r9, rsp, c, x1);

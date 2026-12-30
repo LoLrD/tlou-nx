@@ -95,8 +95,8 @@ static u64 part_sum(u64 part, u64 mesh, u32 fade) {
     return LS64(mesh + BONES) ? sum : mix_all(sum, part + PART_STREAMS, STREAMS * 8);
 }
 
-bool lamp_part_waits(u64 part, u64 mesh, u32 fade, bool known) {
-    Work *work = thread_current()->pass;
+bool lamp_part_waits(u64 part, u64 mesh, u32 fade, bool known, Thread *c) {
+    Work *work = carried_of(c)->pass;
     if (!work) return false;
     u64 pose;
     bool still = known && mesh_still(mesh, &pose);
@@ -105,8 +105,8 @@ bool lamp_part_waits(u64 part, u64 mesh, u32 fade, bool known) {
     return still != (work->half == STILL_ONLY);
 }
 
-static Layer *layer_now(void) {
-    u32 code = thread_current()->layer, target = code >> 8, slice = code & 0xFF;
+static Layer *layer_now(u32 code) {
+    u32 target = code >> 8, slice = code & 0xFF;
     if (!code || slice >= LAYERS) return NULL;
     Layer *layer = &layers[slice];
     layer->slice = slice;
@@ -128,7 +128,7 @@ static u32 *order_put(u64 commands, u32 action, const Layer *layer) {
 }
 
 GUEST Ret f_0abd6e0(u64 targets, u64 commands, u64 target, u64 slice, u64 level, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    thread_current()->layer = (u32)target >= FIRST_MAP && (u32)target <= LAST_MAP ? (u32)target << 8 | (u32)slice : 0;
+    carried_of(c)->layer = (u32)target >= FIRST_MAP && (u32)target <= LAST_MAP ? (u32)target << 8 | (u32)slice : 0;
     __attribute__((musttail)) return f_0abd6e0_original(targets, commands, target, slice, level, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }
 
@@ -141,9 +141,10 @@ typedef struct {
 static Ret half_draw(const Pass *pass, Work *work) {
     u64 pieces = LS64(pass->rsp + ARGUMENT_PIECES);
     if (work && work->half == STILL_ONLY) SS64(pass->rsp + ARGUMENT_PIECES, 0);
-    thread_current()->pass = work;
+    Carried *carried = carried_of(pass->thread);
+    carried->pass = work;
     Ret done = f_0ab33a0_original(0, pass->commands, pass->rdx, LAMP_PASS, 0, pass->lens, pass->rsp, pass->thread, (V){0}, pass->x1, (V){0}, (V){0}, (V){0}, (V){0}, (V){0}, (V){0});
-    thread_current()->pass = NULL;
+    carried->pass = NULL;
     SS64(pass->rsp + ARGUMENT_PIECES, pieces);
     return done;
 }
@@ -184,10 +185,11 @@ static Ret layer_fill(const Pass *pass, Layer *layer) {
 
 Ret lamp_draw(u64 commands, u64 rdx, u64 lens, u64 rsp, Thread *c, V x1) {
     Pass pass = {commands, rdx, lens, rsp, c, x1};
-    Layer *layer = option(SET_STILL_LAMPS) ? layer_now() : NULL;
+    u32 code = carried_of(c)->layer;
+    Layer *layer = option(SET_STILL_LAMPS) ? layer_now(code) : NULL;
     if (!layer || layer->drawn == frame) return half_draw(&pass, NULL);
     layer->drawn = frame;
-    u64 lamp = mix_all(mix(mix(layer->address, thread_current()->layer), layer->size), LS64(rsp + ARGUMENT_SHOT) + LAMP_MATRIX, MATRIX);
+    u64 lamp = mix_all(mix(mix(layer->address, code), layer->size), LS64(rsp + ARGUMENT_SHOT) + LAMP_MATRIX, MATRIX);
     bool same = layer->lamp == lamp;
     layer->lamp = lamp;
     count(&passes, 1);

@@ -113,8 +113,8 @@ static bool part_is_roof(u64 part, u64 mesh) {
     return false;
 }
 
-bool sun_part_aside(u64 part, u64 mesh) {
-    const Slice *slice = thread_current()->pass;
+bool sun_part_aside(u64 part, u64 mesh, Thread *c) {
+    const Slice *slice = carried_of(c)->pass;
     if (!slice) return false;
     bool bends = LS64(mesh + BONES) || LS64(mesh + CLOTH) || LS64(mesh + FACES);
     if (slice->roofs && (bends || !part_is_roof(part, mesh))) return count(&small), true;
@@ -142,11 +142,11 @@ bool sun_part_aside(u64 part, u64 mesh) {
 
 Ret sun_draw(u64 camera, u64 commands, u64 rdx, u64 view, u64 lens, u64 rsp, Thread *c, V x1) {
     Slice slice;
-    GuestThread *thread = thread_current();
+    Carried *carried = carried_of(c);
     slice.roofs = *(const float *)(lens + NEAREST) >= roofs_from * 0.99f;
     slice.narrow = option(SET_SKIP_ASIDE) && slice_make(&slice, camera, LS64(rsp + ARGUMENT_SHOT), lens);
-    if (slice.roofs || slice.narrow) thread->pass = &slice;
+    if (slice.roofs || slice.narrow) carried->pass = &slice;
     Ret done = f_0ab33a0_original(0, commands, rdx, SUN_PASS, view, lens, rsp, c, (V){0}, x1, (V){0}, (V){0}, (V){0}, (V){0}, (V){0}, (V){0});
-    thread->pass = NULL;
+    carried->pass = NULL;
     return done;
 }

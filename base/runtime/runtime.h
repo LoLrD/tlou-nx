@@ -19,6 +19,12 @@ enum {
     GUEST_ETIMEDOUT = 60, GUEST_ENOTEMPTY = 66,
 };
 
+typedef struct {
+    void *pass;
+    u32 layer;
+    u8 drawing;
+} Carried;
+
 typedef struct GuestThread {
     Thread main;
     u8 *tls;
@@ -32,9 +38,7 @@ typedef struct GuestThread {
     i32 error;
     u32 to_wake;
     bool suspending;
-    u8 drawing;
-    u32 layer;
-    void *pass;
+    Carried carried;
     char name[32];
     struct Stack *own;
     struct Watched *watched;
@@ -60,6 +64,7 @@ _Noreturn void stop(const char *format, ...) __attribute__((format(printf, 1, 2)
 void place_print(const char *title, const HostPlace *place);
 
 GuestThread *thread_current(void);
+Carried *carried_of(Thread *c);
 GuestThread *thread_adopt(const char *name, u64 stack);
 Ret guest_call(GuestFn *function, u64 a, u64 b, u64 c, u64 d);
 Ret guest_call_at(u64 rsp, Thread *context, GuestFn *function, u64 a, u64 b, u64 c, u64 d);

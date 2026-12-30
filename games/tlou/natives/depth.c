@@ -66,10 +66,10 @@ void early_depth_frame(void) {
 
 bool early_depth_people(void) { return people; }
 
-void early_depth_pass(u32 pass, u32 view, bool scene) {
+void early_depth_pass(u32 pass, u32 view, bool scene, Thread *c) {
     bool ours = scene && merges && ((pass == DEPTH_PASS && view == DEPTH_VIEW) || ((pass == NORMAL_PASS || pass == COLOR_PASS) && view == MAIN_VIEW));
     bool checked = main_camera(view) && !(scene && people);
-    thread_current()->drawing = (u8)(FIGURE | (ours ? MERGED : 0) | (checked ? CHECKED : 0));
+    carried_of(c)->drawing = (u8)(FIGURE | (ours ? MERGED : 0) | (checked ? CHECKED : 0));
 }
 
 static bool shades_pixels(u64 pixels) {
@@ -158,12 +158,12 @@ static u64 writing_state(u64 part, u64 mesh, u8 thing, u64 before) {
 static bool scenery_covered(u8 drawing, u32 view, u32 pass, u64 part, u64 mesh) { return (drawing & THING) == SCENERY && main_camera(view) && picture_pass(pass) && part_in_view(part, view) && walls_part(part, mesh); }
 
 GUEST Ret f_0b74860(u64 part, u64 rsi, u64 view, u64 pass, u64 r8, u64 mesh, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    u8 drawing = thread_current()->drawing;
+    u8 drawing = carried_of(c)->drawing;
     if ((drawing & (CHECKED | THING)) == (CHECKED | FIGURE) && figure_hidden(mesh - DRAW_MESH - FIGURE_MESH)) return (Ret){0};
     if (scenery_covered(drawing, (u32)view, (u32)pass, part, mesh - DRAW_MESH)) return (Ret){0};
     if (!unseen_ready(part, (u32)view, (u32)pass, mesh - DRAW_MESH)) return (Ret){0};
-    if ((u32)pass == LAMP_PASS && lamp_part_waits(part, mesh - DRAW_MESH, LS32(rsp + ARGUMENT_FADE), (drawing & THING) != OTHER)) return (Ret){0};
-    if ((u32)pass == SUN_PASS && sun_part_aside(part, mesh - DRAW_MESH)) return (Ret){0};
+    if ((u32)pass == LAMP_PASS && lamp_part_waits(part, mesh - DRAW_MESH, LS32(rsp + ARGUMENT_FADE), (drawing & THING) != OTHER, c)) return (Ret){0};
+    if ((u32)pass == SUN_PASS && sun_part_aside(part, mesh - DRAW_MESH, c)) return (Ret){0};
     if (may_join(drawing) && joins(part, mesh - DRAW_MESH, LS32(rsp + ARGUMENT_FADE), trace_of((u32)pass))) {
         if ((u32)pass == DEPTH_PASS) return (Ret){0};
         if ((u32)pass == NORMAL_PASS) SS64(rsp + ARGUMENT_STATE, writing_state(part, mesh - DRAW_MESH, drawing & THING, LS64(rsp + ARGUMENT_STATE)));
@@ -173,22 +173,22 @@ GUEST Ret f_0b74860(u64 part, u64 rsi, u64 view, u64 pass, u64 r8, u64 mesh, u64
     return f_0b74860_original(part, rsi, view, pass, r8, mesh, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }
 
-static void thing_set(u8 thing) {
-    GuestThread *thread = thread_current();
-    thread->drawing = (thread->drawing & ~THING) | thing;
+static void thing_set(u8 thing, Thread *c) {
+    Carried *carried = carried_of(c);
+    carried->drawing = (carried->drawing & ~THING) | thing;
 }
 
 GUEST Ret f_0a9c7f0(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    thing_set(SCENERY);
+    thing_set(SCENERY, c);
     Ret done = f_0a9c7f0_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
-    thing_set(FIGURE);
+    thing_set(FIGURE, c);
     return done;
 }
 
 GUEST Ret f_0c16590(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    thing_set(OTHER);
+    thing_set(OTHER, c);
     Ret done = f_0c16590_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
-    thing_set(FIGURE);
+    thing_set(FIGURE, c);
     return done;
 }
 
