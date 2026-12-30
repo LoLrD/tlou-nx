@@ -12,8 +12,24 @@ typedef struct {
 GuestFn f_0be4d80_original, f_0be4ed0_original;
 
 static const u32 texts_with_buttons[] = {0x28D4CFF0, 0x45E05B47, 0x50082B44, 0xAE8A5800, 0xB067BCE8, 0xC3BECCB7};
-static const Swap texts[] = {{"L3", "Left stick press"}, {"R3", "Right stick press"}, {"L3 button", "Left stick press"}, {"R3 button", "Right stick press"}, {"Кнопка L3", "Нажатие левого стика"}, {"Кнопка R3", "Нажатие правого стика"}};
-static const Swap words[] = {{"L1", "L"}, {"R1", "R"}, {"L2", "ZL"}, {"R2", "ZR"}};
+static const Swap texts[] = {
+    {"L3", "Left stick press"}, {"R3", "Right stick press"},
+    {"L3 button", "Left stick press"}, {"R3 button", "Right stick press"},
+    {"Touche L3", "Appui sur le stick gauche"}, {"Touche R3", "Appui sur le stick droit"},
+    {"Tasto L3", "Pressione levetta sinistra"}, {"Tasto R3", "Pressione levetta destra"},
+    {"L3-Taste", "Linken Stick drücken"}, {"R3-Taste", "Rechten Stick drücken"},
+    {"Botón L3", "Pulsar stick izquierdo"}, {"Botón R3", "Pulsar stick derecho"},
+    {"L3-knap", "Tryk på venstre stick"}, {"R3-knap", "Tryk på højre stick"},
+    {"Botão L3", "Pressionar stick esquerdo"}, {"Botão R3", "Pressionar stick direito"},
+    {"L3-toets", "Linkerstick indrukken"}, {"R3-toets", "Rechterstick indrukken"},
+    {"L3-näppäin", "Vasen sauva painettuna"}, {"R3-näppäin", "Oikea sauva painettuna"},
+    {"Кнопка L3", "Нажатие левого стика"}, {"Кнопка R3", "Нажатие правого стика"},
+    {"Przycisk L3", "Wciśnięcie lewej gałki"}, {"Przycisk R3", "Wciśnięcie prawej gałki"},
+    {"Κουμπί L3", "Πάτημα αριστερού μοχλού"}, {"Κουμπί R3", "Πάτημα δεξιού μοχλού"},
+    {"Tlačítko L3", "Stisknutí levé páčky"}, {"Tlačítko R3", "Stisknutí pravé páčky"},
+    {"L3 Düğmesi", "Sol çubuğa basma"}, {"R3 Düğmesi", "Sağ çubuğa basma"},
+};
+static const Swap words[] = {{"L1", "L"}, {"R1", "R"}, {"L2", "ZL"}, {"R2", "ZR"}, {"L3", "LS"}, {"R3", "RS"}};
 
 static bool names_buttons(u32 number) {
     for (u32 k = 0; k < sizeof texts_with_buttons / sizeof *texts_with_buttons; ++k)
