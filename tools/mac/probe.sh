@@ -4,7 +4,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
 source "$ROOT/tools/mac/queues.sh"
 PROBE="$(dirname "$ROOT")/probe"
-TRANSLATED="^(base/recomp/|games/[^/]*/config/)"
+TRANSLATED="^(base/recomp/|games/[^/]*/config/(replaced|idle|patches|ordered|plain|marks)\.txt$)"
 
 usage() {
   echo "probe.sh NAME PATCH|none [what run.sh takes]: try a patch in $PROBE and take it out again" >&2
