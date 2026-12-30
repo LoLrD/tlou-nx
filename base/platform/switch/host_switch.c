@@ -279,7 +279,7 @@ bool host_pad(HostPad *out) {
 int32_t host_language(void) {
     static const int32_t numbers[] = {
         [SetLanguage_JA] = 0, [SetLanguage_ENUS] = 1, [SetLanguage_FR] = 2, [SetLanguage_DE] = 4, [SetLanguage_IT] = 5, [SetLanguage_ES] = 3, [SetLanguage_ZHCN] = 11, [SetLanguage_KO] = 9, [SetLanguage_NL] = 6,
-        [SetLanguage_PT] = 7, [SetLanguage_RU] = 8, [SetLanguage_ZHTW] = 10, [SetLanguage_ENGB] = 18, [SetLanguage_FRCA] = 22, [SetLanguage_ES419] = 20, [SetLanguage_ZHHANS] = 11, [SetLanguage_ZHHANT] = 10,
+        [SetLanguage_PT] = 7, [SetLanguage_RU] = 8, [SetLanguage_ZHTW] = 10, [SetLanguage_ENGB] = 18, [SetLanguage_FRCA] = 2, [SetLanguage_ES419] = 20, [SetLanguage_ZHHANS] = 11, [SetLanguage_ZHHANT] = 10,
         [SetLanguage_PTBR] = 17,
     };
     u64 code = 0;
