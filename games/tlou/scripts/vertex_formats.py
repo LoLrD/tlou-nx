@@ -30,6 +30,7 @@ MOVING, PARTICLES, FLAT, CLOUDS = "MotionBlur", {"Particle", "BasicParticle"}, "
 PARTICLE = {0: THREE, 1: HALF_TWO, 2: HALF_FOUR, 3: HALF_FOUR, 4: HALF_FOUR, 5: HALF_FOUR, 6: FOUR, 7: FOUR, 9: HALF_FOUR, 10: THREE}
 FLARE = {0: TWO, 1: TWO, 4: FOUR}
 SCREEN = {0: THREE, 1: TWO}
+THROW, ARC = "/grenade-arc.material", {0: THREE, 1: TWO, 4: FOUR}
 QUAD_STRIDE, QUAD = 64, {"position": FOUR, "uv": TWO, "uv0": TWO, "uv1": TWO, "color": FOUR, "color0": FOUR, "indirectLighting": FOUR}
 
 Layout = tuple[Stream, ...]
@@ -151,7 +152,11 @@ def packed_layout(inputs: tuple[tuple[str, int], ...], forms: dict[int, int]) ->
     return laid_out(packed({meaning: forms[meaning] for _, meaning in inputs}).values())
 
 
-def drawn_by_code(techniques: list[Technique]) -> Iterator[tuple[Technique, Layout]]:
+def in_quads(layout: Layout) -> bool:
+    return {(stream.stride, stream.format) for stream in layout} == {(stride << 16, format_word(form)) for stride, form in packed(ARC).values()}
+
+
+def drawn_by_code(effect: str, techniques: list[Technique]) -> Iterator[tuple[Technique, Layout]]:
     for technique in techniques:
         if technique.name in PARTICLES:
             layout = particle_layout(technique.inputs)
@@ -160,6 +165,8 @@ def drawn_by_code(techniques: list[Technique]) -> Iterator[tuple[Technique, Layo
             yield technique, quad_layout(technique.inputs)
         if technique.name in PARTICLES | {FLAT} and all(meaning in FLARE for _, meaning in technique.inputs):
             yield technique, packed_layout(technique.inputs, FLARE)
+        if technique.name in PARTICLES and effect.endswith(THROW):
+            yield technique, packed_layout(technique.inputs, ARC)
         if technique.name == CLOUDS:
             yield technique, packed_layout(technique.inputs, SCREEN)
 
@@ -192,8 +199,8 @@ def formats_in(pak: Pak, effects: Effects | None = None) -> Formats:
         effects = effects_of(pak)
     result = nothing()
     drawn = [pair for item in pak.items() if item.kind == "GEOMETRY_1" for pair in Geometry(pak, item.at, effects).layouts()]
-    for techniques in effects.values():
-        drawn += drawn_by_code(techniques)
+    for (effect, _), techniques in effects.items():
+        drawn += drawn_by_code(effect, techniques)
         for technique in techniques:
             result.shaders[technique.vertex.code].add(technique.vertex.hash)
     for technique, layout in drawn:

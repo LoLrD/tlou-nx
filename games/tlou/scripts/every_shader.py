@@ -18,7 +18,7 @@ from service_files import fetch_code, fetching, service_shaders, vertex_table
 from shader_files import CONSTANTS, PIXEL, VERTEX, constants_of, fetched, loaded, vertex_runtime
 from shader_levels import shader_worlds
 from states import Program, State, Stream, place, save
-from vertex_formats import ARCHIVES, Formats, Layout, formats_in, nothing
+from vertex_formats import ARCHIVES, Formats, Layout, formats_in, in_quads, nothing
 
 SERVICES, NO_USER = "patch.psarc", bytes(64)
 
@@ -50,9 +50,9 @@ def constants(shader: Shader) -> Layout:
 
 
 def vertex_states(shader: Shader, layouts: set[Layout]) -> list[State]:
-    used, runtimes = set(fetched(shader.code)), [vertex_runtime(shader.header, rectangles) for rectangles in ((False, True) if shader.fetched else (False,))]
+    used = set(fetched(shader.code))
     kept = {tuple(Stream(place(0, stream.slot), stream.stride, stream.format) for stream in layout if stream.slot in used) for layout in layouts}
-    return [State(VERTEX, NO_USER, b"", runtime, layout + constants(shader)) for layout in sorted(kept, key=str) for runtime in runtimes]
+    return [State(VERTEX, NO_USER, b"", vertex_runtime(shader.header, rectangles), layout + constants(shader)) for layout in sorted(kept, key=str) for rectangles in ((False, True) if shader.fetched else (in_quads(layout),))]
 
 
 def pixel_states(shader: Shader, pixels: Pixels) -> list[State]:
