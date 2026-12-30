@@ -135,7 +135,19 @@ bool pass_continues(const Pass &pass, const Bound *bounds) {
     return true;
 }
 
+static struct {
+    Image *image;
+    u64 frame;
+} scene_depth;
+
+static void scene_depth_keep(Image *image) {
+    if (image && (image->surface.width << 16 | image->surface.height) == gpu_scene) scene_depth = {image, frame_number};
+}
+
+Image *pass_scene_depth(void) { return scene_depth.frame == frame_number ? scene_depth.image : nullptr; }
+
 void pass_begin(const Pass &pass) {
+    scene_depth_keep(pass.depth.image);
     if (watched_frame == frame_number && encoder) pass_save();
     MTLRenderPassDescriptor *about = [MTLRenderPassDescriptor new];
     for (u32 k = 0; k < 8; ++k) {

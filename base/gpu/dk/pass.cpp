@@ -171,7 +171,19 @@ bool pass_continues(const Pass &pass, const Bound *bounds) {
     return true;
 }
 
+static struct {
+    Image *image;
+    u64 frame;
+} scene_depth;
+
+static void scene_depth_keep(Image *image) {
+    if (image && (image->surface.width << 16 | image->surface.height) == gpu_scene) scene_depth = {image, frame_number};
+}
+
+Image *pass_scene_depth(void) { return scene_depth.frame == frame_number ? scene_depth.image : nullptr; }
+
 void pass_begin(const Pass &pass) {
+    scene_depth_keep(pass.depth.image);
     u32 clears = pass.depth.clear;
     for (const Target &color : pass.colors) clears += color.clear || (color.image && color.image->fresh);
     batch_open();

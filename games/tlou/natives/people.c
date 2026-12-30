@@ -3,7 +3,7 @@
 #include <math.h>
 
 enum { FAR = 20, AWAY_RESTS = 7, REPORT_POSES = 20000 };
-enum { PASSER_BY = 0x14808C0, ANIMATIONS = 0x172AD80, THINGS = 0x2000, THING_BITS = 9, THINGS_MOST = 4096, EARS = 0x1622210, EYE = 0xFE0 };
+enum { PASSER_BY = 0x14808C0, HERO = 0x14B95C0, ANIMATIONS = 0x172AD80, THINGS = 0x2000, THING_BITS = 9, THINGS_MOST = 4096, EARS = 0x1622210, EYE = 0xFE0 };
 enum { WORK_PHASE = 0x04, WORK_SECOND = 0x0A, WORK_THING = 0x18 };
 enum { FLAGS = 0x01, FADES = 8, FIRST_READS = 0x03, SECOND_READS = 0x04, FIRST_MAKES = 0x05, SECOND_MAKES = 0x06, OWNER = 0xA0, NUMBER = 0xA8, BONES = 0x108, INSTEAD = 0x160 };
 enum { LINK_OWNER = 0x08, OWNER_NUMBER = 0x8C, OWNER_PLACE = 0x110, OWNER_FLAGS = 0x3B8, SEEN = 1 };
@@ -17,9 +17,15 @@ static u64 image(u64 at) { return (u64)game_image() + at; }
 
 static bool passes_by(u64 owner) { return LS64(owner) == image(PASSER_BY); }
 
-static u64 passer_by(u64 thing) {
+static u64 owner_of(u64 thing) {
     u64 link = LS64(thing + OWNER), owner = link ? LS64(link + LINK_OWNER) : 0;
-    return owner && LS32(owner + OWNER_NUMBER) == LS32(thing + NUMBER) && passes_by(owner) ? owner : 0;
+    return owner && LS32(owner + OWNER_NUMBER) == LS32(thing + NUMBER) ? owner : 0;
+}
+
+static u64 passer_by(u64 thing) {
+    u64 owner = owner_of(thing);
+    if (owner && LS64(owner) == image(HERO)) walls_hero(owner);
+    return owner && passes_by(owner) ? owner : 0;
 }
 
 static bool one_step(u64 work, u64 thing) {
@@ -51,6 +57,7 @@ static void report(void) {
 static bool rests(u64 work, u64 thing) {
     u64 owner = LS32(work + WORK_PHASE) ? 0 : passer_by(thing);
     if (!owner) return false;
+    walls_person(owner);
     report();
     u8 *last = &rested[(thing - LS64(image(ANIMATIONS) + THINGS)) >> THING_BITS];
     u64 *left = one_step(work, thing) ? can_wait(owner, *last) : NULL;

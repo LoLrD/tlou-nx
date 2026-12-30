@@ -1378,3 +1378,42 @@ fragment main0_out main0(main0_in in [[stage_in]], constant Sizes& _21 [[buffer(
 }
 
 )metal";
+
+constexpr char farthest_text[] = R"metal(#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Sizes
+{
+    float2 texel;
+    float2 cells;
+};
+
+struct main0_out
+{
+    float farthest [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 place [[user(locn0)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant Sizes& _15 [[buffer(5)]], texture2d<float> depth [[texture(0)]], sampler depthSmplr [[sampler(0)]])
+{
+    main0_out out = {};
+    float2 corner = floor(in.place * _15.cells) * 8.0;
+    out.farthest = 0.0;
+    for (float y = 1.0; y < 8.0; y += 2.0)
+    {
+        for (float x = 1.0; x < 8.0; x += 2.0)
+        {
+            float4 four = depth.gather(depthSmplr, ((corner + float2(x, y)) * _15.texel), int2(0), component::x);
+            out.farthest = fast::max(out.farthest, fast::max(fast::max(four.x, four.y), fast::max(four.z, four.w)));
+        }
+    }
+    return out;
+}
+
+)metal";

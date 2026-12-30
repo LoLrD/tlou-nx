@@ -1,0 +1,192 @@
+#include "passes.h"
+#include "../../../base/gpu/pm4/render.h"
+
+#include <math.h>
+#include <string.h>
+
+enum { PEOPLE = 256, FIGURES_KEPT = 48, FORGOTTEN = 16, VIEWS = 8, SURE = 3, SCENE_LASTS = 2, REPORT_FRAMES = 600 };
+enum { DRAWS = 0x148, LOOKS = 0x20, LOOK_ROWS = 0x18, LOOK_SIZE = 0x210, LOOK_FIGURES = 0x205, FIGURE_ROW = 0x20, FIGURE_THERE = 0x10 };
+enum { STATES = 0x90, STATE_KIND = 0x10, KIND_NAME = 0x18 };
+enum { SHOT_LENS = 0xC0, SHOT_DEPTH = 0xE0, SHOT_TO_PICTURE = 0x100, SHOT_EYE = 0x240, LISTENING = 0x178C858 };
+
+typedef struct {
+    u64 figures[FIGURES_KEPT];
+    u32 count, seen, sure;
+} Person;
+
+typedef struct {
+    V rows[4], eye;
+    u32 frame;
+    float wide, depth_far, depth_near;
+} View;
+
+typedef struct {
+    float left, right, top, bottom, near;
+} Area;
+
+static const u32 IN_SCRIPT = 0x25D76468, MOVED_BY_SCRIPT = 0x8772B249;
+static const float NEAR = 2.5f, SPARE = 0.5f, SHIFT = 1.5f, MOVED_MOST = 2;
+
+static u64 owners[PEOPLE];
+static Person people[PEOPLE];
+static View views[VIEWS];
+static u32 people_lock, clock, scripted;
+static u64 asked, covered, off_scene, off_listening, blind, ages;
+
+static float dot3(V a, V b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+static V all(float value) { return (V){value, value, value, value}; }
+
+static Person *person_of(u64 owner) {
+    Person *spare = NULL;
+    for (u32 k = 0; k < PEOPLE; ++k) {
+        if (owners[k] == owner) return &people[k];
+        if (!spare && (!owners[k] || clock - people[k].seen > FORGOTTEN)) spare = &people[k];
+    }
+    if (spare) *spare = (Person){0}, owners[spare - people] = owner;
+    return spare;
+}
+
+static u32 figures_of(u64 owner, u64 *out) {
+    u64 draws = LS64(owner + DRAWS);
+    u32 count = 0;
+    for (u32 k = 0; draws && k < LS32(draws + LOOKS); ++k) {
+        u64 look = LS64(draws + LOOK_ROWS) + LOOK_SIZE * (u64)k;
+        for (u32 n = 0; n < LS8(look + LOOK_FIGURES) && count < FIGURES_KEPT; ++n)
+            if (LS64(look + FIGURE_ROW * (u64)n + FIGURE_THERE)) out[count++] = LS64(look + FIGURE_ROW * (u64)n);
+    }
+    return count;
+}
+
+void walls_person(u64 owner) {
+    if (!option(SET_SKIP_COVERED)) return;
+    u64 figures[FIGURES_KEPT];
+    u32 count = figures_of(owner, figures);
+    lock_take(&people_lock);
+    Person *person = person_of(owner);
+    if (person) {
+        memcpy(person->figures, figures, sizeof *figures * count);
+        person->count = count, person->seen = clock;
+    }
+    lock_give(&people_lock);
+}
+
+static u32 state_of(u64 owner) {
+    u64 states = LS64(owner + STATES), state = states ? LS64(states) : 0;
+    return state ? LS32(LS64(state + STATE_KIND) + KIND_NAME) : 0;
+}
+
+void walls_hero(u64 owner) {
+    u32 state = state_of(owner);
+    if (state == IN_SCRIPT || state == MOVED_BY_SCRIPT) __atomic_store_n(&scripted, __atomic_load_n(&clock, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
+}
+
+static View view_of(u64 shot, u32 frame) {
+    View view = {.eye = LSV(shot + SHOT_EYE), .frame = frame, .wide = fabsf(LSV(shot + SHOT_LENS)[0]), .depth_far = LSV(shot + SHOT_DEPTH)[2], .depth_near = LSV(shot + SHOT_DEPTH)[3]};
+    for (u32 k = 0; k < 4; ++k) view.rows[k] = LSV(shot + SHOT_TO_PICTURE + 16 * k);
+    return view;
+}
+
+static float depth_at(const View *view, float away) { return view->depth_far + view->depth_near / away; }
+
+static Box widened(Box box, float by) {
+    for (u32 k = 0; k < 3; ++k) {
+        V side = box.sides[k], more = side * all(by / fmaxf(sqrtf(dot3(side, side)), 1e-4f));
+        box.corner -= more, box.sides[k] = side + more + more;
+    }
+    return box;
+}
+
+static bool area_of(const Box *box, const View *view, const FarDepth *far, Area *out) {
+    *out = (Area){.left = INFINITY, .right = -INFINITY, .top = INFINITY, .bottom = -INFINITY, .near = INFINITY};
+    for (u32 at = 0; at < 8; ++at) {
+        V place = box->corner;
+        for (u32 k = 0; k < 3; ++k)
+            if (at >> k & 1) place += box->sides[k];
+        float picture[4];
+        for (u32 k = 0; k < 4; ++k) picture[k] = dot3(view->rows[k], place) + view->rows[k][3];
+        if (!(picture[3] >= NEAR)) return false;
+        float x = (1 + picture[0] / picture[3]) / 2 * (float)far->width, y = (1 - picture[1] / picture[3]) / 2 * (float)far->height;
+        out->left = fminf(out->left, x), out->right = fmaxf(out->right, x);
+        out->top = fminf(out->top, y), out->bottom = fmaxf(out->bottom, y);
+        out->near = fminf(out->near, picture[3]);
+    }
+    return true;
+}
+
+static void area_widen(Area *area, float by) { area->left -= by, area->right += by, area->top -= by, area->bottom += by; }
+
+static bool area_known(const Area *area, const FarDepth *far) { return area->left >= 0 && area->top >= 0 && area->right < (float)far->width && area->bottom < (float)far->height; }
+
+static bool area_cut(Area *area, const FarDepth *far) {
+    area->left = fmaxf(area->left, 0), area->right = fminf(area->right, (float)far->width - 1);
+    area->top = fmaxf(area->top, 0), area->bottom = fminf(area->bottom, (float)far->height - 1);
+    return area->left <= area->right && area->top <= area->bottom;
+}
+
+static bool all_nearer(const Area *area, const View *view, const FarDepth *far) {
+    float own = depth_at(view, area->near), close = depth_at(view, NEAR);
+    for (u32 y = (u32)area->top / FAR_CELL; y <= (u32)area->bottom / FAR_CELL; ++y)
+        for (u32 x = (u32)area->left / FAR_CELL; x <= (u32)area->right / FAR_CELL; ++x) {
+            float depth = far->depth[y * far->columns + x];
+            if (!(depth < own && depth >= close)) return false;
+        }
+    return true;
+}
+
+static bool is_covered(Box box, const View *then, const View *now, const FarDepth *far) {
+    V way = now->eye - then->eye;
+    float moved = sqrtf(dot3(way, way));
+    bool still = !memcmp(then->rows, now->rows, sizeof then->rows);
+    Area area;
+    box = widened(box, SPARE);
+    if (!(moved <= MOVED_MOST) || !area_of(&box, then, far, &area)) return false;
+    area_widen(&area, 1 + SHIFT * moved * then->wide * (float)far->width / 2 / NEAR);
+    return (still || area_known(&area, far)) && area_cut(&area, far) && all_nearer(&area, then, far);
+}
+
+static bool person_covered(const Person *person, const View *then, const View *now, const FarDepth *far) {
+    bool any = false;
+    for (u32 k = 0; k < person->count; ++k) {
+        Box box;
+        if (!unseen_box(person->figures[k] + FIGURE_MESH, &box)) continue;
+        if (!is_covered(box, then, now, far)) return false;
+        any = true;
+    }
+    return any;
+}
+
+static const View *view_kept(u64 number, u32 frame) {
+    const View *view = &views[number % VIEWS];
+    return view->frame == (u32)number && frame - view->frame < VIEWS ? view : NULL;
+}
+
+static bool walls_off(void) {
+    bool scene = scripted && clock - __atomic_load_n(&scripted, __ATOMIC_RELAXED) <= SCENE_LASTS, listening = LS8((u64)game_image() + LISTENING);
+    off_scene += scene, off_listening += listening;
+    return scene || listening;
+}
+
+static void report(u32 frame) {
+    if (frame % REPORT_FRAMES || !asked) return;
+    say("behind walls: %llu of %llu passers-by left out of the picture, the depth is %.1f frames old, %llu frames without it, %llu frames off for a scene and %llu for listening", covered, asked, (double)ages / (double)asked, blind, off_scene, off_listening);
+}
+
+void walls_look(u64 shot, u32 frame) {
+    __atomic_store_n(&clock, frame, __ATOMIC_RELAXED);
+    if (!option(SET_SKIP_COVERED)) return;
+    FarDepth far = {0};
+    views[frame % VIEWS] = view_of(shot, frame);
+    const View *then = !walls_off() && render_far_found(&far) ? view_kept(far.number, frame) : NULL;
+    blind += !then;
+    lock_take(&people_lock);
+    for (u32 k = 0; k < PEOPLE; ++k) {
+        Person *person = &people[k];
+        if (!owners[k] || frame - person->seen > FORGOTTEN) continue;
+        person->sure = then && person_covered(person, then, &views[frame % VIEWS], &far) ? person->sure + 1 : 0;
+        ++asked, covered += person->sure >= SURE, ages += then ? frame - then->frame : 0;
+        for (u32 n = 0; person->sure >= SURE && n < person->count; ++n) unseen_cover(person->figures[n] + FIGURE_MESH);
+    }
+    lock_give(&people_lock);
+    report(frame);
+}

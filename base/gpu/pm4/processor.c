@@ -36,7 +36,7 @@ typedef struct {
 static Line *lines[1 + COMPUTE_QUEUES];
 static Ring rings[COMPUTE_QUEUES];
 u64 gpu_frame = 1;
-u32 gpu_scene;
+u32 gpu_scene, gpu_far_mark;
 static u64 frame_sent = 1;
 static u32 ring_count, rings_open, work, done, done_waiters, guard;
 static struct {
@@ -152,6 +152,10 @@ static bool promise_find(u64 at, u32 *value) {
 }
 
 static void label(u64 at, u32 select, u64 value, u64 event, bool signal) {
+    if (at == (u64)&gpu_far_mark) {
+        if (rendering) render_far_depth((u32)value);
+        return;
+    }
     ++counters.labels;
     if (rendering) {
         promise(select ? at : 0, select, value);

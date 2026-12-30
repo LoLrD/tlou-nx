@@ -1,4 +1,5 @@
 #include "passes.h"
+#include "../../../base/gpu/pm4/render.h"
 
 #include <string.h>
 
@@ -192,7 +193,12 @@ GUEST Ret f_0b311a0(u64 commands, u64 label, u64 value, u64 rcx, u64 r8, u64 r9,
     return f_0b311a0_original(commands, label, value, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }
 
+static void far_mark(u64 commands, u64 rsp, Thread *c) {
+    if (option(SET_SKIP_COVERED) && option(SET_SKIP_UNSEEN)) f_0b311a0_original(commands, (u64)&gpu_far_mark, unseen_frame(), 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none);
+}
+
 GUEST Ret f_0b2ecb0(u64 commands, u64 label, u64 value, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+    if (label == label_at(SMALL_DEPTH_DONE)) far_mark(commands, rsp, c);
     if (merges && label == label_at(SMALL_DEPTH_DONE)) {
         f_0b30a70(commands, LS64(LS64(image(TARGETS) + SCENE_DEPTH) + 0x10), 0, 1, 0, 0, rsp, c, none, none, none, none, none, none, none, none);
         f_0b311a0_original(commands, label_at(DEPTH_DONE), 1, 0, 0, 0, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);

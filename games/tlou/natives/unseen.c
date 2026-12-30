@@ -15,7 +15,7 @@ enum { NO_RAYS = 7, CHOOSY = 0x200, FOR_ALL = ~0, FOR_SPECIAL = 8, FOR_ARROWS = 
 
 typedef struct {
     u64 mesh;
-    u32 drawn, shown, shaded, chosen, rests, dark, prepared, owed, called, listed;
+    u32 drawn, shown, shaded, chosen, rests, dark, prepared, owed, called, listed, covered;
 } Slot;
 
 typedef struct {
@@ -65,10 +65,6 @@ static void newcomers_take(void) {
 
 static float dot3(V a, V b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
-typedef struct {
-    V corner, sides[3];
-} Box;
-
 static Box box_at(u64 axes, u64 box) {
     V least = LSV(box), size = LSV(box + 16) - least;
     Box out = {.corner = LSV(axes + PLACE)};
@@ -116,11 +112,12 @@ bool unseen_away(V place) {
 }
 
 static void look(void) {
-    u64 view = LS64(scene + SCENE_VIEW), borders = LS64(view + VIEW_BORDERS);
-    V eye = LSV(LS64(view + VIEW_SHOT) + SHOT_EYE);
+    u64 view = LS64(scene + SCENE_VIEW), borders = LS64(view + VIEW_BORDERS), shot = LS64(view + VIEW_SHOT);
+    V eye = LSV(shot + SHOT_EYE);
     edges_keep(borders, eye);
     sight = (Sight){.borders = borders, .count = LS32(borders), .cut = jumped(eye, LSV(borders + BORDER))};
     if (sight.cut) render_cut();
+    walls_look(shot, frame);
 }
 
 static bool recent(const u32 *when, u32 most) { return frame - __atomic_load_n(when, __ATOMIC_RELAXED) <= most; }
@@ -161,9 +158,25 @@ static void watch(Slot *slot) {
 
 static bool since(const u32 *when, u32 most) { return *when && recent(when, most); }
 
+u32 unseen_frame(void) { return frame; }
+
+bool unseen_box(u64 mesh, Box *out) {
+    const Slot *slot = slot_at(mesh);
+    if (!slot->mesh || slot->listed != frame) return false;
+    *out = box_at(mesh + AXES, mesh + WHOLE_BOX);
+    return true;
+}
+
+void unseen_cover(u64 mesh) {
+    Slot *slot = slot_at(mesh);
+    if (slot->mesh) slot->covered = frame;
+}
+
+static bool away_from_picture(const Slot *slot) { return slot->covered == frame || outside(slot->mesh); }
+
 static bool choose(Slot *slot) {
     if (slot->chosen == frame) return slot->rests != frame;
-    bool called = since(&slot->called, KEEP_RAY), awake = called || sight.cut || since(&slot->owed, OWED) || !outside(slot->mesh);
+    bool called = since(&slot->called, KEEP_RAY), awake = called || sight.cut || since(&slot->owed, OWED) || !away_from_picture(slot);
     slot->chosen = frame;
     slot->rests = awake || recent(&slot->drawn, KEEP) || since(&slot->shaded, KEEP_SHADOW) ? 0 : frame;
     slot->dark = awake || recent(&slot->shown, KEEP) ? 0 : frame;
@@ -174,13 +187,14 @@ static bool choose(Slot *slot) {
     return false;
 }
 
+static void list_figures(u64 figures) {
+    for (u32 k = 0; k < count_of(figures); ++k) slot_make(mesh_of(figures, k))->listed = frame;
+}
+
 static void choose_figures(u64 figures) {
     memset(resting, 0, sizeof resting);
-    for (u32 k = 0; k < count_of(figures); ++k) {
-        Slot *slot = slot_make(mesh_of(figures, k));
-        slot->listed = frame;
-        if (!choose(slot)) mark(resting, k);
-    }
+    for (u32 k = 0; k < count_of(figures); ++k)
+        if (!choose(slot_at(mesh_of(figures, k)))) mark(resting, k);
 }
 
 static void choose_showing(u64 figures) {
@@ -221,6 +235,7 @@ GUEST Ret f_0b23b50(u64 rdi, u64 figures, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 
     active = wanted;
     if (active) {
         newcomers_take();
+        list_figures(scene + FIGURES);
         look();
         choose_figures(scene + FIGURES);
         report();
@@ -318,6 +333,7 @@ bool unseen_shown(u64 mesh) {
 bool unseen_ready(u64 part, u32 view, u32 pass, u64 mesh) {
     Slot *slot = active ? slot_at(mesh) : NULL;
     if (!slot || !slot->mesh || !part_in_view(part, view)) return true;
+    if (slot->covered == frame && main_camera(view) && (pass == DEPTH_PASS || pass == NORMAL_PASS || pass == COLOR_PASS)) return false;
     bool lit = pass != DEPTH_PASS && pass != SUN_PASS && pass != LAMP_PASS;
     if (slot->rests == frame || (lit && slot->dark == frame)) return refuse(slot, view == MAIN_VIEW || view == DEPTH_VIEW), false;
     drawn(slot, pass);

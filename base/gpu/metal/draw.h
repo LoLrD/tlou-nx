@@ -42,6 +42,7 @@ extern Late<Stage> late;
 bool targets_find(const GpuState *state, Pass &pass);
 bool pass_continues(const Pass &pass, const Bound *bounds);
 void pass_begin(const Pass &pass);
+Image *pass_scene_depth(void);
 void pass_samples(const Pass &pass, const Bound *bounds);
 void clears_only(const Pass &pass);
 void layers_settle(const Bound &bound);

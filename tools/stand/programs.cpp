@@ -76,7 +76,7 @@ void code_add(const PackEntry &entry, const u8 *dksh, bool fast) {
 void own_add(void) {
     code_keep({.hash = 1, .whole = 1, .split = 1, .known = true, .own = true}, screen_code);
     u64 number = 1;
-    const std::pair<const u8 *, u32> list[] = {{easu_code, 1}, {rcas_code, 1}, {mako_code, 1}, {edges_code, 1}, {weights_code, 3}, {blend_code, 2}, {signs_code, 2}, {gamma_code, 1}};
+    const std::pair<const u8 *, u32> list[] = {{easu_code, 1}, {rcas_code, 1}, {mako_code, 1}, {edges_code, 1}, {weights_code, 3}, {blend_code, 2}, {signs_code, 2}, {gamma_code, 1}, {farthest_code, 1}};
     for (auto [own, textures] : list) ++number, code_keep({.hash = number, .whole = number, .split = 1, .textures = textures, .known = true, .own = true}, own);
 }
 
