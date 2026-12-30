@@ -267,3 +267,17 @@ tools/copy.sh <name>
 makes a folder next to this one, on a branch of the same name, with its own saves and its own builds. Files are cloned, so it
 takes little room and nothing is built again. The game's data is shared and must not be changed. Take fresh changes with
 `git pull --rebase origin main`, give yours away with `git diff origin/main`.
+
+## Probe folder
+
+```bash
+tools/mac/probe.sh --refresh
+tools/mac/probe.sh <name> <patch or none> --seconds 60
+```
+
+`../probe` is one folder for short experiments: counters, switches and prints that look for a reason and are not meant to stay.
+`--refresh` makes it from the last commit and the last build of this folder. The second command waits for the queue of the runs once, puts the
+patch in, builds what it changes, runs with fresh saves and takes the patch out again, also when the build or the run fails. The journal
+stays in `../probe/out/runs/<name>`. Settings go in front of the command, `SAVES=<folder>` starts from other saves, `STEPS=<script>` runs a script in
+that folder instead of a single run, for several runs of one build. A patch for `base/recomp` or `games/*/config` means a new translation and
+wants `TRANSLATE=1`.
