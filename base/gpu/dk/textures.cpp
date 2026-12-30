@@ -35,7 +35,7 @@ u64 loads, restarts, stores, made, depths_resized, bytes_total, longest, cleaned
 u64 *touched, *touched_blocks;
 u16 *pictured;
 
-constexpr u64 PAGES = 1ull << 20, BLOCK = 16, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
+constexpr u64 PAGES = 1ull << 20, BLOCK = 16, KEEP_FRAMES = 120, CLEAN_FRAMES = 30, LEFT_FRAMES = 3;
 constexpr u32 PLAIN = 0x7654, SHOWN = 8, LEAST_STENCIL = 4096, FACES = 6;
 constexpr u64 LEAST_SQUEEZED = 128 << 10, MOST_CHECKED = 4 << 20, MOST_SMALL = 64 << 10;
 constexpr u32 BLUE_BLOCKS = 64, BLUE_TOLD = 32;
@@ -587,6 +587,11 @@ bool memory_older(const Image *image) {
 
 bool unsaved(const Image *image) { return image->stored != image->order && can_store(image) && memory_older(image); }
 
+u64 frames_kept(const Image *image) {
+    bool left = image->on_gpu && image->used < scene_began && (can_store(image) || !memory_older(image));
+    return left ? LEFT_FRAMES : KEEP_FRAMES;
+}
+
 void clean(void) {
     static const bool late = option(SET_LATE_WRITE_BACK);
     bool full = false;
@@ -597,7 +602,7 @@ void clean(void) {
     cleaned = frame_number;
     std::vector<Image *> old;
     for (auto &[at, image] : images)
-        if (image->used + KEEP_FRAMES < frame_number) old.push_back(image);
+        if (image->used + frames_kept(image) < frame_number) old.push_back(image);
     for (Image *image : old) {
         if (unsaved(image)) {
             if (!late) store(image, " leaves");
@@ -1346,7 +1351,10 @@ static void squeezed_print(void) {
     say("compressed targets: %u of %u, %llu MB, %zu left alone because shaders write to them", count, targets, bytes >> 20, loose.size());
 }
 
-void images_scene(void) { scene_began = frame_number; }
+void images_scene(void) {
+    scene_began = frame_number;
+    cleaned = frame_number + LEFT_FRAMES - CLEAN_FRAMES;
+}
 
 void images_spare(void) {
     std::vector<Image *> idle;
