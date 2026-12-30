@@ -336,7 +336,7 @@ void render_present(const Screen *screen) {
     say("frame %llu: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, stages %llu, kind %llu, empty %llu, mode %llu, empty effects %llu", frame_number, drawn, dispatched, skipped[SKIP_SHADER], skipped[SKIP_TARGET], skipped[SKIP_STAGES],
         skipped[SKIP_KIND], skipped[SKIP_EMPTY], skipped[SKIP_MODE], skipped[SKIP_EFFECT]);
     StreamCounts ring = stream_counts();
-    say("waits: %llu of %llu calls had to wait, %llu in full; %llu states and %llu programs kept, %llu waits for the recorder, %llu constants copied by the GPU, %llu small copies put into the commands", hazards.placed, hazards.asked, waits_full, states_kept, programs_kept, ring.waits, constants_copied, copies_put);
+    say("waits: %llu of %llu calls had to wait, %llu in full; %llu states and %llu programs kept, %llu waits for the recorder, %llu constants copied by the GPU, %llu small copies put into the commands, %llu lines of them undone by the processor cache and put again, %.1f ms spent on that", hazards.placed, hazards.asked, waits_full, states_kept, programs_kept, ring.waits, constants_copied, copies_put, guest_copies_undone(), (double)guest_copies_spent() / 1e6);
     say("recorder: %llu KB in all, woken %llu times, at most %llu KB behind", ring.bytes >> 10, ring.wakes, ring.behind >> 10);
     say("fast compute: %llu of %llu dispatches, %llu kept from it, %llu of them by buffers that share memory", dispatched_fast, dispatched, unaligned, sharing);
     say("far depth: %llu quads left out; fills: %llu left out", far_away, filled.left_out);

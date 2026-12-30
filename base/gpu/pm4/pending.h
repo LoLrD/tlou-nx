@@ -3,16 +3,21 @@
 #include <algorithm>
 #include <deque>
 #include <iterator>
+#include <string.h>
 #include <vector>
 
+#include "host.h"
 #include "numbers.h"
 
+bool guest_present(u64 at, u64 size);
+
 class Pending {
-    static constexpr u32 PAGE = 16, PAGES = 1u << 20, PIECE = 14, SLOTS = 32, KEEP = 4096;
+    static constexpr u32 PAGE = 16, PAGES = 1u << 20, PIECE = 14, SLOTS = 32, KEEP = 4096, SMALL = 256, LINE = 64, NAMES = 1024;
 
     struct Write {
         u64 at, end, batch;
-        std::vector<u8> known;
+        std::vector<u8> known, before;
+        u64 next;
     };
     struct Span {
         u64 start, end;
@@ -22,7 +27,7 @@ class Pending {
     Write coming = {};
     std::vector<u32> pages = std::vector<u32>(PAGES);
     Span calm[SLOTS] = {};
-    u64 mappings = 0;
+    u64 mappings = 0, gone = 0, last[NAMES] = {};
 
     const Write *find(u64 at, u64 size, u64 done) {
         if (is_calm(at, size)) return nullptr;
@@ -37,7 +42,45 @@ class Pending {
         return nullptr;
     }
 
+    bool is_newest(u64 at, u64 end) const {
+        return std::none_of(std::next(writes.begin()), writes.end(), [=](const Write &write) { return at < write.end && end > write.at; });
+    }
+
+    void follow(u64 at, u64 end) {
+        u64 &before = last[(at >> 4 ^ at >> 14) % NAMES], number = gone + writes.size();
+        if (before > gone)
+            if (Write &write = writes[before - gone - 1]; write.at == at && write.end == end) write.next = number + 1;
+        before = number + 1;
+    }
+
+    void remember(Write &write) {
+        u64 began = host_now();
+        write.before.assign((const u8 *)write.at, (const u8 *)write.end);
+        follow(write.at, write.end);
+        spent += host_now() - began;
+    }
+
+    void restore(const Write &write) {
+        for (u64 at = write.at, end; at < write.end; at = end) {
+            end = std::min(write.end, (at | (LINE - 1)) + 1);
+            const u8 *before = write.before.data() + (at - write.at), *known = write.known.data() + (at - write.at);
+            if (memcmp((const void *)at, before, end - at) || !memcmp(before, known, end - at) || !is_newest(at, end)) continue;
+            memcpy((void *)at, known, end - at);
+            ++undone;
+        }
+    }
+
+    void settle(const Write &write) {
+        if (write.known.empty() || write.end - write.at > SMALL || !guest_present(write.at, write.end - write.at)) return;
+        u64 began = host_now();
+        if (!write.before.empty()) restore(write);
+        if (write.next) writes[write.next - gone - 1].before.assign((const u8 *)write.at, (const u8 *)write.end);
+        spent += host_now() - began;
+    }
+
 public:
+    u64 undone = 0, spent = 0;
+
     void mapped(u64 version) {
         if (version == mappings) return;
         std::fill(std::begin(calm), std::end(calm), Span{});
@@ -60,12 +103,14 @@ public:
         for (Span &span : calm)
             if (at < span.end && at + size > span.start) span = {};
         bool expected = coming.at == at && coming.end == at + size;
-        writes.push_back({at, at + size, batch, expected ? std::move(coming.known) : std::vector<u8>()});
+        Write made = {at, at + size, batch, expected ? std::move(coming.known) : std::vector<u8>(), {}, 0};
+        if (!made.known.empty() && size <= SMALL) remember(made);
+        writes.push_back(std::move(made));
         coming = {};
     }
 
     void finished(u64 done) {
-        while (!writes.empty() && writes.front().batch <= done) writes.pop_front();
+        for (; !writes.empty() && writes.front().batch <= done; writes.pop_front(), ++gone) settle(writes.front());
     }
 
     u64 batch(u64 at, u64 size, u64 done) {
@@ -81,6 +126,6 @@ public:
 
     void copying(u64 to, u64 from, u64 size, u64 done) {
         const u8 *data = size <= KEEP ? (const u8 *)latest(from, size, done) : nullptr;
-        if (data) coming = {to, to + size, 0, std::vector<u8>(data, data + size)};
+        if (data) coming = {to, to + size, 0, std::vector<u8>(data, data + size), {}, 0};
     }
 };

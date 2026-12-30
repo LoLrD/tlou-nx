@@ -153,6 +153,8 @@ void guest_bent(u64 at, u64 size);
 void guest_wait(u64 at, u64 size);
 const void *guest_latest(u64 at, u64 size);
 void guest_copying(u64 to, u64 from, u64 size);
+u64 guest_copies_undone(void);
+u64 guest_copies_spent(void);
 bool guest_present(u64 at, u64 size);
 bool guest_piece(u64 at, u64 *start, u64 *end);
 bool guest_read(void *context, u64 at, void *out, u64 size);

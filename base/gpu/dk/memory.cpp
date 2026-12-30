@@ -688,6 +688,8 @@ const void *guest_latest(u64 at, u64 size) {
     return latest;
 }
 void guest_copying(u64 to, u64 from, u64 size) { pending.copying(to, from, size, batch_done()); }
+u64 guest_copies_undone(void) { return pending.undone; }
+u64 guest_copies_spent(void) { return pending.spent; }
 
 void guest_reads_begin(void) { pending.mapped(guest_mappings_version()); }
 
