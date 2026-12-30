@@ -26,7 +26,7 @@ namespace {
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, EMPTY_BLOCKS = 2, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
 constexpr u8 MAPPED = 1, MAPPED_UNCACHED = 2;
 constexpr u32 PUT_WORDS = 36, PAUSE = 7, QUEUE_ROOM = 2 << 20, QUEUE_JOBS = 2048;
-constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, CACHE_LINE = 64, STILL = 1u << 31, LEAST_ROOM = 16, AGAIN_AREA = 64 << 20, AGAIN_SHOWN = 6, BOUNDLESS = 1 << 20;
+constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, CACHE_LINE = 64, BENT_AREA = 64 << 10, STILL = 1u << 31, LEAST_ROOM = 16, AGAIN_AREA = 64 << 20, AGAIN_SHOWN = 6, BOUNDLESS = 1 << 20;
 
 struct Label {
     u64 at, value, event;
@@ -94,7 +94,8 @@ std::vector<ImageBlock> image_blocks;
 Block image_descriptors, sampler_descriptors;
 std::vector<u32> descriptors_free, descriptors_new;
 u32 descriptor_next = 1, sampler_next;
-u32 *flushed, *bent_frames, flush_round, frame_round;
+u32 *flushed, *bent_batches, flush_round, frame_round;
+bool bent_areas[WINDOW / BENT_AREA];
 u64 cleaned_small, outside_uses, outside_bytes;
 struct Again {
     u32 pages, again;
@@ -641,15 +642,24 @@ static void edges_drop(u64 at, u64 end) {
 static void bent_note(u64 at, u64 size) {
     batch_open();
     if (!is_uncached(at, size)) edges_drop(at, at + size);
-    for (u64 slot = (at - space_base) / CACHE_PAGE, end = (at + size - 1 - space_base) / CACHE_PAGE; slot <= end; ++slot) bent_frames[slot] = (u32)gpu_frame;
+    for (u64 slot = (at - space_base) / CACHE_PAGE, end = (at + size - 1 - space_base) / CACHE_PAGE; slot <= end; ++slot) bent_batches[slot] = (u32)batch_number, bent_areas[slot * CACHE_PAGE / BENT_AREA] = true;
     written_note(at, size);
 }
 
-static bool is_bent(u64 at, u64 size) {
-    if (at - space_base >= WINDOW) return false;
-    for (u64 slot = (at - space_base) / CACHE_PAGE, end = (at + size - 1 - space_base) / CACHE_PAGE; slot <= end; ++slot)
-        if (bent_frames[slot] + 1 >= (u32)gpu_frame) return true;
-    return false;
+static void bent_page_drop(u64 slot) {
+    bool written = bent_batches[slot] <= batch_done();
+    system_cache_flush((const void *)(space_base + slot * CACHE_PAGE), CACHE_PAGE);
+    if (written) bent_batches[slot] = 0;
+}
+
+static void bent_drop(u64 at, u64 size) {
+    u64 from = at - space_base, to = std::min(from + size, WINDOW) - 1;
+    if (from >= WINDOW) return;
+    for (u64 area = from / BENT_AREA; area <= to / BENT_AREA; ++area) {
+        if (!bent_areas[area]) continue;
+        for (u64 slot = std::max(from, area * BENT_AREA) / CACHE_PAGE, last = std::min(to, (area + 1) * BENT_AREA - 1) / CACHE_PAGE; slot <= last; ++slot)
+            if (bent_batches[slot]) bent_page_drop(slot);
+    }
 }
 
 static Range bent_join(u64 at, u64 end) {
@@ -673,7 +683,7 @@ void guest_bent(u64 at, u64 size) {
 
 const void *guest_latest(u64 at, u64 size) {
     const void *latest = pending.latest(at, size, batch_done());
-    if (latest == (const void *)at && is_bent(at, size)) system_cache_flush(latest, size);
+    if (latest == (const void *)at) bent_drop(at, size);
     return latest;
 }
 void guest_copying(u64 to, u64 from, u64 size) { pending.copying(to, from, size, batch_done()); }
@@ -682,6 +692,7 @@ void guest_reads_begin(void) { pending.mapped(guest_mappings_version()); }
 
 bool guest_read_ready(void *context, u64 at, void *out, u64 size) {
     if (pending.is_calm(at, size)) {
+        bent_drop(at, size);
         if (size == 4) memcpy(out, (const void *)at, 4);
         else memcpy(out, (const void *)at, size);
         return true;
@@ -693,7 +704,7 @@ bool guest_read_ready(void *context, u64 at, void *out, u64 size) {
             if (!guest_read_ready(context, at + k, (u8 *)out + k, std::min<u64>(size - k, 4))) return false;
         return true;
     }
-    if (!from) guest_wait(at, size), from = (const void *)at;
+    if (!from) guest_wait(at, size), bent_drop(at, size), from = (const void *)at;
     memcpy(out, from, size);
     return true;
 }
@@ -909,7 +920,7 @@ bool render_start(void) {
     space_base = space.base;
     if (u32 problem = system_window_reserve(device, WINDOW + REACH, &space_gpu)) stop("no GPU addresses for the game's memory: %#x", problem);
     flushed = (u32 *)calloc(WINDOW / CACHE_PAGE, 4);
-    bent_frames = (u32 *)calloc(WINDOW / CACHE_PAGE, 4);
+    bent_batches = (u32 *)calloc(WINDOW / CACHE_PAGE, 4);
     mapped = (u8 *)calloc(WINDOW / SWITCH_CHUNK, 1);
     maps = (SystemMap *)calloc(space.size / SWITCH_CHUNK, sizeof *maps);
     image_descriptors = block_make(DESCRIPTORS * sizeof(DkImageDescriptor), SHARED | DkMemBlockFlags_ZeroFillInit, MEMORY_PICTURE_LIST);
