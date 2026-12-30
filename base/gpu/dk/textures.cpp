@@ -635,6 +635,15 @@ void loosen(Image *image) {
     resize(image, image->surface);
 }
 
+template <typename Suits>
+Image *newest_at(u64 address, Suits suits) {
+    Image *newest = nullptr;
+    auto range = images.equal_range(address);
+    for (auto at = range.first; at != range.second; ++at)
+        if (suits(at->second) && (!newest || at->second->order > newest->order)) newest = at->second;
+    return newest;
+}
+
 Place find(u64 address, const Surface &wanted, DkImageFormat format, bool depth, bool exact, Access access) {
     Level levels[MAX_LEVELS];
     u64 bytes = surface_layout(&wanted, levels);
@@ -645,18 +654,17 @@ Place find(u64 address, const Surface &wanted, DkImageFormat format, bool depth,
         for (auto at = parts.first; at != parts.second; ++at)
             if (at->second.image->surface.bits == wanted.bits && at->second.image->levels[at->second.level].pitch == levels[0].pitch && (!best.image || at->second.image->used > best.image->used)) best = at->second;
         if (best.image) return best;
-        auto whole = images.equal_range(address);
-        for (auto at = whole.first; at != whole.second; ++at)
-            if (at->second->surface.levels > 1 && !at->second->surface.volume && fits(at->second, wanted, levels[0], depth)) return {at->second, 0};
+        Image *whole = newest_at(address, [&](const Image *image) { return image->surface.levels > 1 && !image->surface.volume && fits(image, wanted, levels[0], depth); });
+        if (whole) return {whole, 0};
     }
-    auto range = images.equal_range(address);
-    for (auto at = range.first; at != range.second; ++at) {
-        Image *image = at->second;
+    auto layered = [&](const Image *image) {
         Surface there = wanted;
         if (depth) there.layers = std::min(wanted.layers, image->surface.layers);
-        if (!fits(image, there, levels[0], depth)) continue;
-        if (there.layers < wanted.layers) {
-            there = image->surface;
+        return there;
+    };
+    if (Image *image = newest_at(address, [&](const Image *one) { return fits(one, layered(one), levels[0], depth); })) {
+        if (layered(image).layers < wanted.layers) {
+            Surface there = image->surface;
             there.layers = wanted.layers;
             resize(image, there);
         }
