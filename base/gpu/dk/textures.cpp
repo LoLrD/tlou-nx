@@ -31,7 +31,7 @@ std::unordered_map<u64, u32> samplers;
 std::unordered_set<u64> loose;
 u32 nothing[4][2];
 DkImage empty[4];
-u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, scene_began, cubes_torn, cube_torn, answers, needed, spared_since;
+u64 loads, restarts, stores, made, depths_resized, bytes_total, longest, cleaned, scene_began, cubes_torn, cube_torn, answers, needed, spared_since;
 u64 *touched, *touched_blocks;
 u16 *pictured;
 
@@ -1019,6 +1019,14 @@ static bool starts_clean(const AmdGpu::ColorBuffer &target, const Image *image) 
     return !surface.volume && surface.levels == 1 && surface.layers == 1 && target.info.fast_clear && target.CmaskAddress() && meta_waiting(target.CmaskAddress(), 1);
 }
 
+static void image_restart(Image *image) {
+    image_covered(image), image_used(image);
+    image->used = frame_number;
+    image->stale = false;
+    image->filled = 0;
+    ++restarts;
+}
+
 Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
     DataFormat data = target.GetDataFmt();
     DkImageFormat format = color_format(data, target.GetNumberFmt());
@@ -1034,8 +1042,10 @@ Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
     surface.tile_mode = (u32)target.GetTileMode();
     Place place = find(target.Address(), surface, format, false, false, DRAW);
     if (!place.image) return place;
-    if (starts_clean(target, place.image)) place.image->owed = 0;
-    refresh(place.image, WRITE);
+    bool clean = starts_clean(target, place.image);
+    if (clean) place.image->owed = 0;
+    if (clean && ways.cleared && place.image->stale && place.image->surface.width <= width && place.image->surface.height <= height) image_restart(place.image);
+    else refresh(place.image, WRITE);
     return place;
 }
 
@@ -1286,7 +1296,7 @@ void images_print(void) {
     if (checks_pictures()) say("pictures checked: %llu, %llu differed from the memory of the game", pictures_checked, pictures_differ);
     layers_print();
     say("copies: %llu pictures handed over instead, %llu of them copied back, %llu depths lent, %llu of them copied after all, %llu read too late", swaps, returns, loan.given, loan.returned, loan.missed);
-    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up, %llu of one pixel given to the game", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown, answers);
+    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu left out before a clear, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up, %llu of one pixel given to the game", images.size(), made, bytes_total >> 20, loads, restarts, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown, answers);
     if (cubes_torn) say("  a cube without six square faces was read as black %llu times, the last one at %llx", cubes_torn, cube_torn);
     std::vector<std::pair<u32, std::string>> list;
     for (const auto &[text, count] : writebacks) list.push_back({count, text});

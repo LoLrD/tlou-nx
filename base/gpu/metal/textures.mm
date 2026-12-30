@@ -22,7 +22,7 @@ std::unordered_multimap<u64, Place> smaller;
 std::unordered_map<u64, Meta> metas;
 std::unordered_map<u64, id<MTLSamplerState>> samplers;
 id<MTLTexture> nothing[4];
-u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, cubes_torn, cube_torn, answers;
+u64 loads, restarts, stores, made, depths_resized, bytes_total, longest, cleaned, cubes_torn, cube_torn, answers;
 u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
@@ -594,6 +594,14 @@ static bool starts_clean(const AmdGpu::ColorBuffer &target, const Image *image) 
     return !surface.volume && surface.levels == 1 && surface.layers == 1 && target.info.fast_clear && target.CmaskAddress() && meta_waiting(target.CmaskAddress(), 1);
 }
 
+static void image_restart(Image *image) {
+    if (image->is_depth) layers_forget(image);
+    image->used = frame_number;
+    image->stale = false;
+    image->filled = 0;
+    ++restarts;
+}
+
 Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
     DataFormat data = target.GetDataFmt();
     MTLPixelFormat format = color_format(data, target.GetNumberFmt());
@@ -609,8 +617,10 @@ Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
     surface.tile_mode = (u32)target.GetTileMode();
     Place place = find(target.Address(), surface, format, false, false, WRITE);
     if (!place.image) return place;
-    if (starts_clean(target, place.image)) place.image->owed = 0;
-    refresh(place.image, WRITE);
+    bool clean = starts_clean(target, place.image);
+    if (clean) place.image->owed = 0;
+    if (clean && ways.cleared && place.image->stale && place.image->surface.width <= width && place.image->surface.height <= height) image_restart(place.image);
+    else refresh(place.image, WRITE);
     return place;
 }
 
@@ -814,7 +824,7 @@ void images_filled(u64 at, u64 size, u32 value) {
 
 void images_print(void) {
     layers_print();
-    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up, %llu of one pixel given to the game", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown, answers);
+    say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu left out before a clear, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up, %llu of one pixel given to the game", images.size(), made, bytes_total >> 20, loads, restarts, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown, answers);
     if (cubes_torn) say("  a cube without six square faces was read as black %llu times, the last one at %llx", cubes_torn, cube_torn);
     u64 kinds[3] = {}, top = 0;
     for (auto &[at, image] : images) {

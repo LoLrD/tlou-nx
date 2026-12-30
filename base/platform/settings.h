@@ -71,6 +71,7 @@ extern "C" {
     X(SYSTEM, SKIP_FILLS, SWITCH, "1", "Leave out fills of the compression tables of the PS4 GPU when they change nothing") \
     X(SYSTEM, SKIP_LAST_COPY, SWITCH, "1", "Switch: show the finished picture itself instead of the copy the game makes of it for the screen") \
     X(SYSTEM, SWAP_COPIES, SWITCH, "1", "Switch: hand a picture over to its copy instead of copying it when the game draws over the first one right after") \
+    X(SYSTEM, SKIP_CLEARED_LOADS, SWITCH, "1", "Do not wait for the GPU to load the old contents of a target the game clears whole before drawing") \
     X(SYSTEM, SKIP_FILLED_COPIES, SWITCH, "1", "Switch: leave a picture on the GPU instead of copying it to the memory of the game for a reader the game has filled whole since") \
     X(SYSTEM, LEND_DEPTH, SWITCH, "1", "Switch: read the depth itself instead of copying the copy of it while nothing changes it") \
     X(SYSTEM, STILL_LAMPS, SWITCH, "1", "Keep what stands still in the shadow maps of lamps from frame to frame and draw only what moves") \
