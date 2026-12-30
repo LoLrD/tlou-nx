@@ -64,6 +64,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_LATE_CLOTH, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "meshes and dust"},
     {SET_BATCH_MS, "1", {"4", "8"}, NULL, .places = STREET | ROAD | NO_PICTURE},
     {SET_CLEAN_ONCE, "1", {"0"}, NULL, .places = STREET | ROAD | STILL | NO_PICTURE, .group = "cache"},
+    {SET_SPARE_CACHE, "1", {"0"}, NULL, .places = STREET | ROAD | STILL | NO_PICTURE, .group = "cache"},
     {SET_LIGHT_CACHE, "1", {"0"}, NULL, .places = STILL | NO_PICTURE, .group = "cache"},
     {SET_REST_PICTURES, "1", {"0"}, NULL, .places = STREET | ROAD | STILL | NO_PICTURE, .group = "pictures"},
     {SET_KEEP_IMAGES, "1", {"0"}, NULL, .places = STILL | NO_PICTURE, .group = "pictures"},
