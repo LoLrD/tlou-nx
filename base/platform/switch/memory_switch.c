@@ -1,6 +1,7 @@
 #include "memory_switch.h"
 #include "areas.h"
 #include "host.h"
+#include "settings.h"
 
 #include <malloc.h>
 #include <reent.h>
@@ -10,7 +11,7 @@
 #include <switch.h>
 
 enum { ABORT_READ = 0x24, ABORT_WRITE = 0x25, NOT_MAPPED = 1, NOT_ALLOWED = 3 };
-enum { SPACE = 6, HEAP_ROOM = 16 << 20, HEAP_SPARE = 64 << 20, SPARES = 2048, SLOW_TICKS = 40 };
+enum { SPACE = 6, HEAP_ROOM = 16 << 20, HEAP_SPARE = 64 << 20, SPARES = 2048, SLOW_TICKS = 40, COMMITTED = 1, UNCACHED = 2 };
 
 static const uint64_t KERNEL_ROOM = 64ull << 30;
 
@@ -29,7 +30,7 @@ static uint8_t *states;
 static void **sources;
 static void *spares[SPARES];
 static Areas areas;
-static uint32_t chunks_used;
+static uint32_t chunks_used, chunks_uncached, chunks_refused;
 static Handle process;
 
 static void take(uint32_t *lock) {
@@ -141,6 +142,7 @@ void switch_memory_start(void) {
 
 SwitchSpace switch_game_space(void) { return space; }
 bool switch_memory_committed(uint64_t at) { return at - space.base < space.size && __atomic_load_n(&states[(at - space.base) / SWITCH_CHUNK], __ATOMIC_ACQUIRE); }
+bool switch_memory_uncached(uint64_t at) { return at - space.base < space.size && __atomic_load_n(&states[(at - space.base) / SWITCH_CHUNK], __ATOMIC_ACQUIRE) == UNCACHED; }
 uint32_t switch_memory_changes(void) { return __atomic_load_n(&changes, __ATOMIC_ACQUIRE); }
 
 static bool wanted(uint64_t start, uint64_t end) {
@@ -167,6 +169,15 @@ void switch_memory_thread(void) {
     if (page - space.base < space.size) say("the kernel put the page of a thread at %#llx, inside the memory of the game", (unsigned long long)page);
 }
 
+static bool chunk_uncache(uint64_t at) {
+    if (!option(SET_UNCACHED_MEMORY) || !gpu_memory_uncached(at, SWITCH_CHUNK)) return false;
+    armDCacheFlush((void *)at, SWITCH_CHUNK);
+    Result result = svcSetMemoryAttribute((void *)at, SWITCH_CHUNK, MemAttr_IsUncached, MemAttr_IsUncached);
+    if (R_FAILED(result) && !chunks_refused++) say("the system keeps the memory of the GPU in the cache: %#x at %#llx", result, (unsigned long long)at);
+    chunks_uncached += R_SUCCEEDED(result);
+    return R_SUCCEEDED(result);
+}
+
 static void chunk_map(uint64_t at, uint64_t slot) {
     void *source = chunk_take();
     if (!source) stop("out of memory: nothing left for the game at %#llx", (unsigned long long)at);
@@ -176,7 +187,7 @@ static void chunk_map(uint64_t at, uint64_t slot) {
     last_result = svcSetProcessMemoryPermission(process, at, SWITCH_CHUNK, Perm_Rw);
     if (R_FAILED(last_result)) chunk_refused("svcSetProcessMemoryPermission", at, source);
     sources[slot] = source;
-    __atomic_store_n(&states[slot], 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&states[slot], chunk_uncache(at) ? UNCACHED : COMMITTED, __ATOMIC_RELEASE);
     __atomic_add_fetch(&changes, 1, __ATOMIC_RELEASE);
     ++chunks_used;
 }
@@ -226,8 +237,8 @@ void host_release(void *at, uint64_t size) { free(at); }
 
 void host_memory_describe(char *out, size_t size) {
     uint64_t game = (uint64_t)chunks_used * SWITCH_CHUNK, heap = heap_used();
-    snprintf(out, size, "host footprint %llu MB: game %llu MB, heap %llu MB; %llu MB left; %u faults, the system lost the vector registers %u times, maybe %u more", (unsigned long long)(game + heap) >> 20, (unsigned long long)game >> 20, (unsigned long long)heap >> 20,
-             (unsigned long long)heap_left() >> 20, faults, lost, doubted);
+    snprintf(out, size, "host footprint %llu MB: game %llu MB, heap %llu MB; %llu MB left; %u faults, the system lost the vector registers %u times, maybe %u more; %u MB of the game out of the cache", (unsigned long long)(game + heap) >> 20, (unsigned long long)game >> 20, (unsigned long long)heap >> 20,
+             (unsigned long long)heap_left() >> 20, faults, lost, doubted, chunks_uncached * 2);
 }
 
 void switch_memory_describe(char *out, size_t size) {

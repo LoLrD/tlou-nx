@@ -492,6 +492,10 @@ bool switch_memory_committed(uint64_t at) {
     return guest_mapping(at, &start, &end);
 }
 bool switch_memory_commit(uint64_t at) { return switch_memory_committed(at); }
+bool switch_memory_uncached(uint64_t at) {
+    u64 start = at & ~(u64)(SWITCH_CHUNK - 1);
+    return option(SET_UNCACHED_MEMORY) && gpu_memory_uncached(start, SWITCH_CHUNK);
+}
 uint32_t switch_memory_changes(void) { return (u32)guest_mappings_version(); }
 }
 

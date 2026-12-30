@@ -63,6 +63,7 @@ extern "C" {
     X(SYSTEM, STORE_COUNTERS, SWITCH, "1", "Carry the counters the GPU of the PS4 keeps in its own memory to and from the memory of the game") \
     X(SYSTEM, COUNT_PIXELS, SWITCH, "1", "Tell the game how many pixels passed the depth test when it asks") \
     X(SYSTEM, CLEAN_ONCE, SWITCH, "1", "Switch: write the processor cache back once a frame where the level lies and never where the GPU itself bent a mesh") \
+    X(SYSTEM, UNCACHED_MEMORY, SWITCH, "0", "Switch: keep the meshes of the level and what the GPU makes out of the processor cache, as the PS4 does, instead of writing the cache back before every use; needs a restart") \
     X(SYSTEM, SHORT_COPIES, SWITCH, "1", "Switch: put the small pieces a shader of the game only copies straight into the commands of the GPU") \
     X(SYSTEM, REST_PICTURES, SWITCH, "1", "Switch: look every fourth frame whether the game changed a picture it draws all the time and never changed before") \
     X(SYSTEM, SKIP_FILLS, SWITCH, "1", "Leave out fills of the compression tables of the PS4 GPU when they change nothing") \

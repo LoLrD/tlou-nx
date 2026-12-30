@@ -32,7 +32,7 @@ struct Program {
 };
 
 struct alignas(64) Kept {
-    u64 code, frame, look, footer;
+    u64 code, frame, look, footer, mark;
     u32 stage;
     Program *program;
 };
@@ -205,11 +205,31 @@ Program *program_ready(Program *program, u64 code) {
     return program;
 }
 
+u64 mark_of(u64 code, u64 footer) {
+    u64 head[2], signature[2];
+    memcpy(head, (const void *)code, sizeof head);
+    bool headed = (u32)head[0] == CATALOG_HEADED && footer == code + ((head[0] >> 32) + 1) * 8;
+    if (!headed || !guest_read(nullptr, footer + 8, signature, sizeof signature)) return 0;
+    return catalog_mix(catalog_mix(catalog_mix(head[0], head[1]), signature[0]), signature[1]) | 1;
+}
+
+bool still_there(const Kept &last) {
+    if (last.mark) return last.mark == mark_of(last.code, last.footer);
+    return last.look == CatalogPlaces::signed_look(CatalogPlaces::start(last.code, last.stage), last.footer, guest_read);
+}
+
+Kept &kept_of(u64 code, u32 stage) {
+    Kept *pair = &kept[(code >> 8 ^ stage) % KEPT & ~1u];
+    for (u32 k = 0; k < 2; ++k)
+        if (pair[k].code == code && pair[k].stage == stage) return pair[k];
+    return pair[pair[0].frame > pair[1].frame];
+}
+
 Program *program_of(u64 code, u32 stage) {
-    Kept &last = kept[(code >> 8 ^ stage) % KEPT];
+    Kept &last = kept_of(code, stage);
     if (last.code == code && last.stage == stage && last.frame == frame_number) return last.program;
     if (!guest_present(code, 256)) return nullptr;
-    if (last.code == code && last.stage == stage && last.look == CatalogPlaces::signed_look(CatalogPlaces::start(code, stage), last.footer, guest_read)) {
+    if (last.code == code && last.stage == stage && still_there(last)) {
         last.frame = frame_number;
         return program_ready(last.program, code);
     }
@@ -221,7 +241,8 @@ Program *program_of(u64 code, u32 stage) {
         if (fresh) kept_at->second.name = name, kept_at->second.known = library_find(name.whole, stage);
         found = by_place.insert_or_assign(looks.look(code, stage, guest_read), &kept_at->second).first;
     }
-    last = {code, frame_number, found->first, looks.footer_of(code, stage), stage, found->second};
+    u64 footer = looks.footer_of(code, stage);
+    last = {code, frame_number, found->first, footer, mark_of(code, footer), stage, found->second};
     return program_ready(found->second, code);
 }
 

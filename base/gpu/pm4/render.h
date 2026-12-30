@@ -102,6 +102,7 @@ u32 gpu_shader_copies(u64 hash, const u32 *user);
 u32 gpu_shader_fills(u64 hash, const u32 *user, u32 *value);
 const SkinShader *gpu_shader_skin(u64 hash);
 bool gpu_memory_still(u64 at);
+bool gpu_memory_uncached(u64 at, u64 size);
 const ClothShader *gpu_shader_cloth(u64 hash);
 const FarShader *gpu_shader_far(u64 hash);
 bool gpu_shader_lone(u64 hash);

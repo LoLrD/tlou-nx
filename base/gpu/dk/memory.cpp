@@ -24,6 +24,7 @@ Filled filled;
 namespace {
 
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, EMPTY_BLOCKS = 2, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
+constexpr u8 MAPPED = 1, MAPPED_UNCACHED = 2;
 constexpr u32 PUT_WORDS = 36, PAUSE = 7, QUEUE_ROOM = 2 << 20, QUEUE_JOBS = 2048;
 constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, STILL = 1u << 31, LEAST_ROOM = 16, AGAIN_AREA = 64 << 20, AGAIN_SHOWN = 6, BOUNDLESS = 1 << 20;
 
@@ -94,7 +95,7 @@ Block image_descriptors, sampler_descriptors;
 std::vector<u32> descriptors_free, descriptors_new;
 u32 descriptor_next = 1, sampler_next;
 u32 *flushed, flush_round, frame_round;
-u64 cleaned_small;
+u64 cleaned_small, outside_uses, outside_bytes;
 struct Again {
     u32 pages, again;
 } again[WINDOW / AGAIN_AREA];
@@ -360,11 +361,18 @@ bool chunk_ready(u64 at, bool write) {
     if (write) switch_memory_commit(at);
     if (!switch_memory_committed(at)) return false;
     u64 offset = slot * SWITCH_CHUNK;
-    u32 problem = system_chunk_map(device, &maps[slot], (void *)(space_base + offset), SWITCH_CHUNK, space_gpu + offset);
+    bool uncached = switch_memory_uncached(at);
+    u32 problem = system_chunk_map(device, &maps[slot], (void *)(space_base + offset), SWITCH_CHUNK, space_gpu + offset, !uncached);
     if (problem) stop("the GPU refused game memory at %#llx: %#x", space_base + offset, problem);
-    mapped[slot] = 1;
+    mapped[slot] = uncached ? MAPPED_UNCACHED : MAPPED;
     ++mapped_chunks;
     beside(BESIDE_CHUNKS, 1);
+    return true;
+}
+
+bool is_uncached(u64 at, u64 size) {
+    for (u64 slot = (at - space_base) / SWITCH_CHUNK; slot <= (at + size - 1 - space_base) / SWITCH_CHUNK; ++slot)
+        if (mapped[slot] != MAPPED_UNCACHED) return false;
     return true;
 }
 
@@ -475,6 +483,7 @@ void render_submit(void) {
         batch->before_sent = before;
         before = batch->first_sent = sent_now();
         if (sent_kept()) commands_look(batch);
+        system_memory_settle();
         dkQueueSubmitCommands(queue, batch->list);
         dkQueueSignalFence(queue, &batch->fence, true);
         dkQueueFlush(queue);
@@ -587,7 +596,9 @@ DkGpuAddr guest_gpu(u64 at, u64 size, bool write, u64 end) {
     for (u64 chunk = at & ~(u64)(SWITCH_CHUNK - 1); chunk < at + size; chunk += SWITCH_CHUNK) {
         if (!chunk_ready(chunk, write)) continue;
         u64 low = std::max(chunk, at), high = std::min({chunk + SWITCH_CHUNK, at + size, clean_end});
-        if (low < high) cache_ready(low, high - low);
+        if (low >= high) continue;
+        if (mapped[(chunk - space_base) / SWITCH_CHUNK] == MAPPED_UNCACHED) ++outside_uses, outside_bytes += high - low;
+        else cache_ready(low, high - low);
     }
     return space_gpu + (at - space_base);
 }
@@ -603,7 +614,7 @@ void guest_window_ready(void) {
 
 void guest_written(u64 at, u64 size) {
     batch_open();
-    current->written.push_back({at, size});
+    if (!is_uncached(at, size)) current->written.push_back({at, size});
     pending.write(at, size, batch_number);
     images_written(at, size);
     filled.wrote(at, size);
@@ -622,7 +633,7 @@ static Range bent_join(u64 at, u64 end) {
 
 void guest_bent(u64 at, u64 size) {
     guest_written(at, size);
-    if (!option(SET_CLEAN_ONCE)) return;
+    if (!option(SET_CLEAN_ONCE) || is_uncached(at, size)) return;
     Range whole = bent_join(at, at + size);
     u64 first = std::max(whole.at, at - std::min<u64>(at, CACHE_PAGE)), last = std::min(whole.at + whole.size, at + size + CACHE_PAGE);
     for (u64 slot = (first - space_base + CACHE_PAGE - 1) / CACHE_PAGE, end = (last - space_base) / CACHE_PAGE; slot < end; ++slot) flushed[slot] = still_mark();
@@ -986,6 +997,9 @@ void cache_print(double frames) {
     char text[64];
     for (size_t k = 0; k < areas.size() && k < AGAIN_SHOWN; ++k) snprintf(text, sizeof text, "; %llx %.1f of %.1f", space_base + areas[k].second * AGAIN_AREA, areas[k].first * share, again[areas[k].second].pages * share), where += text;
     say("cache a frame, MB: %.1f by pages, %.1f of it again in the same frame, %.1f in small pieces%s", (double)pages * share, (double)twice * share, (double)(cleaned_small - small) / 1048576 / frames, where.c_str());
+    u64 outside = std::count(mapped, mapped + WINDOW / SWITCH_CHUNK, MAPPED_UNCACHED);
+    if (outside) say("memory out of the cache: %llu MB, %.0f uses of %.1f MB a frame needed nothing written back", outside * SWITCH_CHUNK >> 20, (double)outside_uses / frames, (double)outside_bytes / 1048576 / frames);
+    outside_uses = outside_bytes = 0;
     memset(again, 0, sizeof again);
     small = cleaned_small;
 }

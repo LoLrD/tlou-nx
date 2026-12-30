@@ -30,6 +30,7 @@ void switch_memory_thread(void);
 SwitchSpace switch_game_space(void);
 bool switch_memory_commit(uint64_t at);
 bool switch_memory_committed(uint64_t at);
+bool switch_memory_uncached(uint64_t at);
 uint32_t switch_memory_changes(void);
 bool switch_memory_spare(uint64_t size);
 void *switch_memory_place(uint64_t size, bool grow);
@@ -52,6 +53,7 @@ typedef struct {
 uint32_t switch_threads(SwitchThread *out, uint32_t room);
 void switch_profile_start(uint32_t seconds);
 void switch_memory_describe(char *out, size_t size);
+bool gpu_memory_uncached(uint64_t at, uint64_t size);
 
 #ifdef __cplusplus
 }
