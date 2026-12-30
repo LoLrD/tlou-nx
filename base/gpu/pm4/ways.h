@@ -3,7 +3,7 @@
 #include "settings.h"
 
 struct Ways {
-    bool far, fills, shadows, waits, cache, images, compute, pixels, skins, sooner, cloth, direct, ahead, swaps, filled, lends, looks;
+    bool far, fills, shadows, waits, cache, images, compute, pixels, skins, sooner, cloth, direct, ahead, swaps, filled, lends, looks, spare;
     u32 narrow;
 };
 
@@ -28,6 +28,7 @@ inline void ways_read(void) {
         .filled = option(SET_SKIP_FILLED_COPIES) != 0,
         .lends = option(SET_LEND_DEPTH) != 0,
         .looks = option(SET_SHORT_LOOKS) != 0,
+        .spare = option(SET_SPARE_CACHE) != 0,
         .narrow = (u32)option(SET_NARROW_WAITS),
     };
 }

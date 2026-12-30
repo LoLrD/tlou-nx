@@ -55,7 +55,32 @@ uint32_t system_chunk_map(void *device, SystemMap *map, void *cpu, uint32_t size
 
 void system_cache_flush(const void *at, uint64_t size) { armDCacheFlush((void *)at, size); }
 void system_cache_clean(const void *at, uint64_t size) { armDCacheClean((void *)at, size); }
-void system_memory_settle(void) { __asm__ volatile("dsb sy" : : : "memory"); }
+
+#if HOST_MAC
+void system_cache_clean_later(const void *at, uint64_t size) { armDCacheClean((void *)at, size); }
+void system_memory_settle(void) {}
+#else
+enum { CACHE_FLAG = 0x104 };
+
+static void cache_flag(bool on) { ((volatile uint8_t *)armGetTls())[CACHE_FLAG] = on; }
+
+static uint64_t cache_line(void) {
+    uint64_t about;
+    __asm__("mrs %0, ctr_el0" : "=r"(about));
+    return 4ull << (about >> 16 & 15);
+}
+
+void system_cache_clean_later(const void *at, uint64_t size) {
+    const uint64_t line = cache_line(), end = (uint64_t)at + size;
+    cache_flag(true);
+    for (uint64_t next = (uint64_t)at & ~(line - 1); next < end; next += line) __asm__ volatile("dc cvac, %0" : : "r"(next) : "memory");
+}
+
+void system_memory_settle(void) {
+    __asm__ volatile("dsb sy" : : : "memory");
+    cache_flag(false);
+}
+#endif
 
 void *system_window(void) { return nwindowGetDefault(); }
 
