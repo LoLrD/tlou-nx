@@ -69,6 +69,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_SPARE_CACHE, "1", {"0"}, NULL, .places = STREET | ROAD | STILL | NO_PICTURE, .group = "cache"},
     {SET_LIGHT_CACHE, "1", {"0"}, NULL, .places = STILL | NO_PICTURE, .group = "cache"},
     {SET_REST_PICTURES, "1", {"0"}, NULL, .places = STREET | ROAD | STILL | NO_PICTURE, .group = "pictures"},
+    {SET_MEND_PICTURES, "0", {"1"}, NULL, .places = STREET | ROAD | STILL | NO_PICTURE},
     {SET_KEEP_IMAGES, "1", {"0"}, NULL, .places = STILL | NO_PICTURE, .group = "pictures"},
     {SET_SHORT_LOOKS, "1", {"0"}, NULL, .places = STREET | ROAD | STILL | NO_PICTURE},
     {SET_SAME_STATE, "1", {"0"}, NULL, .places = STREET | ROAD | STILL | NO_PICTURE},
