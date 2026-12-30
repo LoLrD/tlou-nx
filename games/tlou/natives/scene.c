@@ -4,7 +4,7 @@
 #include "../../../base/gpu/pm4/pm4.h"
 
 enum { SHARP_HEIGHT = 720 };
-enum { MODE_SEEN = 0x178C2D0, SCREEN = 0x179F820, TARGETS = 0x17A1290, OPTIONS = 0x181A770, POST = 0x1A75F30, FLARE_PART = 0x115FB9C, FLARE_HEIGHT = 0x115FBA0 };
+enum { MODE_SEEN = 0x178C2D0, SCREEN = 0x179F820, TARGETS = 0x17A1290, OPTIONS = 0x181A770, POST = 0x1A75F30 };
 enum { SCREEN_SIZE = 8, SCREEN_SCALE = 0x10, SCREEN_SHAPE = 0x18, SCENE_SIZE = 0x24, SMOOTH_AT_THE_END = 0x1B7, STRETCH = 0x4C8 };
 enum { TARGET = 0x58, SCENE = 0x1B, WHOLE = 0x1C, SMOOTH = 0x24, MOVIE = 0x27, FORMAT = 0x1A };
 enum { VIEW = 8, SURFACES = 0x20, WRITABLE = 0x30 };
@@ -54,7 +54,6 @@ static u64 target_at(u64 targets, u32 target) { return targets + target * TARGET
 static u64 part_of(u32 target, u32 part) { return *(const u64p *)(target_at((u64)game_image() + TARGETS, target) + part); }
 
 GUEST Ret f_0ab0600(u64 screen, u64 mode, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    u64 image = (u64)game_image();
     u64 whole_width, whole_height;
     u32 height = scene_height(), width = width_of(height);
     blur_return();
@@ -66,8 +65,6 @@ GUEST Ret f_0ab0600(u64 screen, u64 mode, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 
     *(float *)(screen + SCREEN_SCALE) = (float)whole_height * *(const float *)(screen + SCREEN_SHAPE) / (float)whole_width;
     *(u32p *)(screen + SCENE_SIZE) = width;
     *(u32p *)(screen + SCENE_SIZE + 4) = height;
-    *(float *)(image + FLARE_PART) = 1 / (float)height;
-    *(float *)(image + FLARE_HEIGHT) = (float)height;
     gpu_submit_scene(width, height);
     say("scene: %ux%u on a screen of %llux%llu", width, height, whole_width, whole_height);
     return (Ret){0};
