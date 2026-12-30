@@ -3961,6 +3961,7 @@ private:
 
    void commitInsn(const Instruction *, int);
    int calcDelay(const Instruction *, int) const;
+   int calcDelayInto(const Graph::Edge *, int) const;
    void setDelay(Instruction *, int, const Instruction *);
    void recordWr(const Value *, int, int);
    void checkRd(const Value *, int, int&) const;
@@ -4209,6 +4210,32 @@ SchedDataCalculatorGM107::calcDelay(const Instruction *insn, int cycle) const
    // TODO: make use of getReadLatency()!
 
    return MAX2(delay, ready - cycle);
+}
+
+int
+SchedDataCalculatorGM107::calcDelayInto(const Graph::Edge *edge, int cycle) const
+{
+   BasicBlock *out = BasicBlock::get(edge->getTarget());
+   int delay = -1;
+
+   if (edge->getType() == Graph::Edge::BACK) {
+      // Wait until all dependencies are satisfied.
+      const int regsFree = score->getLatest();
+      const Instruction *next = out->getFirst();
+      for (int c = cycle; next && c < regsFree; next = next->next) {
+         delay = MAX2(delay, calcDelay(next, c));
+         c += getStall(next);
+      }
+      return delay;
+   }
+
+   // Only test the first instruction of the outgoing block.
+   if (const Instruction *next = out->getEntry())
+      return calcDelay(next, cycle);
+
+   for (Graph::EdgeIterator to = out->cfg.outgoing(); !to.end(); to.next())
+      delay = MAX2(delay, calcDelayInto(to.getEdge(), cycle));
+   return delay;
 }
 
 void
@@ -4641,28 +4668,13 @@ SchedDataCalculatorGM107::visit(BasicBlock *bb)
 #endif
 
    for (Graph::EdgeIterator ei = bb->cfg.outgoing(); !ei.end(); ei.next()) {
-      BasicBlock *out = BasicBlock::get(ei.getNode());
+      bbDelay = MAX2(bbDelay, calcDelayInto(ei.getEdge(), cycle));
 
-      if (ei.getType() != Graph::Edge::BACK) {
-         // Only test the first instruction of the outgoing block.
-         next = out->getEntry();
-         if (next) {
-            bbDelay = MAX2(bbDelay, calcDelay(next, cycle));
-         } else {
-            // When the outgoing BB is empty, make sure to set the number of
-            // stall counts needed by the instruction because we don't know the
-            // next instruction.
-            bbDelay = MAX2(bbDelay, targ->getLatency(insn));
-         }
-      } else {
-         // Wait until all dependencies are satisfied.
-         const int regsFree = score->getLatest();
-         next = out->getFirst();
-         for (int c = cycle; next && c < regsFree; next = next->next) {
-            bbDelay = MAX2(bbDelay, calcDelay(next, c));
-            c += getStall(next);
-         }
-      }
+      // When the outgoing BB is empty, make sure to set the number of
+      // stall counts needed by the instruction because we don't know the
+      // next instruction.
+      if (ei.getType() != Graph::Edge::BACK && !BasicBlock::get(ei.getNode())->getEntry())
+         bbDelay = MAX2(bbDelay, targ->getLatency(insn));
    }
 
    int i;
