@@ -64,7 +64,11 @@ static inline CatalogName catalog_name(u64 code, gcn_read_guest_fn read, void *c
 struct CatalogPlaces {
     std::unordered_map<u64, u64> footers;
 
-    static u64 start(u64 code, u32 stage) { return catalog_mix(catalog_start((const u32 *)code) ^ stage, code); }
+    static u64 start(u64 code, u32 stage) {
+        u32 words[CATALOG_WORDS];
+        memcpy(words, (const void *)code, sizeof words);
+        return catalog_mix(catalog_start(words) ^ stage, code);
+    }
 
     static u64 signed_look(u64 look, u64 footer, gcn_read_guest_fn read) {
         u64 signature[2];
