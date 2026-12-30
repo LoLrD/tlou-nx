@@ -1,6 +1,7 @@
 #include "frames.h"
 #include "memory_switch.h"
 
+#include <malloc.h>
 #include <stdio.h>
 #include <string.h>
 #include <switch.h>
@@ -8,6 +9,7 @@
 #define FOLDER "sdmc:/switch/" GAME_NAME
 
 enum { THREADS = 96, SAMPLES = 1 << 14, PRIORITY = 0x2B, STACK = 0x8000, BUSY_PERCENT = 1, TRIES = 3, FINISH_TRIES = 100, COST_TURNS = 1000, COST_TRIES = 5, COST_EACH = 8, CORES = 4 };
+enum { PLACE = 8 << 20, PLACE_STEP = 4096 + 64, PLACE_TURNS = PLACE / PLACE_STEP, LINE = 64, OUTSIDE = 1 << 20 };
 
 typedef struct {
     uint32_t thread, pc, link, caller;
@@ -161,8 +163,86 @@ static void costs_tell(void) {
                                     cost_of(cost_ordered_read) - nothing, cost_of(cost_write) - nothing, cost_of(cost_ordered_write) - nothing, cost_of(cost_change) - nothing, cost_of(cost_ordered_change) - nothing, cost_of(cost_barrier) - nothing));
 }
 
+#define PAIR(name, text) \
+    static void name(uint8_t *place, uint64_t size) { \
+        uint64_t words[8] = {0}, kept = 0; \
+        for (uint8_t *far = place; far < place + size; far += PLACE_STEP) __asm__ volatile(text : "+&r"(kept) : "r"(far), "r"(words) : "memory"); \
+    }
+
+PAIR(read_plain, "ldr %0, [%1]\nldr %0, [%2]\nldr %0, [%2, #8]\n")
+PAIR(read_ordered, "ldr %0, [%1]\nldar %0, [%2]\nldr %0, [%2, #8]\n")
+PAIR(read_fenced, "ldr %0, [%1]\nldr %0, [%2]\ndmb ishld\nldr %0, [%2, #8]\n")
+PAIR(near_plain, "ldr %0, [%2]\nldr %0, [%2, #8]\nldr %0, [%2, #16]\n")
+PAIR(near_ordered, "ldr %0, [%2]\nldar %0, [%2]\nldr %0, [%2, #16]\n")
+PAIR(near_fenced, "ldr %0, [%2]\nldr %0, [%2]\ndmb ishld\nldr %0, [%2, #16]\n")
+PAIR(write_plain, "str %0, [%1]\nstr %0, [%2, #8]\nstr %0, [%2]\n")
+PAIR(write_ordered, "str %0, [%1]\nstr %0, [%2, #8]\nstlr %0, [%2]\n")
+PAIR(write_fenced, "str %0, [%1]\nstr %0, [%2, #8]\ndmb ish\nstr %0, [%2]\n")
+PAIR(put_plain, "str %0, [%2, #8]\nstr %0, [%2, #16]\nstr %0, [%2]\n")
+PAIR(put_ordered, "str %0, [%2, #8]\nstr %0, [%2, #16]\nstlr %0, [%2]\n")
+PAIR(put_fenced, "str %0, [%2, #8]\nstr %0, [%2, #16]\ndmb ish\nstr %0, [%2]\n")
+
+#define LINES(name, text) \
+    static void name(uint8_t *place, uint64_t size) { \
+        uint64_t kept = 0; \
+        for (uint8_t *line = place; line < place + size; line += LINE) __asm__ volatile(text : "+&r"(kept) : "r"(line) : "v0", "v1", "memory"); \
+        __asm__ volatile("dsb sy" : : : "memory"); \
+    }
+
+LINES(lines_write_4, ".irp k, 0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60\nstr %w0, [%1, #\\k]\n.endr\n")
+LINES(lines_write_16, "stp q0, q1, [%1]\nstp q0, q1, [%1, #32]\n")
+LINES(lines_read_4, ".irp k, 0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60\nldr %w0, [%1, #\\k]\n.endr\n")
+LINES(lines_read_16, "ldp q0, q1, [%1]\nldp q0, q1, [%1, #32]\n")
+LINES(lines_clean, "dc cvac, %1\n")
+
+static double place_cost(void (*work)(uint8_t *place, uint64_t size), uint8_t *place, uint64_t size, uint64_t step) {
+    uint64_t least = UINT64_MAX;
+    for (uint32_t k = 0; k < COST_TRIES; ++k) {
+        uint64_t began = armGetSystemTick();
+        work(place, size);
+        uint64_t spent = armGetSystemTick() - began;
+        least = spent < least ? spent : least;
+    }
+    return (double)armTicksToNs(least * 1000) / 1000 / ((double)size / (double)step);
+}
+
+static void pairs_tell(const char *where, uint8_t *place, uint64_t size) {
+    static const struct {
+        const char *name;
+        void (*work[3])(uint8_t *place, uint64_t size);
+    } kinds[] = {{"read after a far read", {read_plain, read_ordered, read_fenced}}, {"read after a near one", {near_plain, near_ordered, near_fenced}}, {"write after a far write", {write_plain, write_ordered, write_fenced}}, {"write after near ones", {put_plain, put_ordered, put_fenced}}};
+    char text[256];
+    for (uint32_t k = 0; k < sizeof kinds / sizeof *kinds; ++k) {
+        double cost[3];
+        for (uint32_t way = 0; way < 3; ++way) cost[way] = place_cost(kinds[k].work[way], place, size, PLACE_STEP);
+        host_log(text, (size_t)snprintf(text, sizeof text, "order, far is %s, ns for a group: %s: plain %.1f, ordered command %.1f, plain with a barrier %.1f\n", where, kinds[k].name, cost[0], cost[1], cost[2]));
+    }
+}
+
+static void lines_tell(const char *name, uint8_t *place, uint64_t size) {
+    char text[256];
+    double write4 = place_cost(lines_write_4, place, size, LINE), write16 = place_cost(lines_write_16, place, size, LINE), read4 = place_cost(lines_read_4, place, size, LINE), read16 = place_cost(lines_read_16, place, size, LINE), clean = place_cost(lines_clean, place, size, LINE);
+    host_log(text, (size_t)snprintf(text, sizeof text, "memory %s, ns for 64 bytes: write by 4 bytes %.1f, by 16 %.1f; read by 4 %.1f, by 16 %.1f; write the cache back %.1f\n", name, write4, write16, read4, read16, clean));
+}
+
+static void places_tell(void) {
+    uint8_t *place = memalign(SWITCH_CHUNK, PLACE);
+    if (!place) return;
+    memset(place, 0, PLACE);
+    pairs_tell("in the cache", place, PLACE);
+    lines_tell("in the cache, colder than it holds", place, PLACE);
+    armDCacheFlush(place, OUTSIDE);
+    if (R_SUCCEEDED(svcSetMemoryAttribute(place, OUTSIDE, MemAttr_IsUncached, MemAttr_IsUncached))) {
+        pairs_tell("out of the cache", place, OUTSIDE);
+        lines_tell("out of the cache", place, OUTSIDE);
+        svcSetMemoryAttribute(place, OUTSIDE, MemAttr_IsUncached, 0);
+    }
+    free(place);
+}
+
 static void run(void *unused) {
     costs_tell();
+    places_tell();
     const uint64_t frequency = armGetSystemTickFreq();
     idle_read(idle_ticks);
     uint64_t second = armGetSystemTick(), began = second;
