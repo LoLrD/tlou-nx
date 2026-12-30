@@ -2,11 +2,13 @@
 #include "../../../base/gpu/pm4/render.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 enum { PEOPLE = 256, FIGURES_KEPT = 48, FORGOTTEN = 16, VIEWS = 8, SURE = 3, SCENE_LASTS = 2, REPORT_FRAMES = 600 };
 enum { SPOTS = 32768, PART_SURE = 12, SURE_BITS = 15, FRAME_AT = 4, FRAMES = 0xFFFFF, NAME_AT = 24 };
 enum { DRAWS = 0x148, LOOKS = 0x20, LOOK_ROWS = 0x18, LOOK_SIZE = 0x210, LOOK_FIGURES = 0x205, FIGURE_ROW = 0x20, FIGURE_THERE = 0x10 };
+enum { GRID_WIDE = 8, GRID_TALL = 5 };
 enum { STATES = 0x90, STATE_KIND = 0x10, KIND_NAME = 0x18 };
 enum { SHOT_LENS = 0xC0, SHOT_DEPTH = 0xE0, SHOT_TO_PICTURE = 0x100, SHOT_EYE = 0x240, LISTENING = 0x178C858 };
 
@@ -25,6 +27,8 @@ typedef struct {
     float left, right, top, bottom, near;
 } Area;
 
+typedef enum { COVERED, OUTSIDE, BESIDE, EDGE, OPEN, CLOSE, WHYS } Why;
+
 static const u32 IN_SCRIPT = 0x25D76468, MOVED_BY_SCRIPT = 0x8772B249;
 static const float NEAR = 2.5f, SPARE = 0.5f, SHIFT = 1.5f, MOVED_MOST = 2;
 
@@ -37,7 +41,7 @@ static struct {
     const View *then, *now;
     FarDepth far;
 } known;
-static u64 asked, covered, off_scene, off_listening, blind, ages;
+static u64 whys[WHYS], asked, covered, off_scene, off_listening, blind, ages;
 
 static float dot3(V a, V b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
@@ -130,33 +134,40 @@ static bool area_cut(Area *area, const FarDepth *far) {
     return area->left <= area->right && area->top <= area->bottom;
 }
 
-static bool all_nearer(const Area *area, const View *view, const FarDepth *far) {
+static Why all_nearer(const Area *area, const View *view, const FarDepth *far) {
     float own = depth_at(view, area->near), close = depth_at(view, NEAR);
     for (u32 y = (u32)area->top / FAR_CELL; y <= (u32)area->bottom / FAR_CELL; ++y)
         for (u32 x = (u32)area->left / FAR_CELL; x <= (u32)area->right / FAR_CELL; ++x) {
             float depth = far->depth[y * far->columns + x];
-            if (!(depth < own && depth >= close)) return false;
+            if (!(depth < own)) return OPEN;
+            if (!(depth >= close)) return CLOSE;
         }
-    return true;
+    return COVERED;
 }
 
-static bool is_covered(Box box, const View *then, const View *now, const FarDepth *far) {
+static Why why_seen(Box box, const View *then, const View *now, const FarDepth *far) {
     V way = now->eye - then->eye;
     float moved = sqrtf(dot3(way, way));
     bool still = !memcmp(then->rows, now->rows, sizeof then->rows);
     Area area;
     box = widened(box, SPARE);
-    if (!(moved <= MOVED_MOST) || !area_of(&box, then, far, &area)) return false;
+    if (!(moved <= MOVED_MOST)) return OUTSIDE;
+    if (!area_of(&box, then, far, &area)) return BESIDE;
     area_widen(&area, 1 + SHIFT * moved * then->wide * (float)far->width / 2 / NEAR);
-    return (still || area_known(&area, far)) && area_cut(&area, far) && all_nearer(&area, then, far);
+    bool whole = still || area_known(&area, far);
+    if (!area_cut(&area, far)) return OUTSIDE;
+    return whole ? all_nearer(&area, then, far) : EDGE;
 }
+
+static bool is_covered(Box box, const View *then, const View *now, const FarDepth *far) { return why_seen(box, then, now, far) == COVERED; }
 
 static bool person_covered(const Person *person, const View *then, const View *now, const FarDepth *far) {
     bool any = false;
     for (u32 k = 0; k < person->count; ++k) {
         Box box;
         if (!unseen_box(person->figures[k] + FIGURE_MESH, &box)) continue;
-        if (!is_covered(box, then, now, far)) return false;
+        Why why = why_seen(box, then, now, far);
+        if (why != COVERED) return ++whys[why], false;
         any = true;
     }
     return any;
@@ -207,10 +218,25 @@ static bool walls_off(void) {
     return scene || listening;
 }
 
+static void report_depth(const View *view, const FarDepth *far) {
+    char text[GRID_WIDE * GRID_TALL * 8 + GRID_TALL * 3 + 1];
+    u32 end = 0;
+    for (u32 y = 0; y < GRID_TALL; ++y) {
+        for (u32 x = 0; x < GRID_WIDE; ++x) {
+            float depth = far->depth[(2 * y + 1) * far->rows / (2 * GRID_TALL) * far->columns + (2 * x + 1) * far->columns / (2 * GRID_WIDE)];
+            end += (u32)snprintf(text + end, sizeof text - end, " %.1f", fminf(view->depth_near / (depth - view->depth_far), 9999));
+        }
+        if (y + 1 < GRID_TALL) end += (u32)snprintf(text + end, sizeof text - end, " |");
+    }
+    say("behind walls: metres to the farthest point, rows from the top:%s", text);
+}
+
 static void report(u32 frame) {
     if (frame % REPORT_FRAMES || !(asked | parts_asked)) return;
     if (parts_asked) say("behind walls: %llu of %llu parts of the world left out of the picture", parts_covered, parts_asked);
     say("behind walls: %llu of %llu passers-by left out of the picture, the depth is %.1f frames old, %llu frames without it, %llu frames off for a scene and %llu for listening", covered, asked, asked ? (double)ages / (double)asked : 0, blind, off_scene, off_listening);
+    say("behind walls: of the others %llu stand in the open, %llu behind things too near to count, %llu at an edge of the picture, %llu outside it, %llu behind the camera or beside it", whys[OPEN], whys[CLOSE], whys[EDGE], whys[OUTSIDE], whys[BESIDE]);
+    if (known.then) report_depth(known.then, &known.far);
 }
 
 void walls_look(u64 shot, u32 frame) {
