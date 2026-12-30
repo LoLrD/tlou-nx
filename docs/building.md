@@ -4,8 +4,7 @@ You build the game yourself, from your own copy. One command does everything: it
 folder for the SD card.
 
 > [!NOTE]
-> **Not run from start to finish yet.** The steps inside are the ones we run ourselves on a Mac, but nobody has gone the whole way
-> with this command, on Windows, Linux or macOS. The sizes below are estimates. If a step fails, please
+> People have built the game with this command on Windows, Linux and a Steam Deck. The sizes below are estimates. If a step fails, please
 > [open an issue](https://github.com/LoLrD/tlou-nx/issues/new) with the last lines on your screen and your system (Windows, Linux
 > or macOS, Intel or ARM). Do not attach files of the game or anything the build made.
 
@@ -14,12 +13,13 @@ Everything made here holds the code and the data of the game. It is for you alon
 
 ## What you need
 
-- Your own copy of The Last of Us Remastered for the PS4, `CUSA00557` with update **1.11**, see
+- Your own copy of The Last of Us Remastered for the PS4, from any region, with update **1.11**, see
   [Your game files](#your-game-files).
-- A computer with Windows, Linux or macOS, **16 GB** of memory and about **46 GB** of free disk space besides the game itself.
+- A computer with Windows, Linux or macOS, **16 GB** of memory and about **46 GB** of free disk space besides the game itself, more
+  for a disc with many languages, see [Languages](#languages).
 - **Docker**, installed and running: [Docker Desktop](https://www.docker.com/products/docker-desktop/) on Windows and macOS,
   [Docker Engine](https://docs.docker.com/engine/install/) on Linux.
-- A first generation Switch that can run homebrew, and about 23 GB free on its SD card with the default build.
+- A first generation Switch that can run homebrew, and about 23 GB free on its SD card with the default build and two languages of speech.
 
 ## Your game files
 
@@ -42,6 +42,38 @@ any name/
   fix for the crash when a thrown thing hits somebody is fine too.
 
 The command checks all of this before it starts, and never changes your files.
+
+### Languages
+
+The program of the game is the same on every disc. It takes its languages from the number of the disc, and so does the port:
+
+| Disc | Texts |
+| --- | --- |
+| `CUSA00556` | English, French, Italian, German, Spanish, Danish, Portuguese, Dutch, Finnish, Norwegian, Swedish, Greek, Czech, Turkish |
+| `CUSA00557` | English, Russian, Polish |
+| `CUSA00552`, `CUSA00553` | English, French, Spanish of Latin America, Brazilian Portuguese |
+| `CUSA00554`, `CUSA00555` | English, Japanese |
+| `CUSA00559`, `CUSA00560` | English, Korean, Chinese |
+| `CUSA00558` | the languages of `CUSA00556` and `CUSA00557` together |
+
+**Only `CUSA00557` has been tried.** The other discs go through the same steps and wait for their owners: if you have
+one, please tell us how it went. The names of the buttons of the Switch in the hints of the other languages are our own translations, nobody
+has checked them in the game either.
+
+The game starts in the language of the console when the disc has it, and in English otherwise. Danish, Norwegian, Finnish, Swedish, Greek,
+Czech, Polish and Turkish are not among the languages of the Switch: choose them in the options of the game, it remembers them. The
+settings of the port are in English and Russian.
+
+The voices are files in `build/ps4/main/sound1/streams/speech`, one for every language, 1.2 to 1.5 GB each. A language without a file
+of its own speaks English. All voices for the story are packed, those of the multiplayer are not, the port does not run it. To
+keep only some of them, name them in `KEEP_SPEECH`, as their files are called:
+
+```bash
+KEEP_SPEECH=english,german ./build.sh "/path/to/The Last of Us"
+```
+
+In PowerShell: `$env:KEEP_SPEECH = 'english,german'`, then the usual command. Voices packed by an earlier build stay in the result folder,
+delete their files there yourself.
 
 ## Build
 
@@ -79,7 +111,7 @@ When it says "Ready", the folder for the SD card is `out/sd/switch`. To put it o
 first one: `./build.sh "/path/to/The Last of Us" "/path/to/another disk"`.
 
 The default build drops the highest texture mip levels to fit the Switch's memory and save space. Allow about 25 GB in the
-result folder while packing, even though about 23 GB go on the card. For testing full textures,
+result folder while packing, even though about 23 GB go on the card, both with two languages of speech. For testing full textures,
 set the environment variable `KEEP_FULL_MIPS=1` (`$env:KEEP_FULL_MIPS = '1'` in PowerShell) and give the build a new result folder.
 Full textures take about 29 GB on the card and can exceed the Switch's memory. The build reuses an existing result folder in
 this mode only if it can confirm that the archives were packed with full mips.
@@ -132,6 +164,9 @@ Copy from `out/sd/switch/tlou-nx` to `/switch/tlou-nx` on the card:
 
 Everything else in the folder `game`, saves and settings stay.
 
+If you come from 0.1.2, the build also makes the archives in the result folder smaller, about 23 GB instead of 29. Copy the folder
+`game` again if you want that space on the card, the old archives work with the new program too.
+
 ## Free the disk space again
 
 What the build keeps for the next time, about 10 GB, is inside Docker. If you do not plan to build again:
@@ -174,12 +209,12 @@ The port expects a few folders beside it, so give it a folder of its own:
 ```
 tlou/
   tlou-nx/          this repository
-  data/CUSA00557/   your copy of the game: eboot.bin, sce_sys, sce_module, build and the rest
+  data/CUSA00557/   your copy of the game: eboot.bin, sce_sys, sce_module, build and the rest. For another disc give its folder in DISC_DATA
   sysroot/          headers of the Switch, step 2
   venv/             Python, step 2
 ```
 
-The game is disc `CUSA00557` with update 1.11, both in one folder, decrypted. `eboot.bin` stays in its SELF wrapper. After step 2,
+The game and its update 1.11 are in one folder, decrypted. `eboot.bin` stays in its SELF wrapper. After step 2,
 check that it is the right one and that no file is missing:
 
 ```bash

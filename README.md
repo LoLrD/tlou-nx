@@ -31,12 +31,13 @@ The scene is drawn a little smaller than the screen and sharpened to 720p. Text,
 - The story up to Tommy's dam, as far as players have told us.
 - Sleep and the HOME menu.
 - Saves, movies, sound.
+- The languages of the disc: texts, subtitles and voices.
 - The buttons of the Switch in the hints of the game, vibration, aiming by turning the console.
 - A settings menu of its own over the game.
 
 ## What is not there yet
 
-- **The rest of the story.** Nobody has played it through on the console yet.
+- **The rest of the story.** Nobody has played it through to the end on the console yet.
 - **TV mode.** Everything was tried and measured in handheld mode only.
 - Factions, the online part of the game, and the store. They are not planned for now, and the port takes them out of the menu of the game.
 
@@ -45,8 +46,9 @@ played on the console yet.
 
 ## What you need
 
-- **Your own copy of The Last of Us Remastered for the PS4,** disc `CUSA00557` with update **1.11**, decrypted on your own
-  console. The port knows the places of this exact version by heart, another one will not do.
+- **Your own copy of The Last of Us Remastered for the PS4,** of any region, with update **1.11**, decrypted on your own
+  console. The port knows the places of this exact version by heart, another one will not do. Only the disc `CUSA00557` has been
+  tried so far, the others wait for their owners: [discs and languages](docs/building.md#languages).
 - **A first generation Nintendo Switch that can run homebrew,** with about 23 GB free on the card.
 - **A computer with Windows, Linux or macOS,** 16 GB of memory and [Docker](https://docs.docker.com/get-started/get-docker/). The
   files of the game take about 50 GB, the build needs about 46 GB more.
