@@ -177,7 +177,8 @@ i32 IMPORT(sceVideoOutGetResolutionStatus)(i32 handle, Resolution *out) {
 i32 IMPORT(sceVideoOutGetDeviceCapabilityInfo_)(i32 handle, u64 *out) { return *out = 0, 0; }
 i32 IMPORT(sceVideoOutColorSettingsSetGamma_)(float *settings, float gamma) { return *settings = gamma, 0; }
 i32 IMPORT(sceVideoOutAdjustColor_)(i32 handle, float *settings) {
-    if (*settings != video_gamma()) say("screen: gamma %.3f", (double)*settings);
+    static bool told;
+    if (!told || *settings != video_gamma()) told = true, say("screen: gamma %.3f", (double)*settings);
     __atomic_store(&light, settings, __ATOMIC_RELAXED);
     return 0;
 }
