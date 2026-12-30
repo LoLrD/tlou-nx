@@ -54,6 +54,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_LATE_UNSEEN, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "people"},
     {SET_LATE_AWAY, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "people"},
     {SET_LIGHT_GATE, "1", {"0"}, NULL, .places = STREET | ROAD | CITY_LIVE | NO_PICTURE, .group = "locks"},
+    {SET_QUICK_HEAP, "1", {"0"}, NULL, .places = STREET | ROAD | CITY_LIVE | NO_PICTURE, .group = "locks"},
     {SET_FAST_JOINTS, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "people"},
     {SET_LATE_GROUND, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "people"},
     {SET_LATE_DUST, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "meshes and dust"},

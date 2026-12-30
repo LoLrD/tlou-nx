@@ -52,6 +52,7 @@ extern "C" {
     X(SYSTEM, SOUND_KEPT_MB, NUMBER, "32", "Decoded sound kept for the next time the game plays the same, 0 decodes everything again") \
     X(SYSTEM, READY_SOUNDS, SWITCH, "1", "Take the background of a place already decoded from ready-sounds.bin in the folder of the game, when it is there") \
     X(SYSTEM, KEEP_OWNERS, SWITCH, "1", "Keep whom a job works for beside the job instead of in a table all threads lock, for games that keep such a table") \
+    X(SYSTEM, QUICK_HEAP, SWITCH, "1", "Take memory that lives for one frame without a lock, for games where every worker has a block of its own") \
     X(SYSTEM, FAST_MOVIES, SWITCH, "1", "Switch: the video unit plays the movies, off leaves them to the processor") \
     X(SYSTEM, MOVIE_SUMS, SWITCH, "1", "Write a sum of every picture of a movie to the journal and compare it with what goes to the screen") \
     X(SYSTEM, SMOOTH_MOVIES, SWITCH, "1", "Keep the step of a movie even and catch up with its sound where little moves, for games that choose its pictures by the sound") \

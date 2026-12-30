@@ -47,6 +47,20 @@ static u64 owner_give_piece(Owner *owner, u64 page, u64 size, u64 align) {
     return at;
 }
 
+static u64 owner_cut_piece(Owner *owner, u64 page, u64 size, u64 align) {
+    u64 next = __atomic_load_n(&owner->next, __ATOMIC_RELAXED), at = (next + align - 1) & -align, end = at + size;
+    u64 most = __atomic_load_n(&owner->base, __ATOMIC_RELAXED) + __atomic_load_n(&owner->size, __ATOMIC_RELAXED), used = end - next;
+    if (size >= page || !next || !at || end > most) return 0;
+    if (!__atomic_compare_exchange_n(&owner->next, &next, end, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return 0;
+    owner->asked += size;
+    owner->used += used;
+    return at;
+}
+
+static void owners_stop(FrameHeap *heap) {
+    for (u32 k = 0; k < OWNERS; ++k) __atomic_store_n(&heap->owners[k].next, 0, __ATOMIC_SEQ_CST);
+}
+
 static void owners_clear(FrameHeap *heap) {
     u64 used = 0;
     for (u32 k = 0; k < OWNERS; ++k) used += heap->owners[k].used;
@@ -64,6 +78,7 @@ static void frame_free(const FrameHeap *heap, u64 frame, u64 rsp, Thread *c) {
 GUEST Ret f_0c7b120(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     FrameHeap *heap = (FrameHeap *)rdi;
     owners_take(heap, c);
+    owners_stop(heap);
     heap->frame = (heap->frame + 1) % heap->frames;
     frame_free(heap, heap->frame, rsp, c);
     owners_clear(heap);
@@ -77,6 +92,7 @@ GUEST Ret f_0c7aec0(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp,
     FrameHeap *heap = (FrameHeap *)rdi;
     Ret done = f_0c7e360(rdi, rsi, rdx, rcx, r8, r9, rsp - 16, c, x0, x1, x2, x3, x4, x5, x6, x7);
     owners_take(heap, c);
+    owners_stop(heap);
     for (u64 frame = 0; frame < heap->frames; ++frame) frame_free(heap, frame, rsp, c);
     owners_clear(heap);
     owners_give(heap);
@@ -88,8 +104,11 @@ GUEST Ret f_0c7b280(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp,
     if (worker >= SHARED) return f_0c7b280_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     FrameHeap *heap = (FrameHeap *)rdi;
     Owner *owner = &heap->owners[worker];
+    u64 page = *(const u64 *)(heap->core + PAGE_SIZE);
+    u64 piece = option(SET_QUICK_HEAP) ? owner_cut_piece(owner, page, (u32)rsi, (u32)rdx) : 0;
+    if (piece) return (Ret){.rax = piece};
     owner_take(owner, c);
-    Ret done = {.rax = owner_give_piece(owner, *(const u64 *)(heap->core + PAGE_SIZE), (u32)rsi, (u32)rdx)};
+    Ret done = {.rax = owner_give_piece(owner, page, (u32)rsi, (u32)rdx)};
     if (!done.rax) done = f_0c7b280_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     owner_give(owner);
     return done;
