@@ -25,6 +25,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_EXTRA_WORK, "0", {"3000"}, NULL, .places = EVERYWHERE | ROAD | STILL | CITY_LIVE | DARK | WALLS | NO_PICTURE},
     {SET_SKIP_FILLED_COPIES, "1", {"0"}, NULL, .places = DARK | NO_PICTURE},
     {SET_SKIP_COVERED, "1", {"0"}, NULL, .places = WALLS | NO_PICTURE},
+    {SET_SKIP_COVERED_WORLD, "1", {"0"}, NULL, .places = WALLS | NO_PICTURE},
     {SET_SHADOWS, "1", {"2", "3"}, sizes_changed, .places = EVERYWHERE | ROAD},
     {SET_DENSITY, "1", {"2"}, NULL, .places = STREET | ROAD},
     {SET_DETAILS, "1", {"2", "3"}, cloth_changed, .places = EVERYWHERE | ROAD},

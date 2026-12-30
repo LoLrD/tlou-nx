@@ -85,6 +85,7 @@ extern "C" {
     X(SYSTEM, SKIP_UNSEEN, SWITCH, "1", "Leave the people and things nobody draws unprepared, for games that prepare them all") \
     X(SYSTEM, SHORT_LISTS, SWITCH, "1", "Let the passes of the camera go only through the people and things that are prepared, with skip_unseen") \
     X(SYSTEM, SKIP_COVERED, SWITCH, "1", "Leave the passers-by a wall covers out of the picture, with skip_unseen, for games that draw them behind walls") \
+    X(SYSTEM, SKIP_COVERED_WORLD, SWITCH, "1", "Leave the parts of the world a wall covers out of the picture, with skip_covered") \
     X(SYSTEM, FAST_JOINTS, SWITCH, "1", "Turn the joints of people into places with a function of our own, the numbers are the same") \
     X(SYSTEM, STEADY_CLOTH, SWITCH, "1", "Move cloth and hair by an even time so that they do not tremble while the length of a frame wavers, for games that split it into steps") \
     X(SYSTEM, LATE_DUST, SWITCH, "1", "Move the smoke and sparks nobody sees in every fourth frame only") \

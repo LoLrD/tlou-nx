@@ -7,7 +7,7 @@ enum { OPTIONS = 0x181A770, ASYNC_DEPTH = 0x7D1, READ_BEFORE_NORMALS = 0x7D0, LA
 enum { DEPTH_LOOK = 0xA8, NORMAL_LOOK = 0xA0, FADING_DEPTH = 0x118, LOOK_PIXELS = 0x10, LOOK_STATE = 0x20, PIXEL_SHADER = 0x30, EMPTY_SHADER = 0x0C };
 enum { STATE_CLEAR = 0x39, STATE_FUNCTION = 0x6C };
 enum { ARGUMENT_STATE = 0x20, ARGUMENT_FADE = 0x28, STATES = 256, REPORT_FRAMES = 600 };
-enum { FIGURE, PLACE, OTHER, THING = 3, MERGED = 4, CHECKED = 8 };
+enum { FIGURE, SCENERY, OTHER, THING = 3, MERGED = 4, CHECKED = 8 };
 enum { CHOICES = 16384, JOINS = 1, LEFT = 2, WROTE = 4, SHADED = 8, FRAME_AT = 4, FRAMES = 0xFFFFF, NAME_AT = 24 };
 
 typedef struct {
@@ -111,10 +111,10 @@ static bool joins(u64 part, u64 mesh, u32 fade, u64 mark) {
 
 static u8 mark_of(u64 mesh, u8 thing) {
     u32 flags = LS32(mesh - FIGURE_MESH + FIGURE_FLAGS);
-    return thing == PLACE ? 0 : flags & 0x20 ? 0x40 : (u8)((flags >> 8 & 0x40) ^ 0xC0);
+    return thing == SCENERY ? 0 : flags & 0x20 ? 0x40 : (u8)((flags >> 8 & 0x40) ^ 0xC0);
 }
 
-static bool may_join(u8 drawing) { return drawing & MERGED && ((drawing & THING) == PLACE || ((drawing & THING) == FIGURE && people)); }
+static bool may_join(u8 drawing) { return drawing & MERGED && ((drawing & THING) == SCENERY || ((drawing & THING) == FIGURE && people)); }
 
 static u64 trace_of(u32 pass) { return pass == DEPTH_PASS ? LEFT : pass == NORMAL_PASS ? WROTE : SHADED; }
 
@@ -154,9 +154,12 @@ static u64 writing_state(u64 part, u64 mesh, u8 thing, u64 before) {
     return state_kept(&state);
 }
 
+static bool scenery_covered(u8 drawing, u32 view, u32 pass, u64 part, u64 mesh) { return (drawing & THING) == SCENERY && main_camera(view) && picture_pass(pass) && part_in_view(part, view) && walls_part(part, mesh); }
+
 GUEST Ret f_0b74860(u64 part, u64 rsi, u64 view, u64 pass, u64 r8, u64 mesh, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     u8 drawing = thread_current()->drawing;
     if ((drawing & (CHECKED | THING)) == (CHECKED | FIGURE) && figure_hidden(mesh - DRAW_MESH - FIGURE_MESH)) return (Ret){0};
+    if (scenery_covered(drawing, (u32)view, (u32)pass, part, mesh - DRAW_MESH)) return (Ret){0};
     if (!unseen_ready(part, (u32)view, (u32)pass, mesh - DRAW_MESH)) return (Ret){0};
     if ((u32)pass == LAMP_PASS && lamp_part_waits(part, mesh - DRAW_MESH, LS32(rsp + ARGUMENT_FADE), (drawing & THING) != OTHER)) return (Ret){0};
     if ((u32)pass == SUN_PASS && sun_part_aside(part, mesh - DRAW_MESH)) return (Ret){0};
@@ -175,7 +178,7 @@ static void thing_set(u8 thing) {
 }
 
 GUEST Ret f_0a9c7f0(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    thing_set(PLACE);
+    thing_set(SCENERY);
     Ret done = f_0a9c7f0_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     thing_set(FIGURE);
     return done;

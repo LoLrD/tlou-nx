@@ -6,8 +6,7 @@
 
 enum { SLOT_BITS = 13, SLOTS = 1 << SLOT_BITS, KEEP = 4, KEEP_RAY = 16, KEEP_SHADOW = 32, OWED = 240, BORDERS_MOST = 16, AWAY = 2, WHOLE_EVERY = 8, FIGURES_MOST = 2048, NEWCOMERS = 512, REPORT_FRAMES = 600 };
 enum { SCENE_VIEW = 0x40, FIGURES = 0x98, LIT_FIGURES = 0x40A0, VIEW_SHOT = 0x30, VIEW_BORDERS = 0x48, SHOT_EYE = 0x240, BORDER = 16 };
-enum { RAY_AXES = 0x10, AXES = 0x50, PLACE = 0x30, WHOLE_BOX = 0x90, CLOTH = 0xD8, FACES = 0xE0, BONES = 0xE8, PARTS = 0x150, PART_ROW = 0x158 };
-enum { PART_BOX = 0x300 };
+enum { RAY_AXES = 0x10, WHOLE_BOX = 0x90, CLOTH = 0xD8, FACES = 0xE0, BONES = 0xE8, PARTS = 0x150, PART_ROW = 0x158 };
 enum { MIRROR_PASS = 14, SHOT_WIDTH = 0xC0, SHOT_HEIGHT = 0xD0 };
 enum { UPDATE_FIGURES = 0x08, UPDATE_FROM = 0x18, UPDATE_SIZE = 0x40, LIGHT_FROM = 0x10, LIGHT_SIZE = 0x18 };
 enum { RAY_QUEUES = 5, RAY_QUEUE = 0x7D40, RAY_QUEUE_SIZE = 0x3420, RAY_COUNT = 8, RAY_ROW = 0x10, RAY_ROOM = 0x18, RAY_SIZE = 0xD0, RAY_END = 0x10, RAY_FLAGS = 0x34, RAY_WAITS = 3 };
@@ -64,13 +63,6 @@ static void newcomers_take(void) {
 }
 
 static float dot3(V a, V b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-
-static Box box_at(u64 axes, u64 box) {
-    V least = LSV(box), size = LSV(box + 16) - least;
-    Box out = {.corner = LSV(axes + PLACE)};
-    for (u32 k = 0; k < 3; ++k) out.corner += LSV(axes + 16 * k) * least[k], out.sides[k] = LSV(axes + 16 * k) * size[k];
-    return out;
-}
 
 static bool outside(u64 mesh) {
     static const float SLACK = 0.02f;
@@ -333,7 +325,7 @@ bool unseen_shown(u64 mesh) {
 bool unseen_ready(u64 part, u32 view, u32 pass, u64 mesh) {
     Slot *slot = active ? slot_at(mesh) : NULL;
     if (!slot || !slot->mesh || !part_in_view(part, view)) return true;
-    if (slot->covered == frame && main_camera(view) && (pass == DEPTH_PASS || pass == NORMAL_PASS || pass == COLOR_PASS)) return false;
+    if (slot->covered == frame && main_camera(view) && picture_pass(pass)) return false;
     bool lit = pass != DEPTH_PASS && pass != SUN_PASS && pass != LAMP_PASS;
     if (slot->rests == frame || (lit && slot->dark == frame)) return refuse(slot, view == MAIN_VIEW || view == DEPTH_VIEW), false;
     drawn(slot, pass);

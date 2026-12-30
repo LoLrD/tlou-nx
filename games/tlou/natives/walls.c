@@ -5,6 +5,7 @@
 #include <string.h>
 
 enum { PEOPLE = 256, FIGURES_KEPT = 48, FORGOTTEN = 16, VIEWS = 8, SURE = 3, SCENE_LASTS = 2, REPORT_FRAMES = 600 };
+enum { SPOTS = 32768, PART_SURE = 12, SURE_BITS = 15, FRAME_AT = 4, FRAMES = 0xFFFFF, NAME_AT = 24 };
 enum { DRAWS = 0x148, LOOKS = 0x20, LOOK_ROWS = 0x18, LOOK_SIZE = 0x210, LOOK_FIGURES = 0x205, FIGURE_ROW = 0x20, FIGURE_THERE = 0x10 };
 enum { STATES = 0x90, STATE_KIND = 0x10, KIND_NAME = 0x18 };
 enum { SHOT_LENS = 0xC0, SHOT_DEPTH = 0xE0, SHOT_TO_PICTURE = 0x100, SHOT_EYE = 0x240, LISTENING = 0x178C858 };
@@ -31,6 +32,11 @@ static u64 owners[PEOPLE];
 static Person people[PEOPLE];
 static View views[VIEWS];
 static u32 people_lock, clock, scripted;
+static u64 spots[SPOTS], parts_asked, parts_covered;
+static struct {
+    const View *then, *now;
+    FarDepth far;
+} known;
 static u64 asked, covered, off_scene, off_listening, blind, ages;
 
 static float dot3(V a, V b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
@@ -156,6 +162,32 @@ static bool person_covered(const Person *person, const View *then, const View *n
     return any;
 }
 
+static u64 sure_of(u64 before, u64 part, u64 mesh) {
+    bool hides = known.then && is_covered(box_at(mesh + AXES, part + PART_BOX), known.then, known.now, &known.far);
+    return !hides ? 0 : before < PART_SURE ? before + 1 : PART_SURE;
+}
+
+static bool part_told(u64 spot) {
+    __atomic_fetch_add(&parts_asked, 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&parts_covered, (spot & SURE_BITS) == PART_SURE, __ATOMIC_RELAXED);
+    return (spot & SURE_BITS) == PART_SURE;
+}
+
+bool walls_part(u64 part, u64 mesh) {
+    if (!known.then) return false;
+    u64 name = (part ^ mesh * 0x9E3779B97F4A7C15ull) * 0xBF58476D1CE4E5B9ull, now = clock & FRAMES;
+    for (u32 step = 0, at = (u32)(name ^ name >> 32) % SPOTS; step < SPOTS; ++step, at = (at + 1) % SPOTS) {
+        u64 have = __atomic_load_n(&spots[at], __ATOMIC_RELAXED), age = now - (have >> FRAME_AT) & FRAMES;
+        bool same = have >> NAME_AT == name >> NAME_AT;
+        if (same && !age) return (have & SURE_BITS) == PART_SURE;
+        if (!same && age < 2) continue;
+        u64 made = name >> NAME_AT << NAME_AT | now << FRAME_AT | sure_of(same && age == 1 ? have & SURE_BITS : 0, part, mesh);
+        if (__atomic_compare_exchange_n(&spots[at], &have, made, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return part_told(made);
+        if (have >> FRAME_AT == made >> FRAME_AT) return (have & SURE_BITS) == PART_SURE;
+    }
+    return false;
+}
+
 static const View *view_kept(u64 number, u32 frame) {
     const View *view = &views[number % VIEWS];
     return view->frame == (u32)number && frame - view->frame < VIEWS ? view : NULL;
@@ -168,16 +200,19 @@ static bool walls_off(void) {
 }
 
 static void report(u32 frame) {
-    if (frame % REPORT_FRAMES || !asked) return;
-    say("behind walls: %llu of %llu passers-by left out of the picture, the depth is %.1f frames old, %llu frames without it, %llu frames off for a scene and %llu for listening", covered, asked, (double)ages / (double)asked, blind, off_scene, off_listening);
+    if (frame % REPORT_FRAMES || !(asked | parts_asked)) return;
+    if (parts_asked) say("behind walls: %llu of %llu parts of the world left out of the picture", parts_covered, parts_asked);
+    say("behind walls: %llu of %llu passers-by left out of the picture, the depth is %.1f frames old, %llu frames without it, %llu frames off for a scene and %llu for listening", covered, asked, asked ? (double)ages / (double)asked : 0, blind, off_scene, off_listening);
 }
 
 void walls_look(u64 shot, u32 frame) {
     __atomic_store_n(&clock, frame, __ATOMIC_RELAXED);
+    known.then = NULL;
     if (!option(SET_SKIP_COVERED)) return;
     FarDepth far = {0};
     views[frame % VIEWS] = view_of(shot, frame);
-    const View *then = !walls_off() && render_far_found(&far) ? view_kept(far.number, frame) : NULL;
+    const View *seen = render_far_found(&far) ? view_kept(far.number, frame) : NULL, *then = walls_off() ? NULL : seen;
+    known.now = &views[frame % VIEWS], known.far = far, known.then = option(SET_SKIP_COVERED_WORLD) ? seen : NULL;
     blind += !then;
     lock_take(&people_lock);
     for (u32 k = 0; k < PEOPLE; ++k) {
