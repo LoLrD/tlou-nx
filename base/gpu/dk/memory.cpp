@@ -1004,7 +1004,7 @@ extern "C" _Noreturn void __wrap__ZN2dk6detail10RaiseErrorE8DkResult(DkResult re
 }
 
 void gpu_watch(void) {
-    static const u64 every = option(SET_GPU_WATCH);
+    const u64 every = option(SET_GPU_WATCH);
     if (watching) {
         gpu_stamp(0, 0, 0, 0);
         watching = false;
