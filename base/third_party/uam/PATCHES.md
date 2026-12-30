@@ -230,8 +230,7 @@ shaders: the same words stored.
 tlou: **Wide reads past buffer 16 and rows of three words** (`mesa-imported/codegen/nv50_ir_peephole.cpp`). `wideAllowed` also
 knows an address read from uniform buffer 1, so `Result::wide` has bits 16 to 31. With `triples` of `compileWide` three words of
 a row that starts at a multiple of 16 are one load of 16 bytes, the fourth register is spare; `DeadCodeElim` leaves such a load
-whole. The packer asks for it only where a shader has more than 16 storage buffers, the cloth and the hair: 36 % and 41 % fewer
-loads. Loads of a `coherent` buffer are joined the same way: both have the same cache mode, and a barrier ends the row.
+whole. The packer asks for it everywhere; the cloth and the hair have 36 % and 41 % fewer loads with it. Loads of a `coherent` buffer are joined the same way: both have the same cache mode, and a barrier ends the row.
 
 tlou: **Reads stay on their side of a barrier** (`mesa-imported/glsl/opt_tree_grafting.cpp`). The pass puts an expression where its
 only use is, and `barrier()` did not stop it: a read of shared memory or of a storage buffer could move past the barrier, where
@@ -258,3 +257,14 @@ tlou: **Rows of shared memory** (`mesa-imported/codegen/nv50_ir_peephole.cpp`, `
 `uam::compileWide`. A constant added to the address of a word of shared memory goes into the offset of the instruction, so the words
 of one row share an address, and `MemoryOpt` joins two or four of them where the address is a proven multiple of 8 or 16. Loads never
 join across a barrier. The shadows people cast around their feet: 82 loads became 25, 54 stores 16, 576 instructions 395.
+
+tlou: **Six counters, waits only where a value is needed** (`mesa-imported/codegen/nv50_ir_waits.cpp`, called from
+`CodeEmitterGM107::prepareEmission`; bit 256 of `nv50_ir_set_banjo_flags2`, set by default). Mesa gives a late result the first free
+counter and puts everything else on the fifth, where each command then waits for the one before it: thirteen texture reads in a row
+ran one after another. It also waits for all six at the start of every block. The plan walks the program in the order of its code,
+keeps what every counter holds from block to block and waits only when a register is read or written over. With no counter free it
+joins the one that ends at about the same time, or waits for the earliest. A source gets a counter of its own only when it is written
+over before the result is used. At most 40 commands share a counter, its field has six bits. At the head of a loop all six are waited
+for, as before. Both ways are made and the shorter one by a model of the clocks is kept. The commands are the same, only the control
+words change. `tools/shaders/wait_check.h` reads the machine code of every program the packer keeps and proves that no late result, no
+source and no fixed latency is touched too early.

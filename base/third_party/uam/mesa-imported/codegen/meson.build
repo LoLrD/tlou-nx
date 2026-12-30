@@ -2,6 +2,7 @@
 uam_files += files(
 	'nv50_ir.cpp',
 	'nv50_ir_barriers.cpp',
+	'nv50_ir_waits.cpp',
 	'nv50_ir_membars.cpp',
 	'nv50_ir_bb.cpp',
 	'nv50_ir_build_util.cpp',

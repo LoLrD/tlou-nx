@@ -2560,7 +2560,7 @@ extern "C" unsigned nv50_ir_get_banjo_flags() { return nv50_ir::banjoFlags; }
 // TEXS and TLDS keep their f32 results under dk_h2op's packs (nv50_ir_lowering_gm107.cpp). 4 (renut-ultimate, 2026-12-18,
 // renut_deko3d_uam_final_check = false): the colour-output check after allocation does not fail a compile (nv50_ir.cpp). 0 by default; another value has a DKSH cache of its own
 // (banjo_renut_deko3d.cpp LoadCache).
-static unsigned g_banjo_flags2 = 0;
+static unsigned g_banjo_flags2 = 256;
 extern "C" void nv50_ir_set_banjo_flags2(unsigned flags) { g_banjo_flags2 = flags; }
 extern "C" unsigned nv50_ir_get_banjo_flags2() { return g_banjo_flags2; }
 static const unsigned WIDE_READS = 8;

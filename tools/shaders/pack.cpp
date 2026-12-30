@@ -73,8 +73,9 @@ uint16_t find(const gcn_shader *shader, uint32_t count, uint32_t wanted) {
     return UINT16_MAX;
 }
 
-constexpr char uam_version[] = "uam sw8 bnx 3", wide_version[] = " wide 4", bare_version[] = " wide 4 branches", rest_version[] = " rest 2", shared_version[] = " shared 1", ordered_version[] = " ordered 2", ends_version[] = " ends 1";
-const std::string versions = std::string(uam_version) + wide_version + bare_version + rest_version + shared_version + ordered_version + ends_version;
+constexpr char uam_version[] = "uam sw8 bnx 3", wide_version[] = " wide 4", bare_version[] = " wide 4 branches", rest_version[] = " rest 2", shared_version[] = " shared 1", ordered_version[] = " ordered 2", ends_version[] = " ends 1", waits_version[] = " waits 1";
+constexpr unsigned PLANNED_WAITS = 256;
+const std::string versions = std::string(uam_version) + wide_version + bare_version + rest_version + shared_version + ordered_version + ends_version + waits_version;
 
 constexpr char SUBGROUPS[] = R"(
 #extension GL_ARB_shader_ballot : require
@@ -697,6 +698,16 @@ const std::string &uam_flags() {
     return flags;
 }
 
+unsigned uam_more_flags() {
+    static const unsigned flags = getenv("UAM_FLAGS2") ? (unsigned)std::stoul(getenv("UAM_FLAGS2")) : PLANNED_WAITS;
+    return flags;
+}
+
+std::string flags_named() {
+    static const std::string others = uam_more_flags() & ~PLANNED_WAITS ? "/" + std::to_string(uam_more_flags() & ~PLANNED_WAITS) : "";
+    return uam_flags() + others + (uam_more_flags() & PLANNED_WAITS ? waits_version : "");
+}
+
 struct Code : uam::Result {
     uint64_t name = 0;
 };
@@ -736,10 +747,10 @@ Bytes code_checked(const std::filesystem::path &folder, uint64_t name, bool wide
 Code compile_cached(const std::filesystem::path &folder, uint32_t stage, const std::string &glsl, Way way) {
     uint64_t name = 0xCBF29CE484222325ull + stage;
     bool wide = way != Way::Plain;
-    bool rest = wide && glsl.find("layout(binding = " + std::to_string(PACK_BOUND) + ", std430)") != std::string::npos;
+    bool rest = wide && (uam_more_flags() & PLANNED_WAITS || glsl.find("layout(binding = " + std::to_string(PACK_BOUND) + ", std430)") != std::string::npos);
     bool shared = wide && glsl.find("std430) coherent buffer ") != std::string::npos;
     bool ordered = wide && glsl.find("\nshared ") != std::string::npos;
-    for (char letter : glsl + uam_version + (way == Way::Wide ? wide_version : wide ? bare_version : "") + (rest ? rest_version : "") + (shared ? shared_version : "") + (ordered ? ordered_version : "") + uam_flags()) name = (name ^ (uint8_t)letter) * 0x100000001B3ull;
+    for (char letter : glsl + uam_version + (way == Way::Wide ? wide_version : wide ? bare_version : "") + (rest ? rest_version : "") + (shared ? shared_version : "") + (ordered ? ordered_version : "") + flags_named()) name = (name ^ (uint8_t)letter) * 0x100000001B3ull;
     std::filesystem::path path = place_in(folder / "cache", name, "dksh");
     if (std::filesystem::exists(path))
         if (Code kept = code_named(folder, name, wide); program_check::problem_of(kept.dksh).empty()) return kept;
@@ -1031,7 +1042,7 @@ uint64_t mix_shader(uint64_t name, const gcn_shader *shader, Input &input) {
 }
 
 uint64_t dish_name(Input &input, const gcn_shader *shader, const gcn_shader *quick) {
-    static const uint64_t maker = mix(0, TEXT_MAKER + versions + uam_flags());
+    static const uint64_t maker = mix(0, TEXT_MAKER + versions + flags_named());
     uint64_t name = mix_shader(maker, shader, input);
     if (quick) name = mix_shader(name, quick, input);
     for (const auto *texts : {&own_texts, &own_fast_texts, &own_edits})
@@ -1221,6 +1232,7 @@ int work(const std::vector<Scheduled> &order, const std::filesystem::path &folde
     gcn_set_log_callback(Doubts::hear, &doubts);
     uam::init();
     if (!uam_flags().empty()) uam::setBanjoFlags((unsigned)std::stoul(uam_flags()));
+    uam::setBanjoFlags2(uam_more_flags());
     for (;;) {
         uint32_t idx = __atomic_fetch_add(cursor, 1, __ATOMIC_RELAXED);
         if (idx >= order.size()) break;

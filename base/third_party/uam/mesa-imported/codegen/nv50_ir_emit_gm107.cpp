@@ -23,8 +23,10 @@
  */
 
 #include "codegen/nv50_ir_target_gm107.h"
+#include "codegen/nv50_ir_waits.h"
 
 extern "C" unsigned nv50_ir_get_banjo_flags();  // banjo-nx (nv50_ir_peephole.cpp); dmc_devil-nx: flag 1048576 below
+extern "C" unsigned nv50_ir_get_banjo_flags2();
 
 //#define GM107_DEBUG_SCHED_DATA
 
@@ -3857,7 +3859,7 @@ CodeEmitterGM107::getMinEncodingSize(const Instruction *i) const
 class SchedDataCalculatorGM107 : public Pass
 {
 public:
-   SchedDataCalculatorGM107(const TargetGM107 *targ) : lastDualIssued(false), targ(targ) {}
+   SchedDataCalculatorGM107(const TargetGM107 *targ, bool planned = false) : lastDualIssued(false), planned(planned), targ(targ) {}
 
 private:
    struct RegScores
@@ -3954,6 +3956,8 @@ private:
    RegScores *score; // for current BB
    std::vector<RegScores> scoreBoards;
    bool lastDualIssued;
+   bool planned;
+   WaitPlan plan;
 
    const TargetGM107 *targ;
    bool visit(Function *);
@@ -3997,6 +4001,7 @@ private:
    };
 
    bool insertBarriers(BasicBlock *);
+   void insertPlanned(BasicBlock *);
 
    bool doesInsnWriteTo(const Instruction *insn, const Value *val) const;
    Instruction *findFirstUse(const Instruction *) const;
@@ -4576,10 +4581,26 @@ SchedDataCalculatorGM107::insertBarriers(BasicBlock *bb)
    return true;
 }
 
+void
+SchedDataCalculatorGM107::insertPlanned(BasicBlock *bb)
+{
+   for (Instruction *insn = bb->getEntry(); insn; insn = insn->next) {
+      const Waits &waits = plan.at(insn);
+      if (waits.written < 6)
+         emitWrDepBar(insn, waits.written);
+      if (waits.read < 6)
+         emitRdDepBar(insn, waits.read);
+      insn->sched |= waits.wanted << 11;
+   }
+}
+
 bool
 SchedDataCalculatorGM107::visit(Function *func)
 {
    ArrayList insns;
+
+   if (planned)
+      planWaits(func, targ, plan);
 
    func->orderInstructions(insns);
 
@@ -4605,7 +4626,10 @@ SchedDataCalculatorGM107::visit(BasicBlock *bb)
 
    // Insert read/write dependency barriers for instructions which don't
    // operate at a fixed latency.
-   insertBarriers(bb);
+   if (planned)
+      insertPlanned(bb);
+   else
+      insertBarriers(bb);
 
    score = &scoreBoards.at(bb->getId());
 
@@ -4629,7 +4653,7 @@ SchedDataCalculatorGM107::visit(BasicBlock *bb)
    // it seems like that waiting on a barrier which has already been consumed
    // doesn't add any additional cost, it's just not elegant!
    Instruction *start = bb->getEntry();
-   if (start && bb->cfg.incidentCount() > 0) {
+   if (start && !planned && bb->cfg.incidentCount() > 0) {
       for (int b = 0; b < 6; b++)
          emitWtDepBar(start, b);
    }
@@ -4711,12 +4735,40 @@ SchedDataCalculatorGM107::visit(BasicBlock *bb)
  * main
  ******************************************************************************/
 
+static std::vector<uint32_t>
+schedOf(Function *func)
+{
+   std::vector<uint32_t> words;
+   for (int b = 0; b < func->bbCount; ++b)
+      for (const Instruction *insn = func->bbArray[b]->getEntry(); insn; insn = insn->next)
+         words.push_back(insn->sched);
+   return words;
+}
+
+static void
+setSched(Function *func, const std::vector<uint32_t> &words)
+{
+   size_t at = 0;
+   for (int b = 0; b < func->bbCount; ++b)
+      for (Instruction *insn = func->bbArray[b]->getEntry(); insn; insn = insn->next)
+         insn->sched = words[at++];
+}
+
 void
 CodeEmitterGM107::prepareEmission(Function *func)
 {
+   const unsigned PLANNED_WAITS = 256;
    SchedDataCalculatorGM107 sched(targGM107);
    CodeEmitter::prepareEmission(func);
    sched.run(func, true, true);
+   if (!(nv50_ir_get_banjo_flags2() & PLANNED_WAITS))
+      return;
+   const std::vector<uint32_t> before = schedOf(func);
+   const double cost = costOfWaits(func, targGM107);
+   SchedDataCalculatorGM107 other(targGM107, true);
+   other.run(func, true, true);
+   if (costOfWaits(func, targGM107) >= cost)
+      setSched(func, before);
 }
 
 static inline uint32_t sizeToBundlesGM107(uint32_t size)

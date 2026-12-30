@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "wait_check.h"
+
 namespace program_check {
 
 using Words = std::vector<uint64_t>;
@@ -103,6 +105,7 @@ inline std::string problem_of(const std::vector<uint8_t> &dksh) {
     const Words words = words_of(dksh);
     if (!ends(words)) return "the GPU would never leave it, the compiler lost its end";
     if (!waits_enough(words)) return "it reads a predicate before the GPU has written it";
+    if (const auto problem = wait_check::problem_of(wait_check::commands_of(dksh))) return std::string(problem->what) + ", command " + std::to_string(problem->at);
     return "";
 }
 

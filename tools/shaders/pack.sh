@@ -36,13 +36,12 @@ if [ -f "$EVERY" ]; then
 else
   : > "$FORESEEN/levels.txt"
 fi
-PACKS=out/shaders
-if [ -n "${UAM_FLAGS:-}" ]; then
-  PACKS="out/shaders-$UAM_FLAGS"
+PACKS="out/shaders${UAM_FLAGS:+-$UAM_FLAGS}${UAM_FLAGS2:+-more-$UAM_FLAGS2}"
+if [ "$PACKS" != out/shaders ]; then
   mkdir -p "$PACKS"
   ln -sfn ../shaders/cache "$PACKS/cache"
 fi
-nice -n 10 out/tools/pack "$PACKS" "${PACKERS:-4}" "$RECORDED" "$FORESEEN" "${SHADER_LEVELS:-}" "$GAME_FOLDER/shaders" whole
+nice -n 10 out/tools/pack "$PACKS" "${PACKERS:-4}" "$RECORDED" "$FORESEEN" "${SHADER_LEVELS:-}" "${OWN_SHADERS:-$GAME_FOLDER/shaders}" whole
 MET="${MET:-$ROOT/../shader-records/$GAME}"
 if [ -d "$MET" ]; then
   nice -n 10 out/tools/met "$PACKS/all.bin" "$MET" "${PACKERS:-4}"
