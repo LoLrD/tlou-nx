@@ -367,8 +367,11 @@ alignas(16) u8 __nx_exception_stack[0x8000];
 u64 __nx_exception_stack_size = sizeof __nx_exception_stack;
 
 void __libnx_exception_handler(ThreadExceptionDump *dump) {
+    static uint64_t registers[33];
+    static uint32_t fallen;
+    if (__atomic_exchange_n(&fallen, 1, __ATOMIC_ACQ_REL))
+        for (;;) svcSleepThread(1000000000);
     switch_journal_finish();
-    uint64_t registers[33];
     for (int k = 0; k < 29; ++k) registers[k] = dump->cpu_gprs[k].x;
     registers[29] = dump->fp.x;
     registers[30] = dump->lr.x;
