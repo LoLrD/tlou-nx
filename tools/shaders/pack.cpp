@@ -838,21 +838,46 @@ void gather(const std::filesystem::path &from, const Levels &levels, bool record
     }
 }
 
-std::unordered_map<uint64_t, std::string> own_texts, own_fast_texts;
+struct Edit {
+    size_t places;
+    std::string from, to;
+};
+
+std::unordered_map<uint64_t, std::string> own_texts, own_fast_texts, own_edits;
+
+std::vector<Edit> edits_of(const std::string &text) {
+    static const std::string end = "\n---\n";
+    std::vector<Edit> edits;
+    for (size_t at = 0, last; (last = text.find(end, at)) != std::string::npos; at = last + end.size()) {
+        size_t space = text.find(' ', at), line = text.find('\n', at);
+        edits.push_back({std::stoul(text.substr(at, space - at)), text.substr(space + 1, line - space - 1), text.substr(line + 1, last - line - 1)});
+    }
+    return edits;
+}
+
+std::string edited(const std::string &rules, std::string text, const std::string &name) {
+    for (const Edit &edit : edits_of(rules)) {
+        const std::regex from(edit.from);
+        size_t places = (size_t)std::distance(std::sregex_iterator(text.begin(), text.end(), from), std::sregex_iterator());
+        if (places != edit.places) fprintf(stderr, "%s: an edit fits %zu places, not %zu: %s\n", name.c_str(), places, edit.places, edit.from.c_str()), _exit(1);
+        text = std::regex_replace(text, from, edit.to);
+    }
+    return text;
+}
 
 void read_own_texts(const std::filesystem::path &folder) {
     if (!std::filesystem::exists(folder)) return;
     for (const auto &entry : std::filesystem::directory_iterator(folder)) {
-        bool fast = entry.path().extension() == ".fast";
-        if (!fast && entry.path().extension() != ".glsl") continue;
+        const std::string kind = entry.path().extension().string();
+        if (kind != ".fast" && kind != ".glsl" && kind != ".edit") continue;
         std::ifstream file(entry.path());
-        (fast ? own_fast_texts : own_texts)[std::stoull(entry.path().stem().string(), nullptr, 16)] = std::string(std::istreambuf_iterator<char>(file), {});
+        (kind == ".fast" ? own_fast_texts : kind == ".edit" ? own_edits : own_texts)[std::stoull(entry.path().stem().string(), nullptr, 16)] = std::string(std::istreambuf_iterator<char>(file), {});
     }
 }
 
 void find_lost_texts(const std::set<uint64_t> &names) {
     bool lost = false;
-    for (const auto *texts : {&own_texts, &own_fast_texts})
+    for (const auto *texts : {&own_texts, &own_fast_texts, &own_edits})
         for (const auto &[name, text] : *texts)
             if (!names.contains(name)) lost = true, fprintf(stderr, "no shader has the name %016llx, its own text would be lost\n", (unsigned long long)name);
     if (lost) _exit(1);
@@ -1009,7 +1034,7 @@ uint64_t dish_name(Input &input, const gcn_shader *shader, const gcn_shader *qui
     static const uint64_t maker = mix(0, TEXT_MAKER + versions + uam_flags());
     uint64_t name = mix_shader(maker, shader, input);
     if (quick) name = mix_shader(name, quick, input);
-    for (const auto *texts : {&own_texts, &own_fast_texts})
+    for (const auto *texts : {&own_texts, &own_fast_texts, &own_edits})
         if (auto own = texts->find(input.name.name); own != texts->end()) name = mix(name, own->second);
     return name;
 }
@@ -1061,6 +1086,7 @@ Dish cook(Input &input, const gcn_shader *shader, const gcn_shader *quick, uint3
         made = text_of(shader, input);
         Made other = quick || !unfit.empty() ? fast_text(input, quick, made, unfit) : made;
         if (auto own = own_fast_texts.find(input.name.name); own != own_fast_texts.end() && !colors_turned(made.glsl)) other.glsl = same_places(own->second, made.glsl);
+        if (auto own = own_edits.find(input.name.name); own != own_edits.end() && !colors_turned(made.glsl)) other.glsl = edited(own->second, other.glsl, name);
         if (!unfit.empty()) fprintf(log, "%s has no fast text: %.400s\n", name.c_str(), unfit.c_str());
         dish.glsl = made.glsl;
         if (other.glsl != made.glsl) dish.quick = other.glsl;

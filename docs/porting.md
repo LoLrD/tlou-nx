@@ -187,6 +187,11 @@ compiles that kind again.
 worth writing for a shader that emulates a group of 64 lanes with barriers inside its loops. The text writes red, green, blue and
 alpha as they are: for a picture that keeps them in another order the packer takes the translation.
 
+A translated shader must not lie in the repository, it is the work of the authors of the game; `tools/check_base.py` stops a commit with
+one. To change a few lines of the fast code write `<hash>.edit`: rules of a number of places, a space and a regular expression, below
+it the new text, and a line `---`. `pack.sh` applies them to the translation it makes itself and stops when the number of places is
+another.
+
 One run writes two files. `all.bin` has everything and lies on the card beside the NRO as `<APP>-shaders.bin`; `shaders.bin` goes
 into the NRO and has the recorded shaders and the levels `SHADER_LEVELS` in `game.env` names, by the names of their archives. The
 console takes the file on the card if the same translator and packer made it, else the one in the NRO, and says which in the journal.
