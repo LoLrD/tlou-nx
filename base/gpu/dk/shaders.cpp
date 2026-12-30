@@ -9,6 +9,7 @@
 
 #include "../shader/catalog.h"
 #include "../shader/profile.h"
+#include "../shader/sharps.h"
 #include "library.h"
 
 namespace {
@@ -268,6 +269,14 @@ void shaders_start(void) {
     library_start();
 }
 
+struct StageWords {
+    const Stage &stage;
+
+    bool buffer(u32 number, u32 *words) const { return buffer_words(stage, number, words); }
+    bool image(u32 number, u32 *words) const { return image_words(stage, number, words); }
+    bool sampler(u32 number, u32 *words) const { return sampler_words(stage, number, words); }
+};
+
 static int variant_find(Program &program, u64 key, const gcn_runtime_info &runtime, Stage *out) {
     if (auto known = program.simple ? program.chosen.find(key) : program.chosen.end(); known != program.chosen.end()) return ++chosen_fast, (int)known->second;
     int found = gcn_shader_find_compatible_flat(program.list.data(), (u32)program.list.size(), out->user, out->flat.data(), out->flat.size(), &runtime, guest_read, nullptr);
@@ -279,7 +288,8 @@ static bool choose(Program &program, gcn_runtime_info &runtime, Stage *out) {
     if (!program.first) return false;
     if (!program.rated) runtime.vs_sw.step_rate_0 = runtime.vs_sw.step_rate_1 = 1;
     flatten(program.first, out);
-    u64 key = program.simple ? catalog_key(program.first->shader, &program.first->info, out->flat.data(), out->user, out->code, &runtime, guest_read) : 0;
+    out->shader = program.first;
+    u64 key = program.simple ? catalog_key_of(&program.first->info, out->user, &runtime, guest_read, StageWords{*out}) : 0;
     if (program.simple && program.latest && program.latest_key == key) {
         ++chosen_fast;
     } else {

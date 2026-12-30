@@ -566,7 +566,7 @@ bool guest_piece(u64 at, u64 *start, u64 *end) {
 
 bool guest_present(u64 at, u64 size) {
     u64 start, end;
-    return at - space_base < WINDOW && guest_mapping(at, &start, &end) && at + size <= end;
+    return at - space_base < WINDOW && (ways.looks ? guest_piece(at, &start, &end) : guest_mapping(at, &start, &end)) && at + size <= end;
 }
 
 bool guest_read(void *context, u64 at, void *out, u64 size) {

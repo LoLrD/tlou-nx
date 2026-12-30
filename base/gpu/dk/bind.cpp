@@ -120,7 +120,7 @@ void textures_prepare(Stage &stage, Bound &bound) {
     } wanted[128];
     u32 count = (u32)std::min<size_t>(stage.shader->images.size(), std::size(wanted));
     for (u32 k = 0; k < count; ++k) {
-        bool found = gcn_shader_fetch_image_sharp(stage.shader->shader, k, stage.flat.data(), wanted[k].words);
+        bool found = image_words(stage, k, wanted[k].words);
         wanted[k].place = !found ? NOTHING : stage.shader->images[k].is_storage ? WRITTEN : image_place(wanted[k].words);
     }
     for (u32 k = 0; k < count && ways.ahead; ++k)
@@ -171,27 +171,24 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
         filled += bytes;
         switch (binding.type) {
         case GCN_BUFFER_GUEST: {
-            u32 words[4];
-            gcn_buffer_desc about;
+            BufferRange about;
             u64 start, end;
-            bool found = gcn_shader_fetch_buffer_sharp(shader->shader, pack->buffers[slot], stage.flat.data(), stage.code, words);
-            if (found) gcn_decode_buffer(words, &about);
-            found = found && about.size_bytes && guest_piece(about.base_address, &start, &end);
-            u32 size = found ? (u32)std::min<u64>(about.size_bytes, end - about.base_address) : 0;
-            if (where != DkStage_Compute && (binding.is_read || !binding.is_written)) late.read(about.base_address, size);
-            if (where != DkStage_Compute && binding.is_written) late.wrote(about.base_address, size, false);
-            const std::vector<u8> *held = found ? held_at(stage, about.base_address) : nullptr;
+            bool found = buffer_range(stage, pack->buffers[slot], &about) && about.size && guest_piece(about.at, &start, &end);
+            u32 size = found ? (u32)std::min<u64>(about.size, end - about.at) : 0;
+            if (where != DkStage_Compute && (binding.is_read || !binding.is_written)) late.read(about.at, size);
+            if (where != DkStage_Compute && binding.is_written) late.wrote(about.at, size, false);
+            const std::vector<u8> *held = found ? held_at(stage, about.at) : nullptr;
             if (bytes && held) {
                 memset(constants.cpu + at, 0, bytes);
                 if (size > first) memcpy(constants.cpu + at, held->data() + first, std::min(size - first, bytes));
                 break;
             }
             if (bytes) {
-                constants_fill(constants, at, found ? (about.base_address & ~3ull) + first : 0, size > first ? size - first : 0, bytes);
+                constants_fill(constants, at, found ? (about.at & ~3ull) + first : 0, size > first ? size - first : 0, bytes);
                 break;
             }
             if (tabled && slot == pack->table_slot) {
-                constants_fill(constants, pack->words * 4, found ? about.base_address & ~3ull : 0, size, table);
+                constants_fill(constants, pack->words * 4, found ? about.at & ~3ull : 0, size, table);
                 break;
             }
             if (!found) break;
@@ -200,20 +197,20 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
                 if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = size;
                 break;
             }
-            const void *latest = shader->fast() && pack->wide >> slot & 1 && about.base_address & 12 && !(about.base_address & 3) && !binding.is_written && size <= COPIED_MOST ? guest_latest(about.base_address, size) : nullptr;
+            const void *latest = shader->fast() && pack->wide >> slot & 1 && about.at & 12 && !(about.at & 3) && !binding.is_written && size <= COPIED_MOST ? guest_latest(about.at, size) : nullptr;
             if (latest) {
                 extents[slot] = {upload(latest, size).gpu, size};
                 if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = size;
                 break;
             }
-            if (!binding.is_written && about.size_bytes > end - about.base_address) boundless_tell(pack->hash);
-            DkGpuAddr gpu = guest_gpu(about.base_address, about.size_bytes, binding.is_written, end);
+            if (!binding.is_written && about.size > end - about.at) boundless_tell(pack->hash);
+            DkGpuAddr gpu = guest_gpu(about.at, about.size, binding.is_written, end);
             if (gpu == DK_GPU_ADDR_INVALID) break;
             extents[slot] = {gpu & ~3ull, (u32)(size + (gpu & 3))};
             if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = (u32)(size + (gpu & 3));
-            parts.add(about.base_address, size, binding.is_written);
-            if (binding.is_written) bends ? guest_bent(about.base_address, size) : guest_written(about.base_address, size), hazards.range(about.base_address, size, true);
-            if (binding.is_read || !binding.is_written) hazards.range(about.base_address, size, false);
+            parts.add(about.at, size, binding.is_written);
+            if (binding.is_written) bends ? guest_bent(about.at, size) : guest_written(about.at, size), hazards.range(about.at, size, true);
+            if (binding.is_read || !binding.is_written) hazards.range(about.at, size, false);
             break;
         }
         case GCN_BUFFER_GDS: extents[slot] = {global_store.gpu, GLOBAL_STORE}, hazards.image(global_marks, Use::Store); break;
@@ -257,7 +254,7 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
         u32 image = pack->textures[slot][0], number = pack->textures[slot][1], sampler = 0;
         if (number != UINT16_MAX) {
             u32 words[4] = {};
-            gcn_shader_fetch_sampler_sharp(shader->shader, number, stage.flat.data(), words);
+            sampler_words(stage, number, words);
             sampler = sampler_of(words, shader->samplers[number].is_depth, sharp);
         }
         handles[slot] = dkMakeTextureHandle(bound.images[image][0], sampler);

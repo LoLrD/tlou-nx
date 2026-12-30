@@ -46,12 +46,11 @@ struct Fill {
 };
 
 Fill fill_of(const Stage &stage, const u32 *groups) {
-    u32 value, words[4], bytes = gpu_shader_fills(stage.shader->info.pgm_hash, stage.user, &value);
-    gcn_buffer_desc about;
-    if (!bytes || !groups || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, 0, stage.flat.data(), stage.code, words)) return {};
-    gcn_decode_buffer(words, &about);
+    u32 value, bytes = gpu_shader_fills(stage.shader->info.pgm_hash, stage.user, &value);
+    BufferRange about;
+    if (!bytes || !groups || !buffer_range(stage, 0, &about)) return {};
     u64 threads = groups[3] >> 5 & 1 ? groups[0] : (u64)groups[0] * stage.shader->info.workgroup_size[0];
-    return {about.base_address, std::min<u64>(about.size_bytes, threads * bytes), value, threads * bytes >= about.size_bytes};
+    return {about.at, std::min<u64>(about.size, threads * bytes), value, threads * bytes >= about.size};
 }
 
 void images_fill(const Fill &fill) {
@@ -65,23 +64,21 @@ struct Copy {
 Image *image_first(Stage &stage, bool written) {
     for (size_t k = 0; k < stage.shader->images.size(); ++k) {
         u32 words[8];
-        if (stage.shader->images[k].is_storage == written && gcn_shader_fetch_image_sharp(stage.shader->shader, (u32)k, stage.flat.data(), words)) return image_of(words, written).image;
+        if (stage.shader->images[k].is_storage == written && image_words(stage, k, words)) return image_of(words, written).image;
     }
     return nullptr;
 }
 
 bool buffer_copy(Stage &stage, u32 count, Copy &copy) {
-    gcn_buffer_desc ends[2] = {};
+    BufferRange ends[2] = {};
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
         const gcn_buffer_binding &binding = stage.shader->buffers[k];
-        u32 words[4];
-        if (binding.type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
-        gcn_decode_buffer(words, &ends[binding.is_written]);
+        if (binding.type == GCN_BUFFER_GUEST) buffer_range(stage, k, &ends[binding.is_written]);
     }
-    if (!ends[0].size_bytes || ends[0].size_bytes != ends[1].size_bytes) return false;
-    if (images_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes)) return true;
-    meta_copy(ends[1].base_address, ends[0].base_address, ends[0].size_bytes);
-    if (count * 4ull >= ends[0].size_bytes) copy = {ends[1].base_address, ends[0].base_address, ends[0].size_bytes};
+    if (!ends[0].size || ends[0].size != ends[1].size) return false;
+    if (images_copy(ends[1].at, ends[0].at, ends[0].size)) return true;
+    meta_copy(ends[1].at, ends[0].at, ends[0].size);
+    if (count * 4ull >= ends[0].size) copy = {ends[1].at, ends[0].at, ends[0].size};
     return false;
 }
 
@@ -132,7 +129,7 @@ u32 stencil_written(const AmdGpu::Regs &registers) {
 
 bool last_copy(Stage &stage, const Pass &pass) {
     u32 words[8];
-    return ways.direct && stage.shader && gpu_shader_last(stage.shader->info.pgm_hash) && gcn_shader_fetch_image_sharp(stage.shader->shader, 0, stage.flat.data(), words) && image_shows(pass.colors[0].image, words, pass.colors[0].format);
+    return ways.direct && stage.shader && gpu_shader_last(stage.shader->info.pgm_hash) && image_words(stage, 0, words) && image_shows(pass.colors[0].image, words, pass.colors[0].format);
 }
 
 void late_launch(void);
@@ -306,12 +303,10 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     if (!groups) late.read(arguments, 12);
     for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
         const gcn_buffer_binding &binding = stage.shader->buffers[k];
-        u32 words[4];
-        gcn_buffer_desc about;
-        if (binding.type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
-        gcn_decode_buffer(words, &about);
-        if (binding.is_written && !copies && !stage.shader->info.has_bitwise_xor) tables |= meta_clear(about.base_address, about.size_bytes, 0);
-        if (binding.is_read && about.size_bytes >= 65536 && about.size_bytes <= 64u << 20) images_flush(about.base_address, about.size_bytes);
+        BufferRange about;
+        if (binding.type != GCN_BUFFER_GUEST || !buffer_range(stage, k, &about)) continue;
+        if (binding.is_written && !copies && !stage.shader->info.has_bitwise_xor) tables |= meta_clear(about.at, about.size, 0);
+        if (binding.is_read && about.size >= 65536 && about.size <= 64u << 20) images_flush(about.at, about.size);
     }
     if (late.wanted()) late_launch();
     if (copy.size && filled.copied(copy.from, copy.size, &fill.value)) tables = true, fill.at = copy.to, fill.size = copy.size, fill.whole = true;

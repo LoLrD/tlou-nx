@@ -116,7 +116,8 @@ static inline bool catalog_simple(const gcn_shader *const *list, size_t count) {
     return true;
 }
 
-static inline u64 catalog_key(const gcn_shader *shader, const gcn_shader_info *info, const u32 *flat, const u32 *user, u64 code, const gcn_runtime_info *runtime, gcn_read_guest_fn read) {
+template <typename Words>
+u64 catalog_key_of(const gcn_shader_info *info, const u32 *user, const gcn_runtime_info *runtime, gcn_read_guest_fn read, const Words &of) {
     u64 hash = catalog_mix_runtime(0xCBF29CE484222325ull, runtime);
     u32 words[16];
     if (info->fetch_shader_inlined) {
@@ -127,17 +128,31 @@ static inline u64 catalog_key(const gcn_shader *shader, const gcn_shader_info *i
             for (u32 k = 0; k < 8; ++k) hash = catalog_mix(hash, words[2 * k] | (u64)words[2 * k + 1] << 32);
     }
     for (u32 k = 0; k < info->num_buffers; ++k) {
-        bool valid = gcn_shader_fetch_buffer_sharp(shader, k, flat, code, words);
+        bool valid = of.buffer(k, words);
         hash = catalog_mix(hash, valid ? (u64)words[3] << 32 | (words[1] & 0xFFFF0000u) | (words[0] & 3) << 1 | 1 : 0);
     }
     for (u32 k = 0; k < info->num_images; ++k) {
-        bool valid = gcn_shader_fetch_image_sharp(shader, k, flat, words);
+        bool valid = of.image(k, words);
         hash = catalog_mix(hash, valid ? (u64)words[3] << 32 | (words[1] & 0xFFF00000u) | 1 : 0);
     }
     for (u32 k = 0; k < info->num_samplers; ++k) {
-        bool valid = gcn_shader_fetch_sampler_sharp(shader, k, flat, words);
+        bool valid = of.sampler(k, words);
         hash = catalog_mix(hash, valid ? words[0] | (u64)words[1] << 32 : 0);
         hash = catalog_mix(hash, valid ? words[2] | (u64)words[3] << 32 : 1);
     }
     return hash;
+}
+
+struct CatalogWords {
+    const gcn_shader *shader;
+    const u32 *flat;
+    u64 code;
+
+    bool buffer(u32 number, u32 *words) const { return gcn_shader_fetch_buffer_sharp(shader, number, flat, code, words); }
+    bool image(u32 number, u32 *words) const { return gcn_shader_fetch_image_sharp(shader, number, flat, words); }
+    bool sampler(u32 number, u32 *words) const { return gcn_shader_fetch_sampler_sharp(shader, number, flat, words); }
+};
+
+static inline u64 catalog_key(const gcn_shader *shader, const gcn_shader_info *info, const u32 *flat, const u32 *user, u64 code, const gcn_runtime_info *runtime, gcn_read_guest_fn read) {
+    return catalog_key_of(info, user, runtime, read, CatalogWords{shader, flat, code});
 }

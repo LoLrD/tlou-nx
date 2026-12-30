@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../shader/sharps.h"
 #include "gcn_recompiler.h"
 #include "render.h"
 #include "ways.h"
@@ -19,7 +20,7 @@ const void *guest_latest(u64 at, u64 size);
 template <typename Stage>
 class Late {
     static constexpr u32 ALONE = 8, ALONE_SOONER = 64, MOST_BUFFERS = 10, MOST_BONES = 32, BONE_SIZE = 48, BONE_SHIFT = 22, MANY = 65536;
-    static constexpr u32 PAGE = 12, HITS = 256, ROLLS = 4, RECENT = 64, MOST_GONE = 32;
+    static constexpr u32 PAGE = 12, HITS = 2048, ROLLS = 4, RECENT = 64, MOST_GONE = 32;
     static constexpr u64 KEEP = 60, KEEP_SOONER = 4, KEEP_CLOTH = 4, LIFE = 1, REST = 4;
 
     struct Table {
@@ -213,7 +214,7 @@ class Late {
     void put(Piece *piece, u64 body) {
         u64 at = piece->out.at, end = piece->end();
         for (Roll &roll : rolls) {
-            if (at >= roll.high || at < roll.low) continue;
+            if (ways.looks || at >= roll.high || at < roll.low) continue;
             size_t old = from(roll, at);
             if (old < roll.starts.size() && roll.starts[old] == at && roll.at(old).piece) drop(roll, roll.at(old));
         }
@@ -231,7 +232,6 @@ class Late {
         roll.high = std::max(roll.high, end);
         piece->placed = true;
     }
-
 
     void seen_drawn(Piece *piece) {
         *piece->drawn = gpu_frame;
@@ -354,12 +354,10 @@ class Late {
     }
 
     static bool range_of(const Stage &stage, u32 number, LateRange *range) {
-        u32 words[4];
-        gcn_buffer_desc about;
-        if (number >= stage.shader->buffers.size() || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, number, stage.flat.data(), stage.code, words)) return false;
-        gcn_decode_buffer(words, &about);
-        *range = {about.base_address, about.size_bytes};
-        return about.size_bytes && guest_present(about.base_address, about.size_bytes);
+        BufferRange about;
+        if (number >= stage.shader->buffers.size() || !buffer_range(stage, number, &about)) return false;
+        *range = {about.at, about.size};
+        return about.size && guest_present(about.at, about.size);
     }
 
 public:
@@ -375,12 +373,9 @@ public:
         u32 count = 0;
         for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
             if (stage.shader->buffers[k].type != GCN_BUFFER_GUEST) continue;
-            u32 words[4];
-            gcn_buffer_desc about;
-            if (count == MOST_BUFFERS || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) return false;
-            gcn_decode_buffer(words, &about);
-            if (about.size_bytes < 8 || !guest_present(about.base_address, about.size_bytes)) return false;
-            ranges[count++] = {about.base_address, about.size_bytes};
+            BufferRange about;
+            if (count == MOST_BUFFERS || !buffer_range(stage, k, &about) || about.size < 8 || !guest_present(about.at, about.size)) return false;
+            ranges[count++] = {about.at, about.size};
         }
         return count == skin->out + 1 && add(stage, groups, *skin, ranges);
     }
@@ -409,13 +404,11 @@ public:
         writing.clear();
         for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
             const gcn_buffer_binding &binding = stage.shader->buffers[k];
-            u32 words[4];
-            gcn_buffer_desc about;
-            if (binding.type != GCN_BUFFER_GUEST || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, (u32)k, stage.flat.data(), stage.code, words)) continue;
-            gcn_decode_buffer(words, &about);
-            if (binding.is_written) writing.push_back({about.base_address, about.size_bytes});
-            if (skin && is_made({about.base_address, about.size_bytes})) continue;
-            if (binding.is_read || !binding.is_written) read(about.base_address, about.size_bytes, !cloth);
+            BufferRange about;
+            if (binding.type != GCN_BUFFER_GUEST || !buffer_range(stage, k, &about)) continue;
+            if (binding.is_written) writing.push_back({about.at, about.size});
+            if (skin && is_made({about.at, about.size})) continue;
+            if (binding.is_read || !binding.is_written) read(about.at, about.size, !cloth);
         }
         for (const LateRange &range : writing) wrote(range.at, range.size, whole);
     }

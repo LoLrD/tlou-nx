@@ -6,13 +6,11 @@
 template <typename Stage>
 const float *far_buffer(const Stage &stage, u32 number, u32 *count) {
     constexpr u32 MOST = 4096;
-    u32 words[4];
-    gcn_buffer_desc about;
-    if (number >= stage.shader->buffers.size() || !gcn_shader_fetch_buffer_sharp(stage.shader->shader, number, stage.flat.data(), stage.code, words)) return nullptr;
-    gcn_decode_buffer(words, &about);
-    if (about.size_bytes > MOST || !guest_present(about.base_address, about.size_bytes)) return nullptr;
-    *count = about.size_bytes / 4;
-    return (const float *)guest_latest(about.base_address, about.size_bytes);
+    BufferRange about;
+    if (number >= stage.shader->buffers.size() || !buffer_range(stage, number, &about)) return nullptr;
+    if (about.size > MOST || !guest_present(about.at, about.size)) return nullptr;
+    *count = about.size / 4;
+    return (const float *)guest_latest(about.at, about.size);
 }
 
 template <typename Stage>

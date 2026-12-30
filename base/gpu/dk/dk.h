@@ -79,7 +79,7 @@ static_assert(offsetof(Image, last) == 64 && offsetof(Image, surface) == 128);
 
 struct Place {
     Image *image;
-    u32 level;
+    u32 level, kept;
 };
 
 struct Shown {

@@ -32,15 +32,16 @@ std::unordered_set<u64> loose;
 u32 nothing[4][2];
 DkImage empty[4];
 u64 loads, stores, made, depths_resized, bytes_total, longest, cleaned, scene_began, cubes_torn, cube_torn, answers, needed, spared_since;
-u64 *touched;
+u64 *touched, *touched_blocks;
+u16 *pictured;
 
-constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
+constexpr u64 PAGES = 1ull << 20, BLOCK = 16, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
 constexpr u32 PLAIN = 0x7654, SHOWN = 8, LEAST_STENCIL = 4096, FACES = 6;
 constexpr u64 LEAST_SQUEEZED = 128 << 10, MOST_CHECKED = 4 << 20;
 constexpr u32 TENANTS = 4096, TENANTS_SHOWN = 6, CHECKED_TOGETHER = 4, DIFFERENT_SHOWN = 60, DIFFERENT_KEPT = 8;
 enum Access { READ, WRITE, DRAW };
 
-constexpr u32 RECENT = 2048, ALTERED = 4096, REST = 4;
+constexpr u32 RECENT = 2048, ALTERED = 4096, REST = 4, NEAR_SAMPLERS = 64;
 struct alignas(64) Recent {
     u32 words[8];
     Image *image;
@@ -48,6 +49,14 @@ struct alignas(64) Recent {
     u32 level, frame, altered, page : 20, slot : 12;
 } recent[RECENT];
 static_assert(sizeof(Recent) == 64 && PAGES <= 1 << 20 && ALTERED <= 1 << 12);
+struct Seen {
+    const Image *image;
+    u32 altered, kind, id;
+} seen[RECENT];
+struct {
+    u64 key;
+    u32 id;
+} near_samplers[NEAR_SAMPLERS];
 u32 altered[ALTERED];
 std::vector<Image *> stencilled;
 std::map<std::string, u32> writebacks, spared;
@@ -57,8 +66,22 @@ void alter(u64 address) { ++altered[slot_of(address)], ++images_altered; }
 
 u64 touched_last(u64 at, u64 size) {
     u64 last = 0;
-    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page) last = std::max(last, touched[page % PAGES]);
+    for (u64 page = at >> 16, end = ((at + size - 1) >> 16) + 1; page < end;) {
+        bool whole = ways.looks && page % BLOCK == 0 && end - page >= BLOCK;
+        last = std::max(last, whole ? touched_blocks[page % PAGES / BLOCK] : touched[page % PAGES]);
+        page += whole ? BLOCK : 1;
+    }
     return last;
+}
+
+void picture_pages(const Image *image, u16 change) {
+    for (u64 page = image->address >> 16; page <= (image->address + image->bytes - 1) >> 16; ++page) pictured[page % PAGES] += change;
+}
+
+bool has_pictures(u64 at, u64 size) {
+    for (u64 page = at >> 16; page <= (at + size - 1) >> 16; ++page)
+        if (pictured[page % PAGES]) return true;
+    return false;
 }
 
 bool untouched(u64 at, u64 size) {
@@ -182,6 +205,7 @@ void retire(Image *image) {
             images.erase(at);
             break;
         }
+    picture_pages(image, -1);
     bytes_total -= image->bytes;
     if (checks_pictures()) sums.erase(image), told_orders.erase(image);
     redrawn.erase(image);
@@ -298,6 +322,7 @@ void load(Image *image) {
 
 template <typename Each>
 void overlapping(u64 at, u64 size, Each each) {
+    if (ways.looks && !has_pictures(at, size)) return;
     for (auto k = images.lower_bound(at > longest ? at - longest : 0); k != images.end() && k->first < at + size; ++k)
         if (k->first + k->second->bytes > at) each(k->second);
 }
@@ -599,6 +624,12 @@ bool fits(const Image *image, const Surface &wanted, const Level &level, bool de
            have.layers >= wanted.layers && have.depth >= wanted.depth && have.tile_mode == wanted.tile_mode && (!depth || image->is_depth);
 }
 
+void bytes_change(Image *image) {
+    picture_pages(image, -1);
+    image->bytes = surface_layout(&image->surface, image->levels);
+    picture_pages(image, 1);
+}
+
 void resize(Image *image, const Surface &wanted) {
     image_used(image);
     image->used = frame_number;
@@ -610,7 +641,7 @@ void resize(Image *image, const Surface &wanted) {
     pass_forget();
     if (image->is_depth) layers_empty(image);
     if (compressed(image->format)) {
-        image->bytes = surface_layout(&image->surface, image->levels);
+        bytes_change(image);
         views_release(image);
         room_give(before.room);
         image_drop(before.image);
@@ -625,7 +656,7 @@ void resize(Image *image, const Surface &wanted) {
             put([=](DkCmdBuf list) { dkCmdBufCopyImage(list, &from, &rect, &to, &rect, 0); }, call_add({.kind = CALL_PICTURE, .width = rect.width, .height = rect.height, .hash = image->address}));
         }
     barrier_wanted();
-    image->bytes = surface_layout(&image->surface, image->levels);
+    bytes_change(image);
     longest = std::max(longest, image->bytes);
     bytes_total += image->bytes - before.bytes;
     views_release(image);
@@ -687,6 +718,7 @@ Place find(u64 address, const Surface &wanted, DkImageFormat format, bool depth,
     image->is_target = access == DRAW;
     create(image, depth);
     images.emplace(address, image);
+    picture_pages(image, 1);
     if (!wanted.block && !wanted.volume)
         for (u32 k = 1; k < wanted.levels; ++k) smaller.emplace(address + levels[k].offset, Place{image, k});
     longest = std::max(longest, bytes);
@@ -784,6 +816,8 @@ DkImageFormat color_format(DataFormat data, NumberFormat number) {
 
 void images_start(void) {
     touched = (u64 *)calloc(PAGES, 8);
+    touched_blocks = (u64 *)calloc(PAGES / BLOCK, 8);
+    pictured = (u16 *)calloc(PAGES, 2);
     static const DkImageType types[4] = {DkImageType_2D, DkImageType_2DArray, DkImageType_3D, DkImageType_Cubemap};
     u8 *data;
     Span black = upload_room(256, &data);
@@ -889,14 +923,16 @@ Place image_kept(const u32 *words, u32 at) {
     Image *image = last.image;
     bool same = image && altered[last.slot] == last.altered && !memcmp(last.words, words, sizeof last.words) && !image->stale && !image->is_screen;
     if (same && touched[last.page] <= last.order && touched_last(image->address, image->bytes) <= last.order) {
-        if (last.frame == (u32)frame_number) return {image, last.level};
+        u32 kept_at = ways.looks && !image->is_depth ? at + 1 : 0;
+        if (last.frame == (u32)frame_number) return {image, last.level, kept_at};
         if (ways.images && !image->is_depth) {
             if (rests(image)) image->used = frame_number;
             else refresh(image, READ);
             last.frame = (u32)frame_number, last.order = work_order, last.altered = altered[last.slot];
-            return {image, last.level};
+            return {image, last.level, kept_at};
         }
     }
+    seen[at] = {};
     Place place = image_search(words, false, &kept);
     if (place.image && place.image->is_screen) screen_wanted("is read");
     if (!place.image || !kept) return place;
@@ -919,7 +955,7 @@ Image *image_held(Image *image, const u32 *words, u64 hash) {
     return loan.read(image, is_stencil(image, about.Address()) ? gpu_shader_stencil(hash) : 0, frame_number);
 }
 
-u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &binding, u32 level) {
+static u32 view_make(const Place &place, const u32 *words, const gcn_image_binding &binding, u32 level) {
     Image *image = place.image;
     AmdGpu::Image about;
     memcpy(&about, words, 32);
@@ -951,6 +987,14 @@ u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &bi
     if (image->surface.volume) wanted.type = DkImageType_3D;
     if (!image->surface.volume && wanted.type == DkImageType_3D) wanted.type = DkImageType_2D;
     return view(loan.holder(image), wanted);
+}
+
+u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &binding, u32 level) {
+    if (!place.kept) return view_make(place, words, binding, level);
+    Seen &last = seen[place.kept - 1];
+    u32 now = altered[recent[place.kept - 1].slot], kind = 1u << 31 | (u32)binding.view_type << 8 | level << 4 | (binding.num_bindings > 1) << 1 | (u32)binding.is_array;
+    if (last.image != place.image || last.altered != now || last.kind != kind) last = {place.image, now, kind, view_make(place, words, binding, level)};
+    return last.id;
 }
 
 u32 image_whole(Image *image) { return view(image, {.format = image->format, .type = DkImageType_2D, .levels = 1, .layers = 1, .swizzle = PLAIN}); }
@@ -1081,6 +1125,7 @@ void image_touch(Image *image) {
     u64 first = image->address >> 16, count = ((image->address + image->bytes - 1) >> 16) - first + 1, before = std::min(count, PAGES - first % PAGES);
     std::fill_n(touched + first % PAGES, before, work_order);
     std::fill_n(touched, count - before, work_order);
+    for (u64 block = first / BLOCK; block <= (first + count - 1) / BLOCK; ++block) touched_blocks[block % (PAGES / BLOCK)] = work_order;
 }
 
 void image_answer(Image *image) {
@@ -1162,8 +1207,10 @@ u32 sampler_of(const u32 *words, bool compare, bool sharp) {
     static float most;
     if (asked != frame_number) asked = frame_number, most = std::max(1.0f, (float)option(SET_ANISOTROPY));
     u64 key = (((words[0] * 0x9E3779B97F4A7C15ull ^ words[1]) * 0x9E3779B97F4A7C15ull ^ words[2]) * 0x9E3779B97F4A7C15ull ^ words[3]) * 0x9E3779B97F4A7C15ull ^ (u64)(sharp ? most : 1) ^ (u64)compare << 63;
+    auto &near = near_samplers[key >> 32 & (NEAR_SAMPLERS - 1)];
+    if (ways.looks && near.id && near.key == key) return near.id;
     auto [at, fresh] = samplers.try_emplace(key);
-    if (!fresh) return at->second;
+    if (!fresh) return near = {key, at->second}, at->second;
     gcn_sampler_desc about;
     gcn_decode_sampler(words, &about);
     static const DkWrapMode modes[8] = {DkWrapMode_Repeat, DkWrapMode_MirroredRepeat, DkWrapMode_ClampToEdge, DkWrapMode_MirrorClampToEdge,
