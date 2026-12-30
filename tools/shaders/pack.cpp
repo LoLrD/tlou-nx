@@ -72,7 +72,7 @@ uint16_t find(const gcn_shader *shader, uint32_t count, uint32_t wanted) {
     return UINT16_MAX;
 }
 
-constexpr char uam_version[] = "uam sw8 bnx 3", wide_version[] = " wide 3", bare_version[] = " wide 3 branches", rest_version[] = " rest 2", shared_version[] = " shared 1", ordered_version[] = " ordered 2";
+constexpr char uam_version[] = "uam sw8 bnx 3", wide_version[] = " wide 4", bare_version[] = " wide 4 branches", rest_version[] = " rest 2", shared_version[] = " shared 1", ordered_version[] = " ordered 2";
 
 constexpr char SUBGROUPS[] = R"(
 #extension GL_ARB_shader_ballot : require
