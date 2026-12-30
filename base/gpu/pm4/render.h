@@ -110,6 +110,7 @@ bool gpu_shader_stretches(u64 hash);
 bool gpu_shader_smooths(u64 hash);
 bool gpu_shader_last(u64 hash);
 bool gpu_shader_covers(u64 hash);
+bool gpu_shader_fetches(u64 hash);
 u32 gpu_shader_stencil(u64 hash);
 
 typedef enum { EFFECT_NONE, EFFECT_FIRST, EFFECT_INSIDE, EFFECT_SOURCE, EFFECT_LAST } EffectStep;

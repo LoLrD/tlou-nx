@@ -101,7 +101,7 @@ struct Meta {
 struct Built {
     gcn_shader *shader;
     const PackEntry *pack;
-    const DkShader *code, *quick;
+    const DkShader *code, *quick, *roomy;
     const gcn_walk_step *steps;
     size_t steps_count;
     u32 flat_words;
@@ -110,7 +110,10 @@ struct Built {
     std::vector<gcn_sampler_binding> samplers;
     gcn_shader_info info;
 
-    const DkShader *fast(void) const { return (pack->stage == GCN_HW_CS ? ways.compute : ways.pixels) ? quick : nullptr; }
+    const DkShader *fast(void) const {
+        if (!(pack->stage == GCN_HW_CS ? ways.compute : ways.pixels)) return nullptr;
+        return roomy && ways.roomy ? &roomy[ways.roomy - 1] : quick;
+    }
 };
 
 struct Stage {
@@ -176,6 +179,7 @@ u32 descriptor_sampler(const DkSampler &sampler);
 const AmdGpu::Regs &registers_of(const GpuState *state);
 void shaders_start(void);
 const DkShader *code_own(const u8 *data, u32 size);
+const DkShader *code_roomy(const DkShader *shader);
 bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out);
 void shaders_print(void);
 void shaders_frame(void);

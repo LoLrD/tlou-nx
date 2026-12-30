@@ -1,6 +1,7 @@
 #include "stopped.h"
 
 #include <algorithm>
+#include <array>
 #include <set>
 #include <stdio.h>
 #include <string.h>
@@ -13,6 +14,8 @@
 #include "library.h"
 
 namespace {
+
+using Roomy = std::array<DkShader, ROOMY_STEPS>;
 
 constexpr u32 KEPT = 2048, CODE_BLOCK = 4 << 20, SIMILAR = 16, DROPS = 8, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
 constexpr u64 IDLE_LOOK = 60;
@@ -41,6 +44,10 @@ struct DkshHead {
     u32 mark, head_size, control_size, code_size, programs_at, programs;
 };
 
+struct DkshProgram {
+    u32 type, start, registers;
+};
+
 gcn_profile profile;
 std::unordered_map<u64, Program> programs;
 std::unordered_map<u64, Program *> by_place;
@@ -48,6 +55,7 @@ std::vector<Program *> leaving;
 CatalogPlaces looks;
 Kept kept[KEPT];
 std::unordered_map<u64, DkShader> placed;
+std::unordered_map<const DkShader *, Roomy> roomy;
 std::vector<Placed> places;
 std::set<std::pair<u64, u32>> broken;
 struct Room {
@@ -75,13 +83,26 @@ void room_grow(Room &room, u32 size) {
 
 void room_empty(Room &room) {
     std::erase_if(places, [&](const Placed &one) { return room.names.contains(one.in_pack); });
-    for (u64 name : room.names) placed.erase(name);
+    for (u64 name : room.names) roomy.erase(&placed.at(name)), placed.erase(name);
     for (DkMemBlock block : room.blocks) dkMemBlockDestroy(block);
     code_total -= room.held;
     room = Room();
 }
 
-const DkShader *code_place(Room &room, const u8 *data, u64 name, u32 size) {
+void roomy_place(Roomy &shaders, DkShaderMaker about, const DkshHead &head) {
+    std::vector<u8> control((const u8 *)about.control, (const u8 *)about.control + head.control_size);
+    DkshProgram program;
+    memcpy(&program, &control[head.programs_at], sizeof program);
+    const u32 compiled = program.registers;
+    about.control = control.data();
+    for (u32 k = 0; k < ROOMY_STEPS; ++k) {
+        program.registers = std::max(compiled, (k + 1) * ROOMY_STEP);
+        memcpy(&control[head.programs_at], &program, sizeof program);
+        dkShaderInitialize(&shaders[k], &about);
+    }
+}
+
+const DkShader *code_place(Room &room, const u8 *data, u64 name, u32 size, bool fetches = false) {
     if (!size) return nullptr;
     auto [at, fresh] = placed.try_emplace(name);
     DkShader *shader = &at->second;
@@ -96,6 +117,7 @@ const DkShader *code_place(Room &room, const u8 *data, u64 name, u32 size) {
         about.control = data;
         about.programId = 0;
         dkShaderInitialize(shader, &about);
+        if (fetches) roomy_place(roomy[shader], about, head);
         places.push_back({name, dkMemBlockGetGpuAddr(block) + room.used, head.code_size});
         room.names.insert(name);
         u32 taken = (head.code_size + DK_SHADER_CODE_ALIGNMENT - 1) & ~(DK_SHADER_CODE_ALIGNMENT - 1);
@@ -110,10 +132,12 @@ const DkShader *code_place(Room &room, const u8 *data, u64 name, u32 size) {
 }
 
 const DkShader *code_own(const u8 *data, u32 size) {
-    const DkShader *shader = code_place(common_room, data, ~(u64)data, size);
+    const DkShader *shader = code_place(common_room, data, ~(u64)data, size, true);
     if (!shader) stop("deko3d refuses a shader of the port itself");
     return shader;
 }
+
+const DkShader *code_roomy(const DkShader *shader) { return ways.roomy ? &roomy.at(shader)[ways.roomy - 1] : shader; }
 
 namespace {
 
@@ -131,7 +155,8 @@ Built *build(const PackEntry *entry, const PackProgram *from, const u8 *data, u6
     shader->pack = new PackEntry(*entry);
     Room &room = from->scene ? scene_room : common_room;
     shader->code = code_place(room, data + entry->code_at, PACK_PLACE(from->at, entry->code_at), entry->code_size);
-    shader->quick = option(entry->stage == GCN_HW_CS ? SET_FAST_COMPUTE : SET_FAST_PIXELS) ? code_place(room, data + entry->fast_at, PACK_PLACE(from->at, entry->fast_at), entry->fast_size) : nullptr;
+    shader->quick = option(entry->stage == GCN_HW_CS ? SET_FAST_COMPUTE : SET_FAST_PIXELS) ? code_place(room, data + entry->fast_at, PACK_PLACE(from->at, entry->fast_at), entry->fast_size, gpu_shader_fetches(entry->hash)) : nullptr;
+    if (auto found = roomy.find(shader->quick); found != roomy.end()) shader->roomy = found->second.data();
     if (!shader->code && broken.insert({entry->hash, entry->variant}).second) say("BROKEN shader %016llx variant %u has no code, its calls are left out", entry->hash, entry->variant);
     gcn_shader_release_code(shader->shader, 1);
     shader->steps = gcn_shader_walk(shader->shader, &shader->steps_count);

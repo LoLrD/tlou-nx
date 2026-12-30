@@ -1,10 +1,14 @@
 #pragma once
 
+#include <algorithm>
+
 #include "settings.h"
+
+constexpr u32 ROOMY_STEP = 32, ROOMY_STEPS = 4;
 
 struct Ways {
     bool far, fills, shadows, waits, cache, images, compute, pixels, skins, sooner, cloth, direct, ahead, swaps, filled, lends, looks, spare, same;
-    u32 narrow;
+    u32 narrow, roomy;
 };
 
 inline Ways ways;
@@ -31,5 +35,6 @@ inline void ways_read(void) {
         .spare = option(SET_SPARE_CACHE) != 0,
         .same = option(SET_SAME_STATE) != 0,
         .narrow = (u32)option(SET_NARROW_WAITS),
+        .roomy = std::min((u32)option(SET_FETCH_REGISTERS) / ROOMY_STEP, ROOMY_STEPS),
     };
 }

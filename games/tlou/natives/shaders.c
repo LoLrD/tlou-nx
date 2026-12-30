@@ -48,6 +48,13 @@ bool gpu_shader_last(u64 hash) { return hash == COPY_COLOR; }
 
 bool gpu_shader_covers(u64 hash) { return hash == LAST_COLORS; }
 
+bool gpu_shader_fetches(u64 hash) {
+    static const u32 list[] = {SMOOTH_EDGES, LAST_COLORS, 0xA8E5D40E, 0xE496FF45, 0xA1F94B7C, 0xB9E79854};
+    for (u32 k = 0; k < sizeof list / sizeof *list; ++k)
+        if (list[k] == hash) return true;
+    return false;
+}
+
 u32 gpu_shader_stencil(u64 hash) { return hash == MOTION_DEPTH ? MOTION_DEPTH_BIT : 0xFF; }
 
 const FarShader *gpu_shader_far(u64 hash) {
