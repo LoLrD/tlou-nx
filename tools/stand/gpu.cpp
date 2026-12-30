@@ -1,5 +1,6 @@
 #include "stand.h"
 
+#include <algorithm>
 #include <atomic>
 #include <deque>
 #include <pthread.h>
@@ -73,6 +74,40 @@ void copy_run(void) {
     memcpy(target, source, size);
 }
 
+struct Side {
+    u64 at;
+    bool plain;
+    u32 pitch, tall, across, first_x, first_y;
+
+    Side(u32 offset, u32 pitch_at, u32 block_at, bool plain) : at(address_of(TO_COPY, offset)), plain(plain) {
+        const u32 *words = registers[TO_COPY];
+        pitch = words[pitch_at], tall = 8u << (words[block_at] >> 4 & 15), across = (words[block_at + 1] + 63) / 64;
+        first_x = plain ? 0 : words[block_at + 5] & 0xFFFF, first_y = plain ? 0 : words[block_at + 5] >> 16;
+    }
+
+    u64 place(u32 x, u32 y) const {
+        if (plain) return at + (u64)pitch * y + x;
+        x += first_x, y += first_y;
+        u64 block = (u64)(y / tall) * across * tall * 64 + (u64)(x / 64) * tall * 64, line = y % tall / 8 * 512;
+        return at + block + line + ((x & 32) << 3 | (y & 6) << 5 | (x & 16) << 1 | (y & 1) << 4 | (x & 15));
+    }
+};
+
+void picture_run(u32 how) {
+    constexpr u32 REMAPPED = 1 << 10, SOURCE_DEPTH = 0x1CD, TARGET_DEPTH = 0x1C6, STEP = 16;
+    const u32 *words = registers[TO_COPY];
+    bool plain_from = how >> 7 & 1, plain_to = how >> 8 & 1;
+    if (how & REMAPPED || (!plain_from && words[SOURCE_DEPTH] > 1) || (!plain_to && words[TARGET_DEPTH] > 1)) return;
+    Side from(0x100, 0x104, 0x1CA, plain_from), to(0x102, 0x105, 0x1C3, plain_to);
+    for (u32 y = 0; y < words[ROWS]; ++y)
+        for (u32 x = 0, size; x < words[COLUMNS]; x += size) {
+            size = std::min({STEP - (x + from.first_x) % STEP, STEP - (x + to.first_x) % STEP, words[COLUMNS] - x});
+            u8 *source = cpu_of(from.place(x, y), size), *target = cpu_of(to.place(x, y), size);
+            if (!source || !target) return;
+            memcpy(target, source, size);
+        }
+}
+
 void inline_begin(void) {
     inline_left = registers[subchannel][0x60];
     u64 at = address_of(subchannel, 0x62);
@@ -141,6 +176,7 @@ void method_run(u32 value) {
     if (subchannel == TO_COMPUTE && method == SEND_JOB) job_begin(value);
     if (subchannel == TO_COPY && method == COPY) waits_call(CALL_COPYING, 0, copies), check_copy(value, address_of(TO_COPY, 0x100), address_of(TO_COPY, 0x102), registers[TO_COPY][COLUMNS], registers[TO_COPY][ROWS]);
     if (subchannel == TO_COPY && method == COPY && (value >> 7 & 3) == 3) copy_run();
+    if (subchannel == TO_COPY && method == COPY && (value >> 7 & 3) != 3) picture_run(value);
 }
 
 void macro_run(void) {
