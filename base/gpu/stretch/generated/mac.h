@@ -1345,3 +1345,36 @@ fragment main0_out main0(texture2d<float> whole [[texture(0)]], texture2d<float>
 }
 
 )metal";
+
+constexpr char gamma_text[] = R"metal(#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Sizes
+{
+    float2 texel;
+    float2 ratio;
+    float strength;
+    float flatness;
+};
+
+struct main0_out
+{
+    float4 color [[color(0)]];
+};
+
+struct main0_in
+{
+    float2 place [[user(locn0)]];
+};
+
+fragment main0_out main0(main0_in in [[stage_in]], constant Sizes& _21 [[buffer(5)]], texture2d<float> picture [[texture(0)]], sampler pictureSmplr [[sampler(0)]])
+{
+    main0_out out = {};
+    float4 drawn = picture.sample(pictureSmplr, (in.place * _21.ratio));
+    out.color = float4(powr(drawn.xyz, float3(_21.strength)), drawn.w);
+    return out;
+}
+
+)metal";

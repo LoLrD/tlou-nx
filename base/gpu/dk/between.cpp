@@ -9,6 +9,7 @@
 #include "generator.h"
 #include "memory_switch.h"
 #include "paint.h"
+#include "stretch.h"
 #include "system.h"
 
 namespace {
@@ -206,6 +207,13 @@ void pixels_count(DkGpuAddr at) {
     put([=](DkCmdBuf list) { dkCmdBufReportCounter(list, DkCounter_SamplesPassed, at); });
 }
 
+void scene_light(Image *scene, float gamma) {
+    u32 from = image_whole(scene);
+    barrier_wanted();
+    barrier_place();
+    gamma_paint(gamma, from, 1, 1, paint_image(&pictures.scenes[generator_turn()]));
+}
+
 void signs_draw(u32 slot) {
     DkGpuAddr count = counts_at + slot * sizeof *counts;
     pixels_count(count);
@@ -240,13 +248,14 @@ bool between_on(void) { return on; }
 
 void render_cut(void) { __atomic_store_n(&cut_left, CUT_FRAMES, __ATOMIC_RELAXED); }
 
-void between_scene(const Image *scene) {
+void between_scene(Image *scene) {
     if (!on) return;
+    scene_known = true;
+    if (float gamma = video_gamma(); gamma != 1) return scene_light(scene, gamma);
     DkImageView from = view_of(scene->image), to = view_of(&pictures.scenes[generator_turn()]);
     from.type = DkImageType_2D;
     from.layerCount = from.mipLevelCount = 1;
     put([=](DkCmdBuf list) { blit(list, from, to); }, call_add({.kind = CALL_SCREEN, .width = SCREEN_WIDTH, .height = SCREEN_HEIGHT}));
-    scene_known = true;
 }
 
 const DkImage *between_open(void) {

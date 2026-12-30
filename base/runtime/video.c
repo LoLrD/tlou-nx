@@ -29,10 +29,17 @@ static struct {
 } pending[BUFFERS];
 static u32 guard, count, waiting, rate, event_lock;
 static u64 flips, labels[BUFFERS];
+static float light = 1;
 
 u64 *video_labels(void) { return labels; }
 
 u64 video_flips(void) { return __atomic_load_n(&flips, __ATOMIC_RELAXED); }
+
+float video_gamma(void) {
+    float value;
+    __atomic_load(&light, &value, __ATOMIC_RELAXED);
+    return value;
+}
 
 static u64 flip_gap(void) {
     u64 limit = option(SET_FRAME_LIMIT), least = limit ? REFRESH_RATE / limit : 1;
@@ -168,7 +175,11 @@ i32 IMPORT(sceVideoOutGetResolutionStatus)(i32 handle, Resolution *out) {
     return 0;
 }
 i32 IMPORT(sceVideoOutGetDeviceCapabilityInfo_)(i32 handle, u64 *out) { return *out = 0, 0; }
-i32 IMPORT(sceVideoOutColorSettingsSetGamma_)(void *settings, float gamma) { return 0; }
-i32 IMPORT(sceVideoOutAdjustColor_)(i32 handle, const void *settings) { return 0; }
+i32 IMPORT(sceVideoOutColorSettingsSetGamma_)(float *settings, float gamma) { return *settings = gamma, 0; }
+i32 IMPORT(sceVideoOutAdjustColor_)(i32 handle, float *settings) {
+    if (*settings != video_gamma()) say("screen: gamma %.3f", (double)*settings);
+    __atomic_store(&light, settings, __ATOMIC_RELAXED);
+    return 0;
+}
 i32 IMPORT(sceVideoOutModeSetAny_)(void *mode) { return 0; }
 i32 IMPORT(sceVideoOutConfigureOutputMode_)(i32 handle) { return 0; }

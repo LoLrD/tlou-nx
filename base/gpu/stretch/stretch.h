@@ -18,4 +18,6 @@ inline StretchSizes mako_sizes(float width, float height) {
     return {{1 / width, 1 / height}, {width, height}, MAKO_STRENGTH, STRETCH_FLATNESS, {}};
 }
 
+inline StretchSizes gamma_sizes(float gamma, float wide, float high) { return {{}, {wide, high}, gamma, 0, {}}; }
+
 inline StretchSizes rcas_sizes(void) { return {{}, {}, exp2f(-RCAS_STOPS), STRETCH_FLATNESS, {}}; }

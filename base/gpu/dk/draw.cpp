@@ -85,8 +85,10 @@ bool buffer_copy(Stage &stage, u32 count, Copy &copy) {
     return false;
 }
 
-void scene_finished(const Image *image) {
-    if (image->surface.width == SCREEN_WIDTH && image->surface.height == SCREEN_HEIGHT) between_scene(image);
+void scene_finished(Image *image) {
+    if (image->surface.width != SCREEN_WIDTH || image->surface.height != SCREEN_HEIGHT) return;
+    between_scene(image);
+    programs_batch = 0;
 }
 
 bool scene_painted(Stage &stage) {

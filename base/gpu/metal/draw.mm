@@ -512,7 +512,7 @@ void render_present(const Screen *screen) {
         mkdir(folder.c_str(), 0755);
         char name[64];
         snprintf(name, sizeof name, "/%06llu.png", frame_number);
-        image_save(stretched(image), !(screen->format & 0x2200), (folder + name).c_str(), true);
+        image_save(on_screen(image), !(screen->format & 0x2200), (folder + name).c_str(), true);
         say("frame %llu saved: %llu draws, %llu dispatches; skipped: shader %llu, target %llu, pipeline %llu, stages %llu, kind %llu, empty %llu, mode %llu, empty effects %llu", frame_number, drawn, dispatched, skipped[0], skipped[1],
             skipped[2], skipped[3], skipped[4], skipped[5], skipped[6], skipped[7]);
         say("waits: %llu of %llu calls had to wait", hazards.placed, hazards.asked);

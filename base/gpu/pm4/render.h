@@ -71,6 +71,7 @@ void render_layer(const GpuState *state, const LayerCall *call);
 bool gpu_layer_saved(u64 key);
 void render_submit(void);
 void screen_refreshed(void);
+float video_gamma(void);
 bool render_makes_frames(void);
 void render_cut(void);
 void render_job(void);

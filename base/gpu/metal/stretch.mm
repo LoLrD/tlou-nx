@@ -23,10 +23,15 @@ id<MTLTexture> stretch(u32 kind, id<MTLTexture> from, id<MTLTexture> to) {
 
 }
 
-id<MTLTexture> stretched(Image *from) {
+id<MTLTexture> on_screen(Image *from) {
     static u32 kind = (u32)option(SET_UPSCALER);
-    static id<MTLTexture> whole = target_make();
-    return kind && from->surface.height < SCREEN_HEIGHT ? stretch(kind, target_view({from, 0}, from->format, 0), whole) : from->texture;
+    static id<MTLTexture> whole = target_make(), lit = target_make();
+    float gamma = video_gamma();
+    bool stretches = kind && from->surface.height < SCREEN_HEIGHT;
+    if (!stretches && gamma == 1) return from->texture;
+    id<MTLTexture> picture = target_view({from, 0}, from->format, 0);
+    if (stretches) picture = stretch(kind, picture, whole);
+    return gamma == 1 ? picture : draw(picture, lit, gamma_text, "the brightness", gamma_sizes(gamma, 1, 1));
 }
 
 bool stretch_images(Image *from, Image *to) {

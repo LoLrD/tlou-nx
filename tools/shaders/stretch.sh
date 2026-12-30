@@ -30,5 +30,5 @@ shaders() {
   } > "$to/mac.h"
   echo "the shaders are in $to"
 }
-shaders stretch screen.vert easu.frag rcas.frag mako.frag signs.frag
+shaders stretch screen.vert easu.frag rcas.frag mako.frag signs.frag gamma.frag
 shaders smooth edges.frag weights.frag blend.frag

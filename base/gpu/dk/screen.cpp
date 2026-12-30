@@ -126,6 +126,8 @@ void blit(Image *image, const Screen *screen, bool blue_first) {
     }, call_add({.kind = CALL_SCREEN, .width = SCREEN_WIDTH, .height = SCREEN_HEIGHT}));
 }
 
+float seen_part(u32 screen, u32 image) { return (float)std::min(screen, image) / (float)image; }
+
 bool stretches(const Image *image, const Screen *screen) {
     return option(SET_UPSCALER) && image->surface.width == screen->width && image->surface.height == screen->height && image->surface.height < SCREEN_HEIGHT;
 }
@@ -154,14 +156,19 @@ void frame_end(const Screen *screen) {
     if (!swapchain) start(), stretch_start();
     auto [image, blue_first] = image_screen(screen);
     if (!image) return render_submit();
-    bool stretched = stretches(image, screen);
-    u32 whole = stretched ? image_whole(image) : 0;
+    float gamma = video_gamma();
+    bool stretched = stretches(image, screen), usual = gamma == 1;
+    u32 whole = stretched || !usual ? image_whole(image) : 0;
+    if (stretched && !usual) gamma_start();
     if (between_on()) render_submit();
     barrier_wanted();
     barrier_place();
     put([](DkCmdBuf) { onto = between_on() ? between_open() : image_next(); });
-    if (stretched) stretch((u32)option(SET_UPSCALER), whole, image->surface.width, image->surface.height, {slot_view, blue_first});
-    else blit(image, screen, blue_first);
+    PaintTarget to = {slot_view, blue_first};
+    if (stretched && usual) stretch((u32)option(SET_UPSCALER), whole, image->surface.width, image->surface.height, to);
+    else if (stretched) gamma_stretch(gamma, (u32)option(SET_UPSCALER), whole, image->surface.width, image->surface.height, to);
+    else if (usual) blit(image, screen, blue_first);
+    else gamma_paint(gamma, whole, seen_part(screen->width, image->surface.width), seen_part(screen->height, image->surface.height), to);
     for (u32 k = 0; k < PANELS; ++k)
         if (const Panel *panel = panel_shown(k)) cover_place(covers[k], panel);
     if (between_on()) between_make();
