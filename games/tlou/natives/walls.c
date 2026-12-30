@@ -27,10 +27,10 @@ typedef struct {
     float left, right, top, bottom, near;
 } Area;
 
-typedef enum { COVERED, OUTSIDE, BESIDE, EDGE, OPEN, CLOSE, WHYS } Why;
+typedef enum { COVERED, OUTSIDE, BESIDE, EDGE, OPEN, CLOSE, GAP, WHYS } Why;
 
 static const u32 IN_SCRIPT = 0x25D76468, MOVED_BY_SCRIPT = 0x8772B249;
-static const float NEAR = 2.5f, SPARE = 0.5f, SHIFT = 1.5f, MOVED_MOST = 2;
+static const float NEAR = 2.5f, SPARE = 0.5f, SHIFT = 1.5f, MOVED_MOST = 2, GAP_MOST = 1;
 
 static u64 owners[PEOPLE];
 static Person people[PEOPLE];
@@ -134,39 +134,48 @@ static bool area_cut(Area *area, const FarDepth *far) {
     return area->left <= area->right && area->top <= area->bottom;
 }
 
-static Why all_nearer(const Area *area, const View *view, const FarDepth *far) {
+static bool may_part(const Area *area, u32 x, u32 y, const FarDepth *far, float slack) {
+    const float *cell = &far->depth[y * far->columns + x];
+    float most = *cell, least = *cell;
+    if (x > (u32)area->left / FAR_CELL) most = fmaxf(most, cell[-1]), least = fminf(least, cell[-1]);
+    if (y > (u32)area->top / FAR_CELL) most = fmaxf(most, *(cell - far->columns)), least = fminf(least, *(cell - far->columns));
+    return most - least > slack;
+}
+
+static Why all_nearer(const Area *area, const View *view, const FarDepth *far, float slack) {
     float own = depth_at(view, area->near), close = depth_at(view, NEAR);
     for (u32 y = (u32)area->top / FAR_CELL; y <= (u32)area->bottom / FAR_CELL; ++y)
         for (u32 x = (u32)area->left / FAR_CELL; x <= (u32)area->right / FAR_CELL; ++x) {
             float depth = far->depth[y * far->columns + x];
             if (!(depth < own)) return OPEN;
             if (!(depth >= close)) return CLOSE;
+            if (may_part(area, x, y, far, slack)) return GAP;
         }
     return COVERED;
 }
 
-static Why why_seen(Box box, const View *then, const View *now, const FarDepth *far) {
+static Why why_seen(Box box, const View *then, const View *now, const FarDepth *far, bool gaps) {
     V way = now->eye - then->eye;
-    float moved = sqrtf(dot3(way, way));
+    float moved = sqrtf(dot3(way, way)), pixels = moved * then->wide * (float)far->width / 2;
     bool still = !memcmp(then->rows, now->rows, sizeof then->rows);
     Area area;
     box = widened(box, SPARE);
     if (!(moved <= MOVED_MOST)) return OUTSIDE;
     if (!area_of(&box, then, far, &area)) return BESIDE;
-    area_widen(&area, 1 + SHIFT * moved * then->wide * (float)far->width / 2 / NEAR);
+    area_widen(&area, 1 + SHIFT * pixels / NEAR);
     bool whole = still || area_known(&area, far);
     if (!area_cut(&area, far)) return OUTSIDE;
-    return whole ? all_nearer(&area, then, far) : EDGE;
+    return whole ? all_nearer(&area, then, far, gaps ? -then->depth_near * GAP_MOST / fmaxf(pixels, 1e-3f) : INFINITY) : EDGE;
 }
 
-static bool is_covered(Box box, const View *then, const View *now, const FarDepth *far) { return why_seen(box, then, now, far) == COVERED; }
+static bool is_covered(Box box, const View *then, const View *now, const FarDepth *far) { return why_seen(box, then, now, far, true) == COVERED; }
 
 static bool person_covered(const Person *person, const View *then, const View *now, const FarDepth *far) {
     bool any = false;
     for (u32 k = 0; k < person->count; ++k) {
         Box box;
         if (!unseen_box(person->figures[k] + FIGURE_MESH, &box)) continue;
-        Why why = why_seen(box, then, now, far);
+        Why why = why_seen(box, then, now, far, false);
         if (why != COVERED) return ++whys[why], false;
         any = true;
     }
