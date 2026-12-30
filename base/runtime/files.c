@@ -14,7 +14,7 @@
 #include "../gpu/pm4/render.h"
 #include "../platform/packed.h"
 
-enum { FILES = 512, OPEN_CREATE = 0x200, OPEN_TRUNCATE = 0x400, OPEN_EXCLUSIVE = 0x800, OPEN_APPEND = 8, OPEN_FOLDER = 0x20000, NUMBERLESS = 1 };
+enum { FILES = 512, READ_TRIES = 3, READ_PAUSE = 50000000, OPEN_CREATE = 0x200, OPEN_TRUNCATE = 0x400, OPEN_EXCLUSIVE = 0x800, OPEN_APPEND = 8, OPEN_FOLDER = 0x20000, NUMBERLESS = 1 };
 
 typedef struct {
     i64 seconds, nanoseconds;
@@ -36,7 +36,7 @@ typedef struct {
     DIR *folder;
     Packed *packed;
     u64 at;
-    bool used;
+    bool used, appends;
     char path[256];
 } File;
 
@@ -155,7 +155,7 @@ static i32 open_file(const char *path, i32 flags, bool posix) {
     i32 id = 3;
     while (id < FILES && files[id].used) ++id;
     if (id == FILES) stop("too many open files");
-    files[id] = (File){host, folder, packed, 0, true, ""};
+    files[id] = (File){host, folder, packed, 0, true, flags & OPEN_APPEND, ""};
     strlcpy(files[id].path, path, sizeof files[id].path);
     lock_give(&files_lock);
     return id;
@@ -191,30 +191,53 @@ static i64 read_packed(File *file, void *out, u64 size, u64 at) {
     render_archive_read(file->path, at);
     return packed_read(file->packed, out, size, at);
 }
-static i64 read_file(i32 id, void *out, u64 size) {
-    File *file = file_of(id);
+static i64 read_once(File *file, void *out, u64 size, u64 at) { return file->packed ? read_packed(file, out, size, at) : host_read_at(file->host, out, size, (i64)at); }
+static i64 read_file_at(File *file, void *out, u64 size, u64 at) {
+    for (u32 try = 1;; ++try) {
+        errno = 0;
+        i64 got = read_once(file, out, size, at);
+        if (got >= 0) return got;
+        int problem = errno ?: EIO;
+        say("cannot read %llu bytes at %llu of %s: %s, try %u of %u", size, at, file->path, strerror(problem), try, READ_TRIES);
+        if (try == READ_TRIES) return errno = problem, -1;
+        host_sleep(READ_PAUSE);
+    }
+}
+static i64 read_file(File *file, void *out, u64 size) {
     host_memory_ready(out, size);
-    if (!file || !file->packed) return read(host_file(id), out, size);
-    i64 got = read_packed(file, out, size, file->at);
+    i64 got = read_file_at(file, out, size, file->at);
     if (got > 0) file->at += (u64)got;
     return got;
 }
-static i64 read_file_at(i32 id, void *out, u64 size, i64 at) {
-    File *file = file_of(id);
-    return file && file->packed ? read_packed(file, out, size, (u64)at) : host_read_at(host_file(id), out, size, at);
-}
 static i64 read_counted(i32 id, void *out, u64 size, i64 at) {
+    File *file = file_of(id);
+    if (!file) return errno = EBADF, -1;
+    if (file->folder) return errno = EISDIR, -1;
     u64 began = host_now();
-    i64 got = at < 0 ? read_file(id, out, size) : read_file_at(id, out, size, at);
+    i64 got = at < 0 ? read_file(file, out, size) : read_file_at(file, out, size, (u64)at);
     if (got > 0) beside(BESIDE_READ, (u64)got);
     beside(BESIDE_READ_TIME, host_now() - began);
     return got;
 }
+static u64 size_of_file(const File *file) {
+    if (file->packed) return packed_size(file->packed);
+    struct stat about;
+    return fstat(file->host, &about) ? 0 : (u64)about.st_size;
+}
 static i64 seek_file(i32 id, i64 at, i32 from) {
     File *file = file_of(id);
-    if (!file || !file->packed) return lseek(host_file(id), at, from);
-    u64 start = from == SEEK_SET ? 0 : from == SEEK_CUR ? file->at : packed_size(file->packed);
-    return (i64)(file->at = start + (u64)at);
+    if (!file || file->folder) return lseek(host_file(id), at, from);
+    i64 place = at + (i64)(from == SEEK_SET ? 0 : from == SEEK_CUR ? file->at : size_of_file(file));
+    if (place < 0) return errno = EINVAL, -1;
+    return (i64)(file->at = (u64)place);
+}
+static i64 write_file(i32 id, const void *in, u64 size) {
+    File *file = file_of(id);
+    if (!file) return errno = EBADF, -1;
+    if (file->appends) file->at = size_of_file(file);
+    i64 put = host_write_at(file->host, in, size, (i64)file->at);
+    if (put > 0) file->at += (u64)put;
+    return put;
 }
 
 i64 IMPORT(sceKernelRead)(i32 id, void *out, u64 size) { return done(read_counted(id, out, size, -1), false); }
@@ -222,11 +245,11 @@ i64 IMPORT(read)(i32 id, void *out, u64 size) { return done(read_counted(id, out
 i64 IMPORT(sceKernelPread)(i32 id, void *out, u64 size, i64 at) { return done(read_counted(id, out, size, at), false); }
 i64 IMPORT(sceKernelWrite)(i32 id, const void *in, u64 size) {
     if (id == 1 || id == 2) return host_log(in, size), (i64)size;
-    return done(write(host_file(id), in, size), false);
+    return done(write_file(id, in, size), false);
 }
 i64 IMPORT(write)(i32 id, const void *in, u64 size) {
     if (id == 1 || id == 2) return host_log(in, size), (i64)size;
-    return done(write(host_file(id), in, size), true);
+    return done(write_file(id, in, size), true);
 }
 i64 IMPORT(sceKernelPwrite)(i32 id, const void *in, u64 size, i64 at) { return done(host_write_at(host_file(id), in, size, at), false); }
 i64 IMPORT(sceKernelLseek)(i32 id, i64 at, i32 from) { return done(seek_file(id, at, from), false); }
