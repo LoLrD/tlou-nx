@@ -2,8 +2,8 @@
 #include "cloth.h"
 #include "sizes.h"
 
-enum { ROOM = 1, MENU = 2, STREET = 4, SIZES = 8, ROAD = 16, CITY = 32, CITY_LIVE = 64, RIDE = 128, MOVING = ROOM | MENU, EVERYWHERE = MOVING | STREET, STILL = CITY | RIDE };
-enum { STILL_ROUNDS = 6, LIVE_ROUNDS = 18 };
+enum { ROOM = 1, MENU = 2, STREET = 4, SIZES = 8, ROAD = 16, CITY = 32, CITY_LIVE = 64, RIDE = 128, DARK = 256, MOVING = ROOM | MENU, EVERYWHERE = MOVING | STREET, STILL = CITY | RIDE };
+enum { DARK_ROUNDS = 6, STILL_ROUNDS = 6, LIVE_ROUNDS = 18 };
 
 const MeasurePlace measure_places[] = {
     {"room", "nosave task home-hom-house-daughter-room", "", "scene", 20, .mark = ROOM},
@@ -16,11 +16,13 @@ const MeasurePlace measure_places[] = {
     {"city", "nosave task home-hom-town-run-start", "scene+8:options,live+1:options", "scene", 28, .mark = CITY, .rounds = STILL_ROUNDS, .next = "city-live"},
     {"city-live", "nosave task home-hom-town-run-start", "", "live", 10, .mark = CITY_LIVE, .rounds = LIVE_ROUNDS},
     {"ride", "nosave task home-hom-road-suburbs-start", "scene+80:options", "scene", 100, .mark = RIDE, .rounds = STILL_ROUNDS},
+    {"light", "nosave task hunter-city-hun-hotel-basement-maze", "", "scene", 20, .mark = DARK, .rounds = DARK_ROUNDS},
 };
 const u32 measure_place_count = sizeof measure_places / sizeof *measure_places;
 
 const MeasuredSetting measured_settings[] = {
-    {SET_EXTRA_WORK, "0", {"3000"}, NULL, .places = EVERYWHERE | ROAD | STILL | CITY_LIVE | NO_PICTURE},
+    {SET_EXTRA_WORK, "0", {"3000"}, NULL, .places = EVERYWHERE | ROAD | STILL | CITY_LIVE | DARK | NO_PICTURE},
+    {SET_SKIP_FILLED_COPIES, "1", {"0"}, NULL, .places = DARK | NO_PICTURE},
     {SET_SHADOWS, "1", {"2", "3"}, sizes_changed, .places = EVERYWHERE | ROAD},
     {SET_DENSITY, "1", {"2"}, NULL, .places = STREET | ROAD},
     {SET_DETAILS, "1", {"2", "3"}, cloth_changed, .places = EVERYWHERE | ROAD},
