@@ -15,7 +15,7 @@ class Game:
 
 
 def facts(folder: Path) -> dict[str, str]:
-    return dict(re.findall(r'^([A-Z_]+)="([^"]*)"$', (folder / "game.env").read_text(), re.M))
+    return dict(re.findall(r'^([A-Z0-9_]+)="([^"]*)"$', (folder / "game.env").read_text(), re.M))
 
 
 def workers() -> int:

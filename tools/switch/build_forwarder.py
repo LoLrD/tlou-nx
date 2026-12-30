@@ -14,7 +14,15 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from PIL import Image
 
-LANGUAGES = {"AmericanEnglish": 0, "Russian": 11}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from disc import disc_in
+from game import facts, load
+
+LANGUAGES = {"AmericanEnglish": 0, "BritishEnglish": 1, "Japanese": 2, "French": 3, "German": 4, "LatinAmericanSpanish": 5, "Spanish": 6, "Italian": 7,
+             "Dutch": 8, "CanadianFrench": 9, "Portuguese": 10, "Russian": 11, "Korean": 12, "TraditionalChinese": 13, "SimplifiedChinese": 14,
+             "BrazilianPortuguese": 15}
+NUMBERS = {0: "Japanese", 2: "French", 3: "Spanish", 4: "German", 5: "Italian", 6: "Dutch", 7: "Portuguese", 8: "Russian", 9: "Korean", 10: "TraditionalChinese",
+           11: "SimplifiedChinese", 17: "BrazilianPortuguese", 18: "BritishEnglish", 20: "LatinAmericanSpanish", 22: "CanadianFrench"}
 ICON_SIZE = 256
 CNMT_APPLICATION = 0x80
 
@@ -100,6 +108,18 @@ class Nro:
 
 NACP_ID_FIELDS = (0x3038, 0x3078) + tuple(range(0x30B0, 0x30F0, 8)) + (0x30F8,)
 NACP_AOC_BASE = 0x3070
+
+
+def titles_of(folder):
+    own, disc = facts(load().folder), disc_in(folder)
+    pictures = folder / "sce_sys"
+    usual = pictures / own["ICON"]
+    titles = [("AmericanEnglish", own["TITLE"], usual)]
+    for number, language in NUMBERS.items():
+        key, picture = f"TITLE_{number:02}", usual.with_stem(f"{usual.stem}_{number:02}")
+        if key in disc.titles:
+            titles.append((language, own.get(key, disc.titles[key]), picture if picture.is_file() else usual))
+    return titles
 
 
 def patch_nacp(nacp, names, title_id):
@@ -676,7 +696,8 @@ def build(args, log=print):
     loader = Path(args.loader).read_bytes()
     if loader[:4] != b"NSO0":
         raise PackError(f"{args.loader} is not an NSO (build it with tools/switch/forwarder.sh)")
-    names = {language: name for language, name, _ in args.title}
+    titles = titles_of(args.disc)
+    names = {language: name for language, name, _ in titles}
 
     sign_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     modulus = sign_key.public_key().public_numbers().n.to_bytes(0x100, "big")
@@ -687,7 +708,7 @@ def build(args, log=print):
     control_romfs = Romfs()
     nacp = patch_nacp(nro.assets["nacp"], names, args.title_id)
     control_romfs.add("control.nacp", RomfsSource(len(nacp), data=nacp))
-    for language, _, path in args.title:
+    for language, _, path in titles:
         icon = icon_bytes(Image.open(path))
         control_romfs.add(f"icon_{language}.dat", RomfsSource(len(icon), data=icon))
     control = NcaBuilder(keys, args.title_id, CONTENT_CONTROL, [romfs_section(control_romfs)]).to_bytes()
@@ -710,7 +731,7 @@ def main(argv=None):
     parser.add_argument("--loader", required=True)
     parser.add_argument("--process-name", required=True)
     parser.add_argument("--title-id", type=lambda text: int(text, 16), required=True)
-    parser.add_argument("--title", nargs=3, action="append", required=True, metavar=("LANGUAGE", "NAME", "ICON"))
+    parser.add_argument("--disc", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.title_id & 0xFFF or not 0x0100000000000000 <= args.title_id <= 0x0FFFFFFFFFFFF000:
         parser.error("the title ID must look like 01xxxxxxxxxxx000")

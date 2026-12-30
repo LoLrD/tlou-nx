@@ -10,18 +10,20 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(TOOLS), str(TOOLS.parent / "base" / "recomp")]
+from disc import ABOUT as DISC_ABOUT, archive_size, disc_in
 from game import facts, load
 from image import PT_LOAD, PT_SCE_DYNLIBDATA, PT_SCE_RELRO, read_elf
 
 GB = 10 ** 9
-IMAGE_GB, WORK_GB, CARD_GB, MEMORY_GB = 5, 10, 23, 7
-FULL_MIPS_CARD_GB, COMPACT_WORK_GB = 29, 25
+IMAGE_GB, WORK_GB, CARD_GB, MEMORY_GB = 5, 10, 20, 7
+FULL_MIPS_CARD_GB, COMPACT_WORK_GB = 26, 22
 SELF_MARKS, ELF_MARK = (b"O\x15=\x1d", b"T\x14\xf5\xee"), b"\x7fELF"
 EXECUTABLE = "eboot.bin"
 TOLD = 5
 GAME = load().folder
 ABOUT = facts(GAME)
-RIGHT = f'{ABOUT["TITLE"]}, {ABOUT["DISC"]}, with update {ABOUT["UPDATE"]}'
+RIGHT = f'{ABOUT["TITLE"]} with update {ABOUT["UPDATE"]}'
+SPEECH, ONLINE_SPEECH, SPEECH_END = Path(ABOUT["SPEECH"]), "-mp.psarc", "-sp.psarc"
 
 
 def discs_in(folder: Path) -> list[Path]:
@@ -29,10 +31,15 @@ def discs_in(folder: Path) -> list[Path]:
     return [place for place in places if (place / EXECUTABLE).is_file()]
 
 
-def needed_files(disc: Path) -> dict[str, int]:
+def needed_files() -> dict[str, int]:
     lines = (GAME / "files.txt").read_text().splitlines()
-    return {name: int(size.removesuffix("?")) for size, name in (line.split(" ", 1) for line in lines)
-            if not size.endswith("?") or (disc / name).exists()}
+    return {name: int(size) for size, name in (line.split(" ", 1) for line in lines)}
+
+
+def kept_speech(disc: Path) -> list[Path]:
+    kept = [name for name in os.environ.get("KEEP_SPEECH", "").split(",") if name]
+    found = sorted((disc / SPEECH).glob(f"*{SPEECH_END}"))
+    return [path for path in found if not kept or path.name.removesuffix(SPEECH_END) in kept]
 
 
 def folder_problems(folder: Path, discs: list[Path]) -> list[str]:
@@ -71,13 +78,44 @@ def executable_problems(path: Path) -> list[str]:
             f'if you have only the disc or an older update, install update {ABOUT["UPDATE"]} on your console and dump the game again']
 
 
+def told(what: str, names: list[str]) -> list[str]:
+    return [f"{what}: {', '.join(names[:TOLD])}{f' and {len(names) - TOLD} more' if len(names) > TOLD else ''}"] if names else []
+
+
+def disc_problems(disc: Path) -> list[str]:
+    try:
+        number = disc_in(disc).number
+    except (OSError, ValueError, KeyError, struct.error):
+        return [f"{DISC_ABOUT} is missing or damaged, it says which disc this is"]
+    return [] if number in ABOUT["DISCS"].split() else [f'the game does not know the disc {number}. It knows {", ".join(ABOUT["DISCS"].split())}']
+
+
+def speech_problems(disc: Path) -> list[str]:
+    if kept_speech(disc):
+        return []
+    there = [path.name.removesuffix(SPEECH_END) for path in sorted((disc / SPEECH).glob(f"*{SPEECH_END}"))]
+    if there:
+        return [f'KEEP_SPEECH leaves no speech. This disc has {", ".join(there)}']
+    return [f"there is no speech in {SPEECH}, at least one file named like english{SPEECH_END} is needed"]
+
+
+def is_cut(path: Path) -> bool:
+    try:
+        return path.stat().st_size < archive_size(path)
+    except (ValueError, struct.error):
+        return True
+
+
 def file_problems(disc: Path) -> list[str]:
-    needed = needed_files(disc)
-    icon = f'sce_sys/{ABOUT["ICON"]}'
-    missing = [name for name in (*needed, icon) if not (disc / name).is_file()]
-    cut = [name for name, size in needed.items() if name not in missing and (disc / name).stat().st_size != size]
-    return [f"{what}: {', '.join(names[:TOLD])}{f' and {len(names) - TOLD} more' if len(names) > TOLD else ''}"
-            for what, names in (("these files are missing", missing), ("these files have another size, copy them again", cut)) if names]
+    names = [*needed_files(), f'sce_sys/{ABOUT["ICON"]}']
+    missing = [name for name in names if not (disc / name).is_file()]
+    archives = [disc / name for name in names if name.endswith(".psarc") and name not in missing] + kept_speech(disc)
+    cut = [str(path.relative_to(disc)) for path in archives if is_cut(path)]
+    return disc_problems(disc) + told("these files are missing", missing) + told("these archives are cut short or damaged, copy them again", cut) + speech_problems(disc)
+
+
+def movies_of_another_size(disc: Path) -> list[str]:
+    return [name for name, size in needed_files().items() if name.endswith(ABOUT["MOVIE_FILES"].removeprefix("*")) and (disc / name).stat().st_size != size]
 
 
 def used(folder: Path) -> int:
@@ -94,7 +132,8 @@ def room(needed: int, free: int) -> str:
     return f"{math.ceil(needed / GB)} GB needed, {free // GB} GB free"
 
 
-def space_problems(work: Path, out: Path) -> list[str]:
+def space_problems(disc: Path, work: Path, out: Path) -> list[str]:
+    speech = math.ceil(sum(path.stat().st_size for path in kept_speech(disc)) / GB)
     docker = left(WORK_GB, work) + (0 if os.environ["IMAGE_READY"] == "1" else IMAGE_GB * GB)
     full = os.environ.get("KEEP_FULL_MIPS") == "1"
     packed = out / "sd" / "switch" / ABOUT["APP"] / "game"
@@ -102,9 +141,9 @@ def space_problems(work: Path, out: Path) -> list[str]:
         # Before compacting, all archives still contain full textures. Allow for
         # one temporary replacement as well, even when reusing a full build.
         largest = max((p.stat().st_size for p in packed.rglob("*.psarc.lz4b")), default=0)
-        card = max(left(COMPACT_WORK_GB, out / "sd"), largest)
+        card = max(left(COMPACT_WORK_GB + speech, out / "sd"), largest)
     else:
-        card = left(FULL_MIPS_CARD_GB if full else CARD_GB, out / "sd")
+        card = left((FULL_MIPS_CARD_GB if full else CARD_GB) + speech, out / "sd")
     docker_free = min(shutil.disk_usage(work).free, int(os.environ["DOCKER_FREE"]))
     card_free = shutil.disk_usage(out).free
     if os.environ["SAME_DISK"] == "1":
@@ -131,15 +170,18 @@ def refuse(title: str, problems: list[str]) -> None:
         raise SystemExit(f"{title}\n  " + "\n  ".join(problems))
 
 
-def check_files(folder: Path) -> None:
+def check_files(folder: Path) -> Path:
     discs = discs_in(folder)
     problems = folder_problems(folder, discs) if len(discs) != 1 else executable_problems(discs[0] / EXECUTABLE) + file_problems(discs[0])
     refuse("Something is wrong with the folder of your game:", problems + ['what it must hold: docs/building.md, "Your game files"'] if problems else [])
+    for line in told("these movies have another size than on the disc the port was made with, copy them again if one of them ends too early", movies_of_another_size(discs[0])):
+        print(f"Note: {line}")
+    return discs[0]
 
 
 def check(folder: Path, work: Path, out: Path) -> None:
-    check_files(folder)
-    refuse("The build cannot start:", space_problems(work, out) + memory_problems())
+    disc = check_files(folder)
+    refuse("The build cannot start:", space_problems(disc, work, out) + memory_problems())
     print("Your game files are complete, and there is room for the build.")
 
 

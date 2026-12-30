@@ -212,12 +212,8 @@ link() {
   bash tools/switch/link.sh
   cp "out/switch/$APP.nro" "$CARD/"
   cp out/shaders/all.bin "$CARD/$APP-shaders.bin"
-  cp "$DISC_DATA/sce_sys/$ICON" "$ICONS/sce_sys/"
-  if [ -n "${RUSSIAN_ICON:-}" ] && [ -f "$DISC_DATA/sce_sys/$RUSSIAN_ICON" ]; then
-    cp "$DISC_DATA/sce_sys/$RUSSIAN_ICON" "$ICONS/sce_sys/"
-  elif [ -n "${RUSSIAN_ICON:-}" ]; then
-    rm -f "$ICONS/sce_sys/$RUSSIAN_ICON"
-  fi
+  rm -f "$ICONS/sce_sys"/*
+  cp "$DISC_DATA/sce_sys/param.sfo" "$DISC_DATA/sce_sys/${ICON%.*}"*".${ICON##*.}" "$ICONS/sce_sys/"
 }
 
 movies_left() {

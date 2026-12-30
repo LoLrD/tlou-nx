@@ -18,7 +18,7 @@ Builds The Last of Us Remastered for the Switch from your own copy of the game.
 
   ./build.sh "/path/to/your game" ["/path/for/the result"]
 
-The first folder holds the files of your game, CUSA00557 with update 1.11
+The first folder holds the files of your game, of any region, with update 1.11
 (docs/building.md, "Your game files"). Without a second folder the result goes to out/ here.
 If the build stops, run the same command again: it goes on from where it was.
 

@@ -13,22 +13,18 @@ build_packer() {
   clang++ -std=c++20 -O2 -I"$ROOT/base" -I"$lz4/include" "$ROOT/tools/pack/pack.cpp" "$lz4/lib/liblz4.a" -o "$PACK"
 }
 run_queue "pack $GAME"
-keep_speech() {
-  local base name
-  [ -z "${KEEP_SPEECH:-}" ] && return 0
+is_packed() {
+  local name="${1##*/}"
   case "$1" in
-    */speech/*-sp.psarc)
-      base="$(basename "$1" -sp.psarc)"
-      for name in ${KEEP_SPEECH//,/ }; do
-        [ "$name" = "$base" ] && return 0
-      done
-      return 1 ;;
-    *) return 0 ;;
+    */speech/*-mp.psarc) return 1 ;;
+    */speech/*-sp.psarc) [ -z "${KEEP_SPEECH:-}" ] || [[ ",$KEEP_SPEECH," == *",${name%-sp.psarc},"* ]] ;;
   esac
 }
 
 cd "$DISC_DATA"
-find . -type f ! -name eboot.bin | sort > "$PACKED_LIST"
+find . -type f ! -name eboot.bin | sort | while IFS= read -r entry; do
+  if is_packed "$entry"; then echo "$entry"; else echo "not packed: ${entry#./}" >&2; fi
+done > "$PACKED_LIST"
 built=0
 while IFS= read -r entry; do
   file="${entry#./}"
@@ -36,7 +32,6 @@ while IFS= read -r entry; do
   [ -d "$PACKED/${entry%/*}" ] || mkdir -p "$PACKED/${entry%/*}"
   case "$file" in
     *.psarc)
-      keep_speech "$file" || { echo "SKIP speech $file"; continue; }
       [ -e "$PACKED/$file.lz4b" ] && continue
       if [ "$built" = 0 ]; then
         build_packer

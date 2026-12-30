@@ -9,7 +9,7 @@ from game import ROOT, facts
 PLACES = ("base", "tools")
 SKIPPED = {"third_party", "__pycache__"}
 SOURCES = {".c", ".cpp", ".h", ".hpp", ".mm", ".s", ".S", ".py", ".sh", ".cmake", ".txt"}
-NAMED = ("TITLE", "RUSSIAN_TITLE", "DISC", "PROGRAM", "APP")
+NAMED = ("TITLE", "TITLE_08", "DISC", "PROGRAM", "APP")
 FUNCTIONS = re.compile(r"\b(?:f_|sub_)(?:0x)?[0-9a-f]{5,}\b", re.I)
 NUMBERS = re.compile(r"\b0x([0-9a-f]{5,16})(?:u|ull|ul)?\b", re.I)
 

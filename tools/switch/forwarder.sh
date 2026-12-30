@@ -2,7 +2,6 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
-SYSTEM="$DISC_DATA/sce_sys"
 SOURCE="$ROOT/out/forwarder/nx-hbloader"
 LOADER_FROM="${LOADER_FROM:-https://github.com/switchbrew/nx-hbloader.git}"
 LOADER_COMMIT="82b95122c5ae8dc059bf23893ba7623c72c86773"
@@ -35,11 +34,7 @@ open(path, "w").write(text)
 PY
 
 in_switch_image "$SOURCE" make -j4 > /dev/null
-title_args=(--title AmericanEnglish "$TITLE" "$SYSTEM/$ICON")
-if [ -n "${RUSSIAN_TITLE:-}" ] && [ -n "${RUSSIAN_ICON:-}" ] && [ -f "$SYSTEM/$RUSSIAN_ICON" ]; then
-  title_args+=(--title Russian "$RUSSIAN_TITLE" "$SYSTEM/$RUSSIAN_ICON")
-fi
 "${FORWARDER_PYTHON:-$ROOT/../venv/bin/python}" "$ROOT/tools/switch/build_forwarder.py" \
   --loader "$SOURCE/hbl.nso" --nro "$ROOT/out/switch/$APP.nro" --output "$ROOT/out/nsp/$APP.nsp" \
   --process-name "$APP" --title-id "$PROGRAM" \
-  "${title_args[@]}"
+  --disc "$DISC_DATA"
