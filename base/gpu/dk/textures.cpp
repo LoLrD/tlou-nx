@@ -38,6 +38,7 @@ u16 *pictured;
 constexpr u64 PAGES = 1ull << 20, BLOCK = 16, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
 constexpr u32 PLAIN = 0x7654, SHOWN = 8, LEAST_STENCIL = 4096, FACES = 6;
 constexpr u64 LEAST_SQUEEZED = 128 << 10, MOST_CHECKED = 4 << 20, MOST_SMALL = 64 << 10;
+constexpr u32 BLUE_BLOCKS = 64, BLUE_TOLD = 32;
 constexpr u32 TENANTS = 4096, TENANTS_SHOWN = 6, CHECKED_TOGETHER = 4, DIFFERENT_SHOWN = 60, DIFFERENT_KEPT = 8, SMALL = 64;
 enum Access { READ, WRITE, DRAW };
 
@@ -294,6 +295,31 @@ bool move_whole(Image *source, Image *target) {
     return true;
 }
 
+bool shows_colour(DkImageFormat format) { return format == DkImageFormat_RGBA_BC1_sRGB || format == DkImageFormat_RGBA_BC3_sRGB; }
+
+bool is_blue(const u8 *from, u64 size, u32 block) {
+    u32 count = 0, red = 0, green = 0, blue = 0;
+    for (u64 at = block - 8, step = std::max<u64>(size / block / BLUE_BLOCKS, 1) * block; at + 8 <= size && count < 2 * BLUE_BLOCKS; at += step)
+        for (u32 k = 0; k < 2; ++k, ++count) {
+            u16 end;
+            memcpy(&end, from + at + 2 * k, 2);
+            red += end >> 11, green += end >> 5 & 63, blue += end & 31;
+        }
+    return blue * 2 > count * 5 && blue > 2 * red && blue * 42 > green * 31;
+}
+
+void blue_look(const Image *image) {
+    static u32 told;
+    const Surface &surface = image->surface;
+    const Level &level = image->levels[image->skipped];
+    const u8 *from = (const u8 *)image->address + level.offset;
+    u64 size = (u64)level.columns * level.rows * surface.bits / 8;
+    if (!shows_colour(image->format) || told == BLUE_TOLD || !is_blue(from, size, surface.bits / 8)) return;
+    const u64 *first = (const u64 *)from, *middle = (const u64 *)(from + (size / 2 & ~7ull));
+    ++told;
+    say("a picture of colours is blue in the memory of the game: %#llx %ux%u bits %u levels %u, at frame %llu, begins %016llx %016llx, in the middle %016llx %016llx", image->address, surface.width, surface.height, surface.bits, surface.levels, frame_number, first[0], first[1], middle[0], middle[1]);
+}
+
 void load(Image *image) {
     image_covered(image), image_used(image);
     if (!image->filled) leaving.finish(image->address, image->bytes), guest_wait(image->address, image->bytes);
@@ -325,6 +351,7 @@ void load(Image *image) {
         barrier_wanted();
         movie_picture_loaded(image->address);
     }
+    if (!zero && !image->filled) blue_look(image);
     image->painted.all();
     image->print = print;
     image->order = ++work_order;
