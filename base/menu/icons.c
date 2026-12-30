@@ -118,7 +118,7 @@ static const IconPicture *picture_find(u64 address, u32 width, u32 height, u32 b
     return NULL;
 }
 
-void picture_loaded(u64 address, u32 level, u32 width, u32 height, u32 bits, u8 *pixels, u64 row) {
+bool picture_loaded(u64 address, u32 level, u32 width, u32 height, u32 bits, u8 *pixels, u64 row) {
     static const IconPicture *found;
     static const Tone *drawn;
     static u64 found_at;
@@ -129,7 +129,8 @@ void picture_loaded(u64 address, u32 level, u32 width, u32 height, u32 bits, u8 
         found_at = address;
     }
     last = level;
-    if (!found || found->width != width || found->height != height || !buttons_by_letter()) return;
+    if (!found || found->width != width || found->height != height || !buttons_by_letter()) return false;
     if (found->paint == PAINT_PLAIN) plain_paint(found, drawn, pixels, row);
     else blocks_paint(found, drawn, level, pixels, row);
+    return true;
 }

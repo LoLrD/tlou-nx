@@ -140,6 +140,8 @@ std::vector<Looked> looked;
 std::unordered_map<const Image *, u64> sums, told_orders;
 u64 looked_last, pictures_checked, pictures_differ;
 
+std::unordered_set<const Image *> redrawn;
+
 bool checks_pictures(void) {
     static const bool on = option(SET_CHECK_PICTURES);
     return on;
@@ -182,6 +184,7 @@ void retire(Image *image) {
         }
     bytes_total -= image->bytes;
     if (checks_pictures()) sums.erase(image), told_orders.erase(image);
+    redrawn.erase(image);
     views_release(image);
     room_give(image->room);
     image_drop(image->image);
@@ -257,6 +260,7 @@ void load(Image *image) {
     bool zero = !image->filled && untouched(image->address, image->bytes);
     const Surface &surface = image->surface;
     const u8 *from = (const u8 *)image->address;
+    redrawn.erase(image);
     if (checks_pictures()) sums[image] = zero || image->filled ? 0 : sum_of(image->address, image->bytes);
     if (!has_stencil(image->format)) {
         barrier_wanted();
@@ -268,7 +272,7 @@ void load(Image *image) {
             Span span = upload_room(slice * level.slices, &data);
             if (image->filled || zero) std::fill_n((u32 *)data, (slice * level.slices + 3) / 4, zero ? 0 : image->fill);
             else for (u32 s = 0; s < level.slices; ++s) surface_read(&surface, &level, from, s, data + slice * s, row);
-            if (!zero) picture_loaded(image->address, k, surface.width, surface.height, surface.bits, data, row);
+            if (!zero && picture_loaded(image->address, k, surface.width, surface.height, surface.bits, data, row)) redrawn.insert(image);
             for (u32 s = 0; s < (surface.volume ? 1 : level.slices); ++s) {
                 DkImageView view = part(image, k, s);
                 DkImageRect rect = {0, 0, 0, shrink(surface.width, k), shrink(surface.height, k), surface.volume ? level.slices : 1};
@@ -374,7 +378,7 @@ void store(Image *image, const std::string &reader) {
 u64 room_of(const Image *image, u32 level) { return Leaving<Block, Image>::start_of(image->surface, image->levels, level); }
 
 bool can_check(const Image *image) {
-    return compressed(image->format) && !image->surface.volume && !image->on_gpu && !image->stale && image->used + 2 >= frame_number && room_of(image, image->surface.levels) <= MOST_CHECKED;
+    return compressed(image->format) && !redrawn.contains(image) && !image->surface.volume && !image->on_gpu && !image->stale && image->used + 2 >= frame_number && room_of(image, image->surface.levels) <= MOST_CHECKED;
 }
 
 void picture_look(const Image *image) {
