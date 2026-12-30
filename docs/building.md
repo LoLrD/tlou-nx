@@ -60,8 +60,9 @@ The program of the game is the same on every disc. It takes its languages from t
 one, please tell us how it went. The names of the buttons of the Switch in the hints of the other languages are our own translations, nobody
 has checked them in the game either.
 
-The game starts in the language of the console when the disc has it, and in English otherwise. Danish, Norwegian, Finnish, Swedish, Greek,
-Czech, Polish and Turkish are not among the languages of the Switch: choose them in the options of the game, it remembers them. The
+At its first start the game asks for the language. That of the console is chosen beforehand when the disc has it, English otherwise. The
+Switch itself has no Danish, Norwegian, Finnish, Swedish, Greek, Czech, Polish or Turkish: find them in this list, the game remembers
+the choice. With saves from an earlier build it does not ask: its main menu then offers the language of the console on a button. The
 settings of the port are in English and Russian.
 
 The voices are files in `build/ps4/main/sound1/streams/speech`, one for every language, 1.2 to 1.5 GB each. A language without a file
