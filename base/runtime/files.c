@@ -293,6 +293,8 @@ i32 IMPORT(sceKernelRename)(const char *from, const char *to) {
     return (i32)done(rename(a, b), false);
 }
 
+static bool left_by_a_mac(const char *name) { return !strncmp(name, "._", 2) || !strcmp(name, ".DS_Store"); }
+
 i32 IMPORT(sceKernelGetdirentries)(i32 id, u8 *out, i32 size, i64 *base) {
     File *file = file_of(id);
     if (!file || !file->folder) return SCE_ERROR(GUEST_ENOTDIR);
@@ -301,6 +303,7 @@ i32 IMPORT(sceKernelGetdirentries)(i32 id, u8 *out, i32 size, i64 *base) {
         long before = telldir(file->folder);
         struct dirent *entry = readdir(file->folder);
         if (!entry) break;
+        if (left_by_a_mac(entry->d_name)) continue;
         char *suffix = strstr(entry->d_name, PACKED_SUFFIX);
         if (suffix && !suffix[sizeof PACKED_SUFFIX - 1]) *suffix = 0;
         u32 length = (u32)strlen(entry->d_name), record = (8 + length + 1 + 3) & ~3u;
