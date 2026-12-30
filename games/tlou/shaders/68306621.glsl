@@ -57,6 +57,9 @@ layout(binding = 0, std140) uniform AuxData
 } push_data;
 
 const uint MOST_BONES = 32u;
+const uint STRIDE_1 = 3u;
+const uint STRIDE_2 = 3u;
+const uint STRIDE_3 = 4u;
 const float WEIGHT = 2.3841863594498136080801486968994e-07;
 
 vec4 bone(uint at)
@@ -107,9 +110,9 @@ void main()
         y = y_bone * weight + y;
         z = z_bone * weight + z;
     }
-    vec3 point = vec3(points.data[vertex * 3u], points.data[vertex * 3u + 1u], points.data[vertex * 3u + 2u]);
-    vec3 normal = vec3(normals.data[vertex * 3u], normals.data[vertex * 3u + 1u], normals.data[vertex * 3u + 2u]);
-    vec4 tangent = vec4(tangents.data[vertex * 4u], tangents.data[vertex * 4u + 1u], tangents.data[vertex * 4u + 2u], tangents.data[vertex * 4u + 3u]);
+    vec3 point = vec3(points.data[vertex * STRIDE_1], points.data[vertex * STRIDE_1 + 1u], points.data[vertex * STRIDE_1 + 2u]);
+    vec3 normal = vec3(normals.data[vertex * STRIDE_2], normals.data[vertex * STRIDE_2 + 1u], normals.data[vertex * STRIDE_2 + 2u]);
+    vec4 tangent = vec4(tangents.data[vertex * STRIDE_3], tangents.data[vertex * STRIDE_3 + 1u], tangents.data[vertex * STRIDE_3 + 2u], tangents.data[vertex * STRIDE_3 + 3u]);
     vec3 place = vec3(moved(x, point), moved(y, point), moved(z, point));
     keep(to, place);
     vec3 up = unit(vec3(across(x, normal), across(y, normal), across(z, normal)));

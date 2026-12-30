@@ -871,12 +871,17 @@ const char *format_of(const uint32_t *image) {
     return name == names.end() ? nullptr : name->second;
 }
 
+std::vector<uint32_t> flat_of(const gcn_shader *shader, const gcn_shader_info &info, Input &input) {
+    std::vector<uint32_t> flat(std::max<uint32_t>(info.flatbuf_size_dw, 16));
+    gcn_shader_build_flatbuf(shader, input.head.user, replay, &input, flat.data(), flat.size());
+    return flat;
+}
+
 void name_formats(Made &made, const gcn_shader *shader, const gcn_shader_info &info, Input &input) {
     static const std::string extension = "#extension GL_EXT_shader_image_load_formatted : require\n";
     size_t at = made.glsl.find(extension);
     if (at == std::string::npos) return;
-    std::vector<uint32_t> flat(std::max<uint32_t>(info.flatbuf_size_dw, 16));
-    gcn_shader_build_flatbuf(shader, input.head.user, replay, &input, flat.data(), flat.size());
+    std::vector<uint32_t> flat = flat_of(shader, info, input);
     std::string glsl = made.glsl;
     glsl.erase(at, extension.size());
     for (size_t slot = 0; slot < made.storage.size(); ++slot) {
@@ -891,12 +896,29 @@ void name_formats(Made &made, const gcn_shader *shader, const gcn_shader_info &i
     made.glsl = glsl;
 }
 
+std::string with_strides(const std::string &own, const Made &made, const gcn_shader *shader, const gcn_shader_info &info, Input &input) {
+    static const std::regex shape("const uint STRIDE_(\\d+) = \\d+u;");
+    const std::vector<uint32_t> flat = flat_of(shader, info, input);
+    std::string out;
+    size_t from = 0;
+    each(own, "const uint STRIDE_", shape, [&](size_t at, const std::smatch &found) {
+        uint32_t words[4];
+        gcn_buffer_desc about;
+        if (!gcn_shader_fetch_buffer_sharp(shader, made.buffers.at(std::stoul(found[1])), flat.data(), input.head.code, words)) fprintf(stderr, "an own text asks for the stride of a buffer nobody describes: %s\n", found.str().c_str()), _exit(1);
+        gcn_decode_buffer(words, &about);
+        out.append(own, from, at - from);
+        out += "const uint STRIDE_" + found[1].str() + " = " + std::to_string(about.stride / 4) + "u;";
+        from = at + (size_t)found.length();
+    });
+    return out.append(own, from);
+}
+
 Made text_of(const gcn_shader *shader, Input &input) {
     gcn_shader_info info;
     gcn_shader_get_info(shader, &info);
     Made made = translate(shader, info);
     name_formats(made, shader, info, input);
-    if (auto own = own_texts.find(input.name.name); own != own_texts.end()) made.glsl = same_places(own->second, made.glsl);
+    if (auto own = own_texts.find(input.name.name); own != own_texts.end()) made.glsl = same_places(with_strides(own->second, made, shader, info, input), made.glsl);
     return made;
 }
 

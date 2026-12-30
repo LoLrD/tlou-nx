@@ -24,6 +24,7 @@ VERTEX_COUNT, VERTEX_SLOTS, SOME_PLACE, SOME_RECORDS, COLOR, BYTE_COLOR = 11, 12
 LOAD_TABLE, WAIT_LOADED, FETCH_FORMAT, FETCH_FROM, FETCH_END = 0xC0800300, 0xBF8C007F, 0xE0002000, 0x80000000, (0xBF8C0000, 0xBE802000)
 QUAD_STRIDE, MESH_BUFFERS = 64, {"t_indexStream": ((2 << 16, 0x20014004),), "t_posStream": ((0, 0x2000C004), (12 << 16, 0x2006F3AC)), "t_uvStream": ((8 << 16, 0x2005F22C),)}
 BLENDED, BLENDED_INDEX = ("b_input", "b_delta"), "b_index"
+BENT, BENT_STREAMS = "SkinningPosNormalTangent", ("->m_pos", "->m_nrm", "->m_tan")
 CHANNELS = (0xFAC, 0x3AC, 0x22C, 0x204, 0x924, 0x800, 0xF2E)
 FIRST_LABEL, THREADS, GROUP_IDS, GROUP_MEMORY, COMPUTE_AT = 0x0F, 8, 7, 15, 432
 TARGETS = (RGBA16F, (6, 7, (4, 5, 6, 0)), RGBA8, (1, 0, (4, 0, 0, 0)), (3, 0, (4, 5, 0, 0)), (2, 7, (4, 0, 0, 0)), RG16F, (4, 7, (4, 0, 0, 0)), (14, 7, (4, 5, 6, 7)), (9, 0, (6, 5, 4, 7)))
@@ -233,6 +234,12 @@ def bindings(service: Service) -> list[tuple[Stream, ...]]:
     return several
 
 
+def woven(service: Service, streams: tuple[Stream, ...]) -> tuple[Stream, ...]:
+    slots = {at for at, entry in service.places if entry.name.endswith(BENT_STREAMS)}
+    stride = sum(stream.stride for stream in streams if stream.slot in slots)
+    return tuple(replace(stream, stride=stride) if stream.slot in slots else stream for stream in streams)
+
+
 def compute_runtime(header: tuple[int, ...]) -> bytes:
     result, groups = common_runtime(header, COMPUTE, 0), header[RSRC2]
     struct.pack_into("<4I3B", result, COMPUTE_AT, (groups >> GROUP_MEMORY & 0x1FF) * 512, *header[THREADS:THREADS + 3], *(groups >> GROUP_IDS + k & 1 for k in range(3)))
@@ -295,7 +302,10 @@ def service_shaders(name: str, archive: Archive, known: set[int]) -> Iterable[Pr
         if any(entry.kind == SEVERAL_SAMPLES for entry in service.description.entries):
             print(f"{service.hash:016x} reads an image of several samples, taken for a plain one: {entry.name}")
         known.add(service.hash)
-        states = [State(service.stage, bytes(64), b"", runtime, streams) for streams in bindings(service) for runtime in runtimes(service)]
+        several = bindings(service)
+        if BENT in entry.name:
+            several += [woven(service, streams) for streams in several]
+        states = [State(service.stage, bytes(64), b"", runtime, streams) for streams in several for runtime in runtimes(service)]
         program = Program(service.hash, name, number, service.start, service.size, service.footer + FOOTER_SIZE - service.start, [], [], states)
         if service.fetches:
             fetching(program, fetch_code(service.header, service.vertex_inputs(service.header)), vertex_tables(service))
