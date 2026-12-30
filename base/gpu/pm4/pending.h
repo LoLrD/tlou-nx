@@ -27,10 +27,11 @@ class Pending {
     Write coming = {};
     std::vector<u32> pages = std::vector<u32>(PAGES);
     Span calm[SLOTS] = {};
-    u64 mappings = 0, gone = 0, last[NAMES] = {};
+    u64 mappings = 0, gone = 0, settled = 0, last[NAMES] = {};
 
     const Write *find(u64 at, u64 size, u64 done) {
         if (is_calm(at, size)) return nullptr;
+        settle(done);
         u64 end = at + size, low = at >> PIECE << PIECE, high = low + (1ull << PIECE);
         if (is_near(at, size, done))
             for (auto write = writes.rbegin(); write != writes.rend() && write->batch > done; ++write) {
@@ -43,7 +44,7 @@ class Pending {
     }
 
     bool is_newest(u64 at, u64 end) const {
-        return std::none_of(std::next(writes.begin()), writes.end(), [=](const Write &write) { return at < write.end && end > write.at; });
+        return std::none_of(std::next(writes.begin(), (long)settled + 1), writes.end(), [=](const Write &write) { return at < write.end && end > write.at; });
     }
 
     void follow(u64 at, u64 end) {
@@ -78,6 +79,10 @@ class Pending {
         spent += host_now() - began;
     }
 
+    void settle(u64 done) {
+        for (; settled < writes.size() && writes[settled].batch <= done; ++settled) settle(writes[settled]);
+    }
+
 public:
     u64 undone = 0, spent = 0;
 
@@ -110,7 +115,8 @@ public:
     }
 
     void finished(u64 done) {
-        for (; !writes.empty() && writes.front().batch <= done; writes.pop_front(), ++gone) settle(writes.front());
+        settle(done);
+        for (; settled; writes.pop_front(), ++gone) --settled;
     }
 
     u64 batch(u64 at, u64 size, u64 done) {
