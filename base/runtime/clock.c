@@ -1,13 +1,12 @@
+#include "awake.h"
 #include "runtime.h"
 
 #include <string.h>
 #include <time.h>
 
 #if HOST_MAC
-#define COUNTER "cntvct_el0"
 enum { TSC_SCALE = 66 };
 #else
-#define COUNTER "cntpct_el0"
 enum { TSC_SCALE = 83 };
 #endif
 
@@ -25,19 +24,9 @@ static const u64 RTC_EPOCH = 62135596800ull;
 
 void clock_start(void) { started = host_now(); }
 
-static u64 counter(void) {
-    u64 value;
-    __asm__ volatile("isb\n\tmrs %0, " COUNTER : "=r"(value));
-    return value;
-}
-
-u64 guest_tsc(void) { return counter() * TSC_SCALE; }
+u64 guest_tsc(void) { return awake_ticks() * TSC_SCALE; }
 u64 IMPORT(sceKernelReadTsc)(void) { return guest_tsc(); }
-u64 IMPORT(sceKernelGetTscFrequency)(void) {
-    u64 value;
-    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(value));
-    return value * TSC_SCALE;
-}
+u64 IMPORT(sceKernelGetTscFrequency)(void) { return awake_second() * TSC_SCALE; }
 u64 IMPORT(sceKernelGetProcessTime)(void) { return (host_now() - started) / 1000; }
 
 static u64 wall(void) {

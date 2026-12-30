@@ -6,7 +6,7 @@
 #include <string.h>
 #include <switch.h>
 
-enum { SIDES = 2, SAMPLES = 16, SETTLED = 32, LOW_HZ = 160, HIGH_HZ = 320, STATES = 17, AWAY_NS = 500000000 };
+enum { SIDES = 2, SAMPLES = 16, SETTLED = 32, LOW_HZ = 160, HIGH_HZ = 320, STATES = 17, AWAY_NS = 200000000 };
 
 typedef struct {
     HidNpadIdType id;

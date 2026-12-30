@@ -1,3 +1,4 @@
+#include "awake.h"
 #include "frames.h"
 #include "late.h"
 #include "settings.h"
@@ -40,7 +41,10 @@ static void (*crash_report)(uint64_t, uint64_t, const uint64_t *);
 
 void host_start(void) { settings_start(); }
 
-uint64_t host_now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+uint64_t host_now(void) {
+    uint64_t ticks = awake_ticks(), second = awake_second();
+    return ticks / second * 1000000000 + ticks % second * 1000000000 / second;
+}
 uint64_t host_thread_time(void) { return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID); }
 uint64_t host_process_time(void) { return clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID); }
 bool host_docked(void) { return false; }

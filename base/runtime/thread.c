@@ -388,13 +388,20 @@ i32 IMPORT(scePthreadCondDestroy)(Condition **slot) {
 }
 i32 IMPORT(pthread_cond_destroy)(Condition **slot) { return IMPORT(scePthreadCondDestroy)(slot); }
 
+static bool condition_sleep(Condition *condition, u32 sequence, u64 ns) {
+    if (ns == HOST_FOREVER) return host_wait(&condition->sequence, sequence, ns);
+    for (u64 now = host_now(), end = now + ns; now < end; now = host_now())
+        if (host_wait(&condition->sequence, sequence, end - now)) return true;
+    return false;
+}
+
 static i32 condition_wait(Condition **slot, Mutex **mutex, u64 ns) {
     Condition *condition = condition_of(slot);
     __atomic_add_fetch(&condition->waiters, 1, __ATOMIC_SEQ_CST);
     u32 sequence = __atomic_load_n(&condition->sequence, __ATOMIC_SEQ_CST);
     i32 problem = mutex_unlock(mutex);
     bool woken = true;
-    if (!problem) woken = host_wait(&condition->sequence, sequence, ns);
+    if (!problem) woken = condition_sleep(condition, sequence, ns);
     __atomic_sub_fetch(&condition->waiters, 1, __ATOMIC_SEQ_CST);
     if (problem) return problem;
     mutex_lock(mutex, HOST_FOREVER, false);

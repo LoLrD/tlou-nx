@@ -1,3 +1,4 @@
+#include "awake.h"
 #include "host.h"
 #include "late.h"
 #include "memory_switch.h"
@@ -75,7 +76,7 @@ void host_start(void) {
     switch_applet_start();
 }
 
-uint64_t host_now(void) { return armTicksToNs(armGetSystemTick()); }
+uint64_t host_now(void) { return armTicksToNs(awake_ticks()); }
 static uint64_t ticks_of(Handle thread) {
     u64 ticks = 0;
     svcGetInfo(&ticks, InfoType_ThreadTickCount, thread, TickCountInfo_Total);

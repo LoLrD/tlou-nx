@@ -25,6 +25,7 @@ FastRunImdct
 f_0c6d220
 choose
 guest_tsc
+awake_ticks
 f_0f31b80
 f_0daaf00
 f_0b534b0
