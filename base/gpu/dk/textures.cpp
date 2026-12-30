@@ -624,6 +624,7 @@ void leave_out(Image *source, const Image *reader) {
 
 void refresh(Image *image, Access access) {
     image->used = frame_number;
+    if (access == READ && image->fresh) return load(image);
     if (access == READ && touched_last(image->address, image->bytes) > std::max(image->order, image->seen)) {
         Image *newest = nullptr;
         overlapping(image->address, image->bytes, [&](Image *other) {
