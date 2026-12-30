@@ -119,6 +119,7 @@ extern "C" {
     X(DEBUG, RENDER, SWITCH, "1", "Draw the picture") \
     X(DEBUG, SHADOW_SIZE, NUMBER, "100", "Side of the shadow maps in percent of the size on the PS4, for games that can change it: 100, 75, 50") \
     X(DEBUG, SHADOW_DISTANCE, NUMBER, "100", "How far the sun and the moon cast shadows in percent of the distance on the PS4, for games that can change it: 100, 50, 25") \
+    X(DEBUG, BOUNCED_LIGHT, SWITCH, "1", "Let the walls throw the light of the flashlight back, for games that have it, off is darker around its beam and faster") \
     X(DEBUG, CORNER_SHADE, NUMBER, "3", "Size of the picture with the shade of corners, for games that can change it: 3 as on the PS4, 2 two thirds of its side, 1 half, 0 no shade") \
     X(DEBUG, ANISOTROPY, NUMBER, "8", "Most samples along a texture seen at an angle: 1, 2, 4, 8") \
     X(DEBUG, CLOTH, NUMBER, "3", "Physics of hair and cloth, for games that can change it: 3 as on the PS4, 2 with longer steps, 1 with the longest") \
