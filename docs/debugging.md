@@ -24,6 +24,7 @@ The game prints its own checks: look for `ASSERTION`. The base adds `STOP`, `CRA
 | Rubbish or holes in the picture | on the Mac `WATCH_SCENE=1`; right there and wrong on the console: `tools/stand/check.sh`, then the switches in `[system]` one by one | who draws the object, which buffers and pictures it reads |
 | Things are missing, blue silhouettes | `console.sh log` | `missing shader`, then `console.sh shaders` and `tools/shaders/pack.sh` |
 | Things are missing, stripes instead of light | `console.sh log` | `BROKEN shader`: the pack has it, uam did not translate it, its reason is in the log of `pack.sh` |
+| A thing has the colours of something else, flat or in spots | `check_pictures = true` in `[debug]`, look at the thing for a minute, `console.sh log` | `PICTURE DIFFERS`: the memory of the GPU is wrong, the lines below name who had the place before. No such line: `sum` of every `picture` against the files of the game, a sum no file has means that the memory of the game is wrong, all of them known means that right bytes are read wrongly |
 | Jerks | `profile_seconds = 10`, `console.sh log`, `hot.py` | the thread that is busy, `data waits`, `frame time` against `GPU busy` |
 | Slow everywhere | `gpu_watch = 240` | `GPU frame`, the shaders at the top |
 | Out of memory | `console.sh log` | `memory:`, `pools:`, `GPU memory:` over time: what only grows |

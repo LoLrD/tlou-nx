@@ -1,6 +1,7 @@
 #include "calls.h"
 
 #include <algorithm>
+#include <deque>
 #include <map>
 #include <stdio.h>
 #include <string.h>
@@ -35,7 +36,8 @@ u64 *touched;
 
 constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
 constexpr u32 PLAIN = 0x7654, SHOWN = 8, LEAST_STENCIL = 4096, FACES = 6;
-constexpr u64 LEAST_SQUEEZED = 128 << 10;
+constexpr u64 LEAST_SQUEEZED = 128 << 10, MOST_CHECKED = 4 << 20;
+constexpr u32 TENANTS = 4096, TENANTS_SHOWN = 6, CHECKED_TOGETHER = 4, DIFFERENT_SHOWN = 60, DIFFERENT_KEPT = 8;
 enum Access { READ, WRITE, DRAW };
 
 constexpr u32 RECENT = 2048, ALTERED = 4096, REST = 4;
@@ -113,6 +115,48 @@ void screen_wanted(const char *what) {
     finished = {};
 }
 
+struct Tenant {
+    const Image *image;
+    Room room;
+    u64 address, frame;
+    u32 width, height;
+    DkImageFormat format;
+    bool squeezed;
+};
+
+struct Looked {
+    const Image *image;
+    u64 address, order, batch;
+    Block copy;
+};
+
+struct Different {
+    u32 blocks, wrong, level;
+    u8 shown[16], meant[16];
+};
+
+std::deque<Tenant> tenants;
+std::vector<Looked> looked;
+std::unordered_map<const Image *, u64> sums, told_orders;
+u64 looked_last, pictures_checked, pictures_differ;
+
+bool checks_pictures(void) {
+    static const bool on = option(SET_CHECK_PICTURES);
+    return on;
+}
+
+u64 sum_of(u64 at, u64 bytes) {
+    const u64 *words = (const u64 *)at;
+    u64 plain = 0, placed = 0;
+    for (u64 k = 0; k < bytes / 8; ++k) plain += words[k], placed += (k + 1) * words[k];
+    return plain ^ (placed << 32 | placed >> 32);
+}
+
+void tenant_remember(const Image *image) {
+    if (tenants.size() == TENANTS) tenants.pop_front();
+    tenants.push_back({image, image->room, image->address, frame_number, image->surface.width, image->surface.height, image->format, image->squeezed});
+}
+
 u64 swaps, returns;
 
 void move_back(void);
@@ -137,6 +181,7 @@ void retire(Image *image) {
             break;
         }
     bytes_total -= image->bytes;
+    if (checks_pictures()) sums.erase(image), told_orders.erase(image);
     views_release(image);
     room_give(image->room);
     image_drop(image->image);
@@ -212,6 +257,7 @@ void load(Image *image) {
     bool zero = !image->filled && untouched(image->address, image->bytes);
     const Surface &surface = image->surface;
     const u8 *from = (const u8 *)image->address;
+    if (checks_pictures()) sums[image] = zero || image->filled ? 0 : sum_of(image->address, image->bytes);
     if (!has_stencil(image->format)) {
         barrier_wanted();
         barrier_place();
@@ -324,6 +370,110 @@ void store(Image *image, const std::string &reader) {
     ++stores;
 }
 
+u64 room_of(const Image *image, u32 level) { return Leaving<Block, Image>::start_of(image->surface, image->levels, level); }
+
+bool can_check(const Image *image) {
+    return compressed(image->format) && !image->surface.volume && !image->on_gpu && !image->stale && image->used + 2 >= frame_number && room_of(image, image->surface.levels) <= MOST_CHECKED;
+}
+
+void picture_look(const Image *image) {
+    Looked one = {image, image->address, image->order, batch_number, {}};
+    if (!memory_lend(room_of(image, image->surface.levels), &one.copy)) return;
+    barrier_wanted();
+    barrier_place();
+    for (u32 k = image->skipped; k < image->surface.levels; ++k) copy_out(image, k, one.copy.gpu + room_of(image, k));
+    barrier_wanted();
+    looked.push_back(one);
+}
+
+std::string bytes_of(const u8 *data) {
+    char text[33];
+    for (u32 k = 0; k < 16; ++k) snprintf(text + 2 * k, 3, "%02x", data[k]);
+    return text;
+}
+
+bool shares_room(const Tenant &one, const Image *image) { return one.image != image && one.room.block == image->room.block && one.room.offset < image->room.offset + image->room.size && image->room.offset < one.room.offset + one.room.size; }
+
+void tenants_tell(const Image *image, u32 most) {
+    u32 told = 0;
+    for (auto one = tenants.rbegin(); one != tenants.rend() && told < most; ++one) {
+        if (!shares_room(*one, image)) continue;
+        say("  its room had, frame %llu: %#llx %ux%u format %u%s, %#x of %u KB", one->frame, one->address, one->width, one->height, (u32)one->format, one->squeezed ? " compressed" : "", one->room.offset, one->room.size >> 10);
+        ++told;
+    }
+}
+
+void picture_tell(const Image *image) {
+    if (told_orders[image] == image->order) return;
+    told_orders[image] = image->order;
+    auto before = std::find_if(tenants.rbegin(), tenants.rend(), [&](const Tenant &one) { return shares_room(one, image); });
+    bool known = before != tenants.rend();
+    say("picture %#llx %ux%u format %u levels %u sum %016llx begins %s, room of %#llx format %u%s", image->address, image->surface.width, image->surface.height, (u32)image->format, image->surface.levels, sum_of(image->address, image->bytes), bytes_of((const u8 *)image->address).c_str(), known ? before->address : 0, known ? (u32)before->format : 0, known && before->squeezed ? " compressed" : "");
+}
+
+void level_compare(const Image *image, const u8 *copy, u32 k, Different &found) {
+    const Surface &surface = image->surface;
+    const Level &level = image->levels[k];
+    u32 block = surface.bits / 8, across = (shrink(surface.width, k) + 3) / 4, down = (shrink(surface.height, k) + 3) / 4;
+    u64 row = (u64)level.columns * block, slice = row * level.rows;
+    std::vector<u8> meant(slice);
+    for (u32 s = 0; s < level.slices; ++s) {
+        surface_read(&surface, &level, (const u8 *)image->address, s, meant.data(), row);
+        const u8 *shown = copy + room_of(image, k) + slice * s;
+        for (u32 y = 0; y < down; ++y)
+            for (u32 x = 0; x < across; ++x) {
+                u64 at = row * y + (u64)block * x;
+                ++found.blocks;
+                if (!memcmp(shown + at, meant.data() + at, block) || found.wrong++) continue;
+                found.level = k;
+                memcpy(found.shown, shown + at, block), memcpy(found.meant, meant.data() + at, block);
+            }
+    }
+}
+
+void different_keep(const Image *image, const std::vector<u8> &copy) {
+    if (pictures_differ > DIFFERENT_KEPT) return;
+    char path[1024];
+    snprintf(path, sizeof path, "%s/spoiled-%llu-%llx-%ux%u-%u.bin", host_user_folder(), pictures_differ, image->address, image->surface.width, image->surface.height, (u32)image->format);
+    FILE *file = fopen(path, "wb");
+    if (!file) return say("  its bytes are not kept, no file %s", path);
+    fwrite(copy.data(), 1, copy.size(), file);
+    fclose(file);
+}
+
+void different_tell(const Image *image, const Different &found, const std::vector<u8> &copy) {
+    if (++pictures_differ > DIFFERENT_SHOWN) return;
+    bool same = sums[image] == sum_of(image->address, image->bytes);
+    say("PICTURE DIFFERS: %#llx %ux%u format %u, %u of %u blocks, first in level %u: the GPU has %s, the game %s; the game %s since it was loaded; loaded at %llu of %llu, room %u+%#x of %u KB", image->address, image->surface.width, image->surface.height, (u32)image->format, found.wrong, found.blocks, found.level, bytes_of(found.shown).c_str(), bytes_of(found.meant).c_str(), same ? "left it alone" : "changed it", image->order, work_order, image->room.block, image->room.offset, image->room.size >> 10);
+    tenants_tell(image, TENANTS_SHOWN);
+    different_keep(image, copy);
+}
+
+void picture_compare(const Looked &one) {
+    auto range = images.equal_range(one.address);
+    auto at = std::find_if(range.first, range.second, [&](const auto &entry) { return entry.second == one.image; });
+    if (at == range.second) return;
+    Image *image = at->second;
+    if (image->order != one.order || image->stale || fingerprint(image->address, image->bytes) != image->print) return;
+    ++pictures_checked;
+    picture_tell(image);
+    std::vector<u8> copy(one.copy.cpu, one.copy.cpu + room_of(image, image->surface.levels));
+    Different found = {};
+    for (u32 k = image->skipped; k < image->surface.levels; ++k) level_compare(image, copy.data(), k, found);
+    if (found.wrong) different_tell(image, found, copy), load(image);
+}
+
+void pictures_check(void) {
+    std::vector<Looked> ready;
+    std::copy_if(looked.begin(), looked.end(), std::back_inserter(ready), [](const Looked &one) { return one.batch <= batch_done(); });
+    std::erase_if(looked, [](const Looked &one) { return one.batch <= batch_done(); });
+    for (const Looked &one : ready) picture_compare(one), memory_return(one.copy);
+    if (looked.size() >= CHECKED_TOGETHER) return;
+    auto next = std::find_if(images.upper_bound(looked_last), images.end(), [](const auto &entry) { return can_check(entry.second); });
+    looked_last = next == images.end() ? 0 : next->first;
+    if (next != images.end()) picture_look(next->second);
+}
+
 bool memory_older(const Image *image) {
     if (!image->on_gpu || image->stale || image->order != touched_last(image->address, image->bytes) || !guest_present(image->address, image->bytes)) return false;
     return !image->print || fingerprint(image->address, image->bytes) == image->print;
@@ -336,6 +486,7 @@ void clean(void) {
     bool full = false;
     leaving.step();
     layers_step();
+    if (checks_pictures()) pictures_check();
     if (frame_number < cleaned + CLEAN_FRAMES) return;
     cleaned = frame_number;
     std::vector<Image *> old;
@@ -424,6 +575,7 @@ void create(Image *image, bool depth) {
     image->room = room_take((u32)dkImageLayoutGetSize(&layout), dkImageLayoutGetAlignment(&layout));
     image->image = new DkImage();
     dkImageInitialize(image->image, &layout, room_block(image->room), image->room.offset);
+    if (checks_pictures()) tenant_remember(image);
 }
 
 bool fits(const Image *image, const Surface &wanted, const Level &level, bool depth) {
@@ -1046,6 +1198,7 @@ void images_spare(void) {
 
 void images_print(void) {
     if (squeezing()) squeezed_print();
+    if (checks_pictures()) say("pictures checked: %llu, %llu differed from the memory of the game", pictures_checked, pictures_differ);
     layers_print();
     say("copies: %llu pictures handed over instead, %llu of them copied back, %llu depths lent, %llu of them copied after all, %llu read too late", swaps, returns, loan.given, loan.returned, loan.missed);
     say("images: %zu alive of %llu made, %llu MB of game memory, %llu loads, %llu written back, %llu depths made again for their readers, %llu later, %llu of those in a hurry, %llu given up, %llu of one pixel given to the game", images.size(), made, bytes_total >> 20, loads, stores, depths_resized, leaving.laid, leaving.hurried, leaving.thrown, answers);
