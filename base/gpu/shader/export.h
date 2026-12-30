@@ -26,11 +26,13 @@ bool recorded_read(void *context, u64 at, void *out, u64 size) {
     return true;
 }
 
-void save(size_t number, const RecordHead &head, u64 whole) {
+u64 sum_of_record(const RecordHead &head) { return catalog_mix_all(catalog_mix_runtime(0xCBF29CE484222325ull, &head.runtime), reads.data(), reads.size()); }
+
+void save(const RecordHead &head, u64 whole) {
     std::string folder = std::string(host_user_folder()) + "/export";
     mkdir(folder.c_str(), 0755);
     char name[96];
-    snprintf(name, sizeof name, "/%016llx_%016llx_%u_%03zu.rec", head.hash, whole, head.stage, number);
+    snprintf(name, sizeof name, "/%016llx_%016llx_%u_%016llx.rec", head.hash, whole, head.stage, sum_of_record(head));
     FILE *file = fopen((folder + name).c_str(), "wb");
     fwrite(&head, 1, sizeof head, file);
     fwrite(reads.data(), 1, reads.size(), file);
@@ -73,6 +75,6 @@ void shader_export(const GpuState *state, gcn_hw_stage stage, const CatalogName 
     RecordHead head = {RECORD_MARK, stage, name.name, code};
     memcpy(head.user, user, sizeof head.user);
     head.runtime = runtime;
-    save(list.size(), head, name.whole);
+    save(head, name.whole);
     list.push_back(made);
 }
