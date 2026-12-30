@@ -2,6 +2,7 @@
 #include "passes.h"
 #include "sizes.h"
 
+enum { STATE = 0x1524A70 + 0x18, PLAYED = 0x58, TICKS = 300 };
 enum { COUNT_FRAMES = 60, REPORT_FRAMES = 600 };
 enum { FRAME_SETTINGS = 0xE0, FRAME_CORNERS = 0x820, BOUNCE = 0x1C0 };
 enum { PLAYER_SETTINGS = 0x156A488, LOCKED_TO_30 = 0x2F64 };
@@ -15,6 +16,11 @@ static float part(Setting setting, u64 most) {
 }
 
 static u32 people;
+
+u64 measure_game_time(void) {
+    u64 state = game_image() ? LS64((u64)game_image() + STATE) : 0;
+    return state ? LS32(state + PLAYED) * 1000ull / TICKS : 0;
+}
 
 u32 measure_people(void) { return __atomic_load_n(&people, __ATOMIC_RELAXED); }
 

@@ -51,7 +51,7 @@ static const char *part_usual(const SettingGroup *group, u32 part) {
     return settings[group->parts[part]].value;
 }
 
-static const char *setting_usual(Setting setting) {
+const char *setting_usual(Setting setting) {
     for (const SettingGroup *group = setting_groups; group < setting_groups + setting_group_count; ++group)
         for (u32 k = 0; k < group->count; ++k)
             if (group->parts[k] == setting) return part_usual(group, k);

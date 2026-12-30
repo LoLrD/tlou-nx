@@ -272,7 +272,7 @@ void lend_back(void) {
 bool lend_whole(Image *source, Image *target) {
     const Surface &from = source->surface, &to = target->surface;
     if (!source->is_depth || from.layers > 1 || from.levels > 1) return false;
-    return loan.copied(source, target, ways.lends && from.width == to.width && from.height == to.height, frame_number);
+    return key_did(SET_LEND_DEPTH, loan.copied(source, target, ways.lends && from.width == to.width && from.height == to.height, frame_number));
 }
 
 bool move_whole(Image *source, Image *target) {
@@ -290,6 +290,7 @@ bool move_whole(Image *source, Image *target) {
     pass_forget();
     moved = {source, target};
     ++swaps;
+    key_worked(SET_SWAP_COPIES);
     return true;
 }
 
@@ -600,7 +601,7 @@ void refresh(Image *image, Access access) {
         image->seen = work_order;
         if (newest && (!image->on_gpu || whole)) {
             if (newest->order > image->filled) image->filled = 0;
-            if (ways.filled && image->filled && newest->stale) leave_out(newest, image);
+            if (key_did(SET_SKIP_FILLED_COPIES, ways.filled && image->filled && newest->stale)) leave_out(newest, image);
             else store(newest, " is read as " + look_of(image));
             return load(image);
         }
@@ -620,7 +621,7 @@ void refresh(Image *image, Access access) {
 
 bool rests(const Image *image) {
     bool steady = !image->on_gpu && !image->is_target && !image->changes && image->used + 1 >= frame_number;
-    return steady && option(SET_REST_PICTURES) && (frame_number + slot_of(image->address)) % REST;
+    return key_did(SET_REST_PICTURES, steady && option(SET_REST_PICTURES) && (frame_number + slot_of(image->address)) % REST);
 }
 
 u32 skip_of(const Image *image) {
@@ -973,7 +974,7 @@ Place image_kept(const u32 *words, u32 at) {
     if (same && touched[last.page] <= last.order && touched_last(image->address, image->bytes) <= last.order) {
         u32 kept_at = ways.looks && !image->is_depth ? at + 1 : 0;
         if (last.frame == (u32)frame_number) return {image, last.level, kept_at};
-        if (ways.images && !image->is_depth) {
+        if (key_did(SET_KEEP_IMAGES, ways.images && !image->is_depth)) {
             if (rests(image)) image->used = frame_number;
             else refresh(image, READ);
             last.frame = (u32)frame_number, last.order = work_order, last.altered = altered[last.slot];
@@ -1266,7 +1267,7 @@ u32 sampler_of(const u32 *words, bool compare, bool sharp) {
     if (asked != frame_number) asked = frame_number, most = std::max(1.0f, (float)option(SET_ANISOTROPY));
     u64 key = (((words[0] * 0x9E3779B97F4A7C15ull ^ words[1]) * 0x9E3779B97F4A7C15ull ^ words[2]) * 0x9E3779B97F4A7C15ull ^ words[3]) * 0x9E3779B97F4A7C15ull ^ (u64)(sharp ? most : 1) ^ (u64)compare << 63;
     auto &near = near_samplers[key >> 32 & (NEAR_SAMPLERS - 1)];
-    if (ways.looks && near.id && near.key == key) return near.id;
+    if (key_did(SET_SHORT_LOOKS, ways.looks && near.id && near.key == key)) return near.id;
     auto [at, fresh] = samplers.try_emplace(key);
     if (!fresh) return near = {key, at->second}, at->second;
     gcn_sampler_desc about;

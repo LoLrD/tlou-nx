@@ -3,6 +3,7 @@
 #include "atrac9/libatrac9.h"
 #include "atrac9_fast/atrac9_fast.h"
 #include "minimp3/minimp3.h"
+#include "stopwatch.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -263,6 +264,7 @@ static void block_end(Decoder *d) {
 }
 
 static const i16 *at9_frame(Decoder *d, const u8 *input, i16 *samples, int *bytes) {
+    WATCH_ALONE(SET_SOUND_KEPT_MB);
     if (!d->frame) block_begin(d, input);
     else if (d->whole && memcmp(input, d->before + d->block_size - d->block_left, d->block_left)) block_part(d);
     u32 count = d->frame_samples * d->channels;

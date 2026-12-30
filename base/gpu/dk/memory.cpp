@@ -382,7 +382,7 @@ u32 still_mark(void) { return (u32)(STILL | gpu_frame); }
 void small_ready(u64 at, u64 size) {
     u64 slot = (at - space_base) / CACHE_PAGE, last = (at + size - 1 - space_base) / CACHE_PAGE;
     u32 still = still_mark();
-    if (ways.spare && flushed[slot] == still && flushed[last] == still) return;
+    if (key_did(SET_SPARE_CACHE, ways.spare && flushed[slot] == still && flushed[last] == still)) return;
     cleaned_small += size;
     cache_clean_now(at, size);
 }
@@ -391,7 +391,7 @@ void cache_ready(u64 at, u64 size) {
     static u64 frame;
     if (size <= CACHE_PAGE) return small_ready(at, size);
     if (frame != frame_number) frame = frame_number, frame_round = flush_round - 1;
-    u32 still = still_mark(), mark = option(SET_CLEAN_ONCE) && gpu_memory_still(at) ? still : flush_round;
+    u32 still = still_mark(), mark = key_did(SET_CLEAN_ONCE, option(SET_CLEAN_ONCE) && gpu_memory_still(at)) ? still : flush_round;
     for (u64 page = at / CACHE_PAGE, last = (at + size - 1) / CACHE_PAGE; page <= last;) {
         u64 slot = page - space_base / CACHE_PAGE, run = 0;
         while (page + run <= last && flushed[slot + run] != flush_round && flushed[slot + run] != still) {
@@ -409,7 +409,7 @@ void cache_ready(u64 at, u64 size) {
 void cache_clean_now(u64 at, u64 size) {
     batch_open();
     cleaned_bytes += size;
-    auto work = !ways.cache ? system_cache_flush : ways.spare ? system_cache_clean_later : system_cache_clean;
+    auto work = !key_did(SET_LIGHT_CACHE, ways.cache) ? system_cache_flush : ways.spare ? system_cache_clean_later : system_cache_clean;
     put([=](DkCmdBuf) { work((const void *)at, size); });
 }
 
@@ -427,6 +427,7 @@ static void barrier_emit(bool full) {
     waits_full += full;
     calls_wait(full ? WAIT_FULL : WAIT_LIGHT);
     u32 narrow = full ? 0 : ways.narrow;
+    key_did(SET_NARROW_WAITS, narrow);
     Written dropped = narrow < 2 ? Written{true, true} : hazards.behind;
     put([=](DkCmdBuf to) {
         dkCmdBufBarrier(to, full ? DkBarrier_Full : DkBarrier_Primitives, (dropped.images ? DkInvalidateFlags_Image : 0) | (narrow ? 0 : DkInvalidateFlags_Shader) | (full ? DkInvalidateFlags_L2Cache : 0));
@@ -674,7 +675,7 @@ static Range bent_join(u64 at, u64 end) {
 }
 
 void guest_bent(u64 at, u64 size) {
-    ways.spare ? bent_note(at, size) : guest_written(at, size);
+    key_did(SET_SPARE_CACHE, ways.spare) ? bent_note(at, size) : guest_written(at, size);
     if (!option(SET_CLEAN_ONCE) || is_uncached(at, size)) return;
     Range whole = bent_join(at, at + size);
     u64 first = std::max(whole.at, at - std::min<u64>(at, CACHE_PAGE)), last = std::min(whole.at + whole.size, at + size + CACHE_PAGE);
@@ -758,6 +759,7 @@ bool copy_put(u64 to, u64 from, u64 size) {
     barrier_wanted();
     guest_written(to, size);
     ++copies_put;
+    key_worked(SET_SHORT_COPIES);
     return true;
 }
 

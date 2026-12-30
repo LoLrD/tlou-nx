@@ -160,7 +160,7 @@ const Pass *targets_find(const GpuState *state) {
     static Pass fresh;
     const AmdGpu::Regs &registers = registers_of(state);
     const Pass *pass = &asked.pass;
-    if (!ways.images || !asked.holds(state)) asked.keep(state, fresh, targets_search(registers, fresh)), pass = &fresh;
+    if (!key_did(SET_KEEP_IMAGES, ways.images && asked.holds(state))) asked.keep(state, fresh, targets_search(registers, fresh)), pass = &fresh;
     u32 slice = registers.depth_view.slice_start;
     if (pass->depth.image && layer_taken(pass->depth.image, slice)) fresh.depth.clear = asked.pass.depth.clear;
     if (pass->depth_write || pass->depth.clear) pass->depth.image->blank_slices &= ~(1ull << (slice & 63)), layer_drawn(pass->depth.image, slice);
@@ -203,7 +203,7 @@ void pass_begin(const Pass &pass) {
     for (const Target &color : pass.colors)
         if (color.image) hazards.image(color.image->marks, Use::Draw);
     if (pass.depth.image) {
-        bool depth_writes = pass.depth.clear || pass.depth_write || pass.stencil || !option(SET_READONLY_DEPTH);
+        bool depth_writes = !key_did(SET_READONLY_DEPTH, !pass.depth.clear && !pass.depth_write && !pass.stencil && option(SET_READONLY_DEPTH));
         hazards.image(pass.depth.image->marks, depth_writes ? Use::Draw : Use::Sample);
     }
     hazards_place(false);

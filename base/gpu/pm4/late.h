@@ -310,7 +310,7 @@ class Late {
         low = low < out.at ? low : out.at;
         high = high > piece->end() ? high : piece->end();
         for (u32 k = 0; k < skin.moves && !waits; ++k) wear(ranges[skin.moving[k]].at, ranges[skin.moving[k]].size);
-        if (!waits) return false;
+        if (!key_did(SET_LATE_SKINNING, waits)) return false;
         ++left;
         piece->stage = stage;
         memcpy(piece->groups, groups, sizeof piece->groups);

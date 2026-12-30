@@ -1,4 +1,5 @@
 #include "passes.h"
+#include "../../../base/runtime/worked.h"
 #include "../../../base/gpu/pm4/render.h"
 
 #include <string.h>
@@ -103,7 +104,7 @@ static bool joins(u64 part, u64 mesh, u32 fade, u64 mark) {
     if (!choice || !(__atomic_load_n(choice, __ATOMIC_RELAXED) & JOINS)) return false;
     u64 before = __atomic_fetch_or(choice, mark, __ATOMIC_RELAXED);
     if (before & mark || mark == SHADED) return true;
-    if (mark == LEFT) __atomic_fetch_add(&joined, 1, __ATOMIC_RELAXED);
+    if (key_did(SET_JOINED_DEPTH, mark == LEFT)) __atomic_fetch_add(&joined, 1, __ATOMIC_RELAXED);
     if (before & (LEFT | WROTE)) __atomic_fetch_sub(mark == LEFT ? &wrote_alone : &left_alone, 1, __ATOMIC_RELAXED);
     else __atomic_fetch_add(mark == LEFT ? &left_alone : &wrote_alone, 1, __ATOMIC_RELAXED);
     return true;

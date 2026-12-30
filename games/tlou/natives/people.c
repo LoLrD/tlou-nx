@@ -1,4 +1,5 @@
 #include "passes.h"
+#include "../../../base/runtime/stopwatch.h"
 
 #include <math.h>
 
@@ -67,7 +68,10 @@ static bool rests(u64 work, u64 thing) {
 }
 
 GUEST Ret f_0a032d0(u64 work, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+    WATCH(SET_LATE_UNSEEN);
     u64 thing = LS64(work + WORK_THING);
-    if (rests(work, thing)) return f_00f20e0(thing, work, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
+    bool waits = rests(work, thing);
+    if (waits) key_worked(SET_LATE_UNSEEN);
+    if (waits) return f_00f20e0(thing, work, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     return f_0a032d0_original(work, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }

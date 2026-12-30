@@ -385,7 +385,7 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     if (!program) return false;
     const Runtime &runtime = runtime_of(state, stage);
     if (choose(*program, runtime, out)) {
-        if (ways.ahead) shader_ahead(out->shader);
+        if (key_did(SET_FETCH_AHEAD, ways.ahead)) shader_ahead(out->shader);
         return out->shader->code;
     }
     shader_export(state, stage, program->name, out->code, out->user);

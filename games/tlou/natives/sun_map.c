@@ -1,4 +1,5 @@
 #include "passes.h"
+#include "../../../base/runtime/worked.h"
 #include "sizes.h"
 
 #include <math.h>
@@ -135,7 +136,7 @@ bool sun_part_aside(u64 part, u64 mesh) {
         out = apart(slice, at, sides, way, least, most);
     }
     count(&looked);
-    if (out) count(&aside);
+    if (key_did(SET_SKIP_ASIDE, out)) count(&aside);
     return out;
 }
 

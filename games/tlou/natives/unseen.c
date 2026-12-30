@@ -1,4 +1,5 @@
 #include "passes.h"
+#include "../../../base/runtime/worked.h"
 #include "../../../base/gpu/pm4/render.h"
 
 #include <math.h>
@@ -161,7 +162,7 @@ bool unseen_box(u64 mesh, Box *out) {
 
 void unseen_cover(u64 mesh) {
     Slot *slot = slot_at(mesh);
-    if (slot->mesh) slot->covered = frame;
+    if (key_did(SET_SKIP_COVERED, slot->mesh)) slot->covered = frame;
 }
 
 static bool away_from_picture(const Slot *slot) { return slot->covered == frame || outside(slot->mesh); }
@@ -204,7 +205,7 @@ static void choose_showing(u64 figures) {
 }
 
 static u64 list_showing(void) {
-    if (left_out) count(&short_passes);
+    if (key_did(SET_SHORT_LISTS, left_out)) count(&short_passes);
     __atomic_fetch_add(&passed_over, left_out, __ATOMIC_RELAXED);
     return (u64)&showing;
 }
@@ -287,6 +288,7 @@ static bool mirror_outside(u64 shot) {
     ++mirrors;
     if (!option(SET_SKIP_MIRROR) || (isfinite(LSV(shot + SHOT_WIDTH)[0]) && isfinite(LSV(shot + SHOT_HEIGHT)[1]))) return false;
     ++mirrors_left_out;
+    key_worked(SET_SKIP_MIRROR);
     return true;
 }
 

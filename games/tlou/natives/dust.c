@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "../../../base/runtime/stopwatch.h"
 
 enum { SOURCES = 0x9A8, SOURCE_TABLE = 0x90, SOURCE_ROW = 40, ALIVE = 0xA80, MOVING = 0xB00, WORDS = 16 };
 enum { NUMBER = 0x00, NAME = 0x08, BEGAN = 0x14, STEP = 0x1C, FRACTION_BITS = 4, LONGEST_STEP = 0xFFF, NODE_SOURCE = 0x20, PIECES = 0x2334 };
@@ -56,6 +57,7 @@ GUEST Ret f_08c7180(u64 manager, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 
 }
 
 GUEST Ret f_0c49c50(u64 job, u64 node, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+    WATCH(SET_LATE_DUST);
     u32 pieces = LS32(job + PIECES);
     Ret done = f_0c49c50_original(job, node, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     if ((u8)done.rax || LS32(job + PIECES) != pieces) __atomic_store_n(&slot_of(LS64(node + NODE_SOURCE))->seen, frame, __ATOMIC_RELAXED);
@@ -63,7 +65,8 @@ GUEST Ret f_0c49c50(u64 job, u64 node, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp
 }
 
 GUEST Ret f_0c4e950(u64 job, u64 node, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+    WATCH(SET_LATE_DUST);
     __atomic_fetch_add(&moved, 1, __ATOMIC_RELAXED);
-    if (slot_of(LS64(node + NODE_SOURCE))->rests == frame) return __atomic_fetch_add(&left_out, 1, __ATOMIC_RELAXED), (Ret){0};
+    if (slot_of(LS64(node + NODE_SOURCE))->rests == frame) return key_worked(SET_LATE_DUST), __atomic_fetch_add(&left_out, 1, __ATOMIC_RELAXED), (Ret){0};
     return f_0c4e950_original(job, node, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }

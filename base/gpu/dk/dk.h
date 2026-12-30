@@ -111,8 +111,10 @@ struct Built {
     gcn_shader_info info;
 
     const DkShader *fast(void) const {
-        if (!(pack->stage == GCN_HW_CS ? ways.compute : ways.pixels)) return nullptr;
-        return roomy && ways.roomy ? &roomy[ways.roomy - 1] : quick;
+        bool computes = pack->stage == GCN_HW_CS;
+        if (!(computes ? ways.compute : ways.pixels)) return nullptr;
+        key_did(computes ? SET_FAST_COMPUTE : SET_FAST_PIXELS, quick);
+        return key_did(SET_FETCH_REGISTERS, roomy && ways.roomy) ? &roomy[ways.roomy - 1] : quick;
     }
 };
 

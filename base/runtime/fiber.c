@@ -1,4 +1,5 @@
 #include "stacks.h"
+#include "stopwatch.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +16,7 @@ typedef struct Fiber {
     u8 *guest_stack;
     u64 guest_size;
     struct Fiber *spare, *made;
+    struct Watched *watched;
 } Fiber;
 
 typedef struct {
@@ -48,6 +50,8 @@ void host_stack_start(void);
 
 static Fiber *spares, *made;
 static u32 spares_lock;
+
+Watched **watch_top(Thread *c) { return c->fiber ? &((Fiber *)c)->watched : &((GuestThread *)c)->watched; }
 
 static __attribute__((noinline)) Host *host_now_here(void) {
     __asm__ volatile("" : : : "memory");
@@ -124,6 +128,7 @@ i32 IMPORT(_sceFiberInitializeImpl)(GuestFiber *guest, const char *name, GuestFn
     lock_give(&spares_lock);
     if (!fiber) fiber = fiber_make();
     fiber->context = (Thread){.mxcsr = 0x9FC0, .fiber = &fiber->context};
+    fiber->watched = NULL;
     fiber->entry = entry;
     fiber->initial = initial;
     fiber->guest_stack = stack;

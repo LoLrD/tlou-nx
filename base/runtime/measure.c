@@ -1,4 +1,6 @@
 #include "measure.h"
+#include "keys_table.h"
+#include "stopwatch.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -9,10 +11,10 @@
 #include "../gpu/pm4/pm4.h"
 #include "../gpu/pm4/render.h"
 
-enum { PARTS = 640, BLOCKS = 32, FRAMES = 1024, SETTINGS_KEPT = 64, ALL = -1, NOTHING = -2, NAMES = 48, LINE = 420, PATH = 1024, CODE_TURNS = 4, CODE_PARTS = 3 };
+enum { PARTS = 640, BLOCKS = 32, FRAMES = 1024, SETTINGS_KEPT = 96, ALL = -1, NOTHING = -2, NAMES = 48, LINE = 420, PATH = 1024, CODE_TURNS = 4, CODE_PARTS = 3, STEP_LINE = 8192 };
 enum { TESTS = 32, ROUND_SECONDS = 2, LEAST_ROUNDS = 4 };
 
-static const u64 SECOND = 1000000000, MILLION = 1000000, SKIPPED = 2 * SECOND, LOST = 300 * SECOND;
+static const u64 SECOND = 1000000000, MILLION = 1000000, SKIPPED = 2 * SECOND, LOST = 300 * SECOND, STEP_SKIPPED = SECOND / 2, STEP_MEASURED = 2 * SECOND;
 static const double SAME_SCENE = 1.05, AT_LIMIT = 17.5, SAME_START = 1.02, SURE_OF_FOUR = 2.5, SCENE_GONE = 0.6, SCENE_MOVED = 0.2;
 
 typedef enum { FRAME, GPU, COMMANDS, PROCESSOR, DRAWS, CLOCKS } Clock;
@@ -26,9 +28,9 @@ typedef struct {
     i32 setting;
     u32 level;
     bool usual, alone;
-    u32 people;
+    u32 people, frames;
     Value values[CLOCKS];
-    double middle, worst, at_limit;
+    double middle, worst, slow, seconds, turn, at_limit;
     HostClocks clocks;
 } Part;
 
@@ -50,11 +52,17 @@ typedef struct {
 static const GameSetting quiet[] = {{SET_FRAME_LIMIT, "60"}, {SET_GPU_WATCH, "0"}, {SET_PROFILE_SECONDS, "0"}};
 enum { QUIET = sizeof quiet / sizeof *quiet };
 
+static const char STEP_END[] = " end\n";
 static const char *own_quiet[QUIET];
 static State state;
 static Setting code;
 static u32 phase;
 static bool by_code;
+static const char *launch;
+static u32 written;
+static bool opened;
+static char picture_before[512];
+static u64 ended;
 static Turn turns[CODE_TURNS];
 static u32 turn_count;
 static const MeasurePlace *place;
@@ -67,9 +75,10 @@ static double samples[CLOCKS][BLOCKS], lengths[FRAMES];
 static u64 asked, since, block_since, frame_since, before[CLOCKS], saves_before;
 static u32 stops;
 static bool there, docked;
-static const char *broken;
+static const char *broken, *remark;
+static u64 came, came_played;
 
-static bool by_rounds(void) { return place->rounds && !by_code; }
+static bool by_rounds(void) { return place->rounds && !by_code && !launch; }
 
 static State state_now(void) { return __atomic_load_n(&state, __ATOMIC_ACQUIRE); }
 static void state_set(State next) { __atomic_store_n(&state, next, __ATOMIC_RELEASE); }
@@ -89,10 +98,11 @@ const char *measure_own(Setting setting) {
 }
 
 const char *measure_progress(void) {
-    static char text[16];
+    static char text[128];
     State now = state_now();
-    if (now == DONE) return broken ? "stopped" : "done";
-    if (by_rounds()) snprintf(text, sizeof text, "%u%%", (100 * phase + 100 * part / part_count) / (phase || place->next ? 2 : 1));
+    if (now == DONE && !broken) return remark ?: "done";
+    if (now == DONE) return snprintf(text, sizeof text, "measuring stopped: %s", broken), text;
+    if (by_rounds() || launch) snprintf(text, sizeof text, "%u%%", (100 * phase + 100 * part / part_count) / (phase || place->next ? 2 : 1));
     else snprintf(text, sizeof text, "%u/%u", now == WAITING ? 0 : part + 1, part_count);
     return text;
 }
@@ -169,8 +179,8 @@ static void rounds_plan(void) {
 static void parts_plan(void) {
     part = part_count = 0;
     if (by_rounds()) return rounds_plan();
-    if (by_code) {
-        for (u32 k = 0; k < CODE_PARTS; ++k) part_add(ALL, 0, true);
+    if (by_code || launch) {
+        for (u32 k = 0; k < (launch ? keys_steps() : CODE_PARTS); ++k) part_add(ALL, 0, true);
         return;
     }
     part_add(ALL, 0, true);
@@ -190,7 +200,7 @@ static void setting_apply(const MeasuredSetting *one, const char *value) {
 }
 
 static bool is_left(i32 k) { return !place->rounds && measured_settings[k].places & WHOLE_STREET; }
-static bool is_players(i32 k) { return place->rounds && setting_of_picture(measured_settings[k].setting); }
+static bool is_players(i32 k) { return place->rounds && (setting_of_picture(measured_settings[k].setting) || (launch && !(measured_settings[k].places & (NO_PICTURE | WHOLE_STREET)))); }
 static const char *usual_in(i32 k) { return is_players(k) ? own[k] : measured_settings[k].usual; }
 
 static const char *value_in(const Part *now, i32 k) {
@@ -401,6 +411,63 @@ static void rounds_print(FILE *file) {
     clocks_put(file);
 }
 
+static FILE *steps_open(const char *way) {
+    char more[NAMES];
+    snprintf(more, sizeof more, "keys-%s", launch);
+    return table_open(more, way);
+}
+
+static bool ends_with(const char *line, const char *end) {
+    size_t size = strlen(line), last = strlen(end);
+    return size >= last && !strcmp(line + size - last, end);
+}
+
+static u32 steps_found(void) {
+    static char line[STEP_LINE];
+    u32 found = 0;
+    *picture_before = 0;
+    FILE *file = steps_open("r");
+    while (file && fgets(line, sizeof line, file)) {
+        if (!strncmp(line, "columns ", 8) && !keys_named(line + 8)) stop("measure_table: measure-%s-keys-%s.txt was made with other columns, move it away", place->name, launch);
+        if (!strncmp(line, "picture ", 8)) snprintf(picture_before, sizeof picture_before, "%.*s", (int)strcspn(line, "\r\n"), line);
+        found += !strncmp(line, "step=", 5) && ends_with(line, STEP_END);
+    }
+    if (file) fclose(file);
+    return found;
+}
+
+static void steps_title(FILE *file) {
+    if (written) {
+        fprintf(file, "\nagain from step %u, %s\n", written + 1, docked ? "docked" : "in hands");
+        return;
+    }
+    char picture[sizeof picture_before];
+    picture_line(picture, sizeof picture);
+    fprintf(file, "%s, table %s, %u steps, %s\n%s\ncolumns", place->name, launch, keys_steps(), docked ? "docked" : "in hands", picture);
+    keys_names_write(file);
+}
+
+static void step_write(const Part *one) {
+    FILE *file = steps_open(written ? "a" : "w");
+    if (!file) return;
+    if (!opened) steps_title(file);
+    opened = true;
+    keys_step_write(file, written);
+    fprintf(file, " turn=%.0f seconds=%.4f frames=%u frame=%.4f slow=%.4f gpu=%.4f commands=%.4f all=%.4f draws=%.1f people=%u clocks=%u/%u/%u", one->turn, one->seconds, one->frames, one->values[FRAME].mean, one->slow, one->values[GPU].mean, one->values[COMMANDS].mean, one->values[PROCESSOR].mean, one->values[DRAWS].mean,
+            one->people, one->clocks.processor, one->clocks.video, one->clocks.memory);
+    stopwatch_write(file, one->frames);
+    fprintf(file, "%s", STEP_END);
+    fclose(file);
+    ++written;
+}
+
+static void steps_end(void) {
+    FILE *file = steps_open("a");
+    line_put(file, "%s: %u of %u steps of table %s are done%s%s", place->name, written, keys_steps(), launch, broken ? ", stopped: " : "", broken ? broken : "");
+    if (written < keys_steps()) remark = "a part is measured, start the game again";
+    if (file) fclose(file);
+}
+
 static double turn_of(u32 which, Clock clock) { return turns[which].values[clock]; }
 
 static void turns_read(void) {
@@ -454,14 +521,31 @@ static const MeasurePlace *place_of(const char *name) {
     stop("measure: there is no place %s", name);
 }
 
-static void place_next(void) {
+static void place_end(void) {
+    if (launch) return steps_end();
     FILE *file = table_open("", "w");
     rounds_print(file);
     if (file) fclose(file);
+}
+
+static void steps_continue(void) {
+    opened = false;
+    part = written = steps_found();
+    if (part) say("MEASURE %s: %u of %u steps of table %s are there already", place->name, part, part_count, launch);
+    u32 end = place->steps_most ? (part / place->steps_most + 1) * place->steps_most : part_count;
+    if (end < part_count) part_count = end;
+}
+
+static void place_next(void) {
+    place_end();
     place = place_of(place->next);
     ++phase;
+    if (launch) keys_choose(phase);
     parts_plan();
-    since = host_now();
+    if (launch) steps_continue();
+    came = since = host_now(), came_played = measure_game_time();
+    ended = 0;
+    stance_ask();
     say("MEASURE %s: the next place, %u seconds to settle", place->name, place->settle_seconds);
     state_set(WAITING);
     input_part(place->event);
@@ -471,45 +555,62 @@ static void finish(void) {
     for (i32 k = 0; k < (i32)measured_setting_count; ++k)
         if (!is_left(k)) setting_apply(&measured_settings[k], own[k]);
     for (u32 k = 0; k < QUIET; ++k) setting_try(quiet[k].setting, own_quiet[k]);
+    if (launch) stopwatch_stop(), keys_back(), steps_end();
     FILE *file = table_open("", "w");
     if (broken) line_put(file, "%s: stopped, %s", place->name, broken);
     else if (by_rounds()) rounds_print(file);
-    else table_print(file);
+    else if (!launch) table_print(file);
     if (by_code && !broken && scene_stayed()) turn_end(file);
-    if (!broken && !by_rounds() && !scene_stayed()) line_put(file, "the scene did not stay the same, do not trust these numbers");
+    if (by_code && !broken && !scene_stayed()) remark = "the scene moved, this start does not count";
+    if (!broken && !by_rounds() && !launch && !scene_stayed()) line_put(file, "the scene did not stay the same, do not trust these numbers");
     line_put(file, "the saves are %s", saves_sum() == saves_before ? "as they were" : "CHANGED");
     line_put(file, "done, the settings of the player are back");
     if (file) fclose(file);
     state_set(DONE);
 }
 
+static double slow_quarter(void) {
+    u32 from = long_frames * 3 / 4;
+    double sum = 0;
+    for (u32 k = from; k < long_frames; ++k) sum += lengths[k];
+    return sum / (long_frames - from);
+}
+
 static void part_end(void) {
     Part *one = &parts[part];
+    if (launch) block_end(), stopwatch_end();
     host_clocks(&one->clocks);
+    one->frames = long_frames;
     one->people = measure_people();
     for (u32 k = 0; k < CLOCKS; ++k) one->values[k] = value_of(samples[k], blocks);
     qsort(lengths, long_frames, sizeof *lengths, longer);
     one->middle = lengths[long_frames / 2];
     one->worst = lengths[long_frames * 95 / 100];
+    one->slow = slow_quarter();
+    one->seconds = (double)(frame_since - since) / SECOND;
     u32 fast = 0;
     while (fast < long_frames && lengths[fast] < AT_LIMIT) ++fast;
     one->at_limit = 100.0 * fast / long_frames;
     ++part;
+    ended = host_now();
     state_set(CHANGING);
 }
 
 static u64 measured_time(void) {
     u64 seconds = option(SET_MEASURE_SECONDS);
+    if (launch && seconds * SECOND > STEP_MEASURED) return STEP_MEASURED;
     return (by_rounds() && seconds > ROUND_SECONDS ? ROUND_SECONDS : seconds) * SECOND;
 }
 
 static u64 skipped_time(void) {
+    if (launch) return STEP_SKIPPED;
     if (!by_rounds()) return SKIPPED;
     return SECOND * (1 + (parts[part].alone ? measured_settings[parts[part].setting].warm_seconds : 0));
 }
 
 static void part_begin(u64 now) {
     blocks = frames = long_frames = 0;
+    if (launch) stopwatch_begin();
     clocks_read(before);
     since = block_since = frame_since = now;
     state_set(MEASURING);
@@ -519,7 +620,7 @@ static void frame_add(u64 now) {
     if (long_frames < FRAMES) lengths[long_frames++] = (double)(now - frame_since) / 1e6;
     frame_since = now;
     ++frames;
-    if (now - block_since >= SECOND) block_end();
+    if (!launch && now - block_since >= SECOND) block_end();
     if (now - since >= measured_time()) part_end();
 }
 
@@ -534,16 +635,40 @@ bool measure_event(const char *name) {
     if (there) return false;
     if (strcmp(name, place->event)) return true;
     there = true;
-    since = host_now();
+    came = since = host_now(), came_played = measure_game_time();
+    stance_ask();
     say("MEASURE %s: the place is there, %u seconds to settle", place->name, place->settle_seconds);
     return true;
 }
 
+static bool picture_same(void) {
+    char picture[sizeof picture_before];
+    picture_line(picture, sizeof picture);
+    if (!*picture_before || !strcmp(picture, picture_before)) return true;
+    say("MEASURE the first part had the %s", picture_before);
+    say("MEASURE now it is the %s", picture);
+    return false;
+}
+
 static void place_ready(void) {
+    if (launch && !picture_same()) broken = "the picture is not the one of the first part";
+    if (launch) stopwatch_start();
     docked = host_docked();
     stops = host_stops();
     say("MEASURE %s: %u parts, %llu seconds, %s", place->name, part_count, part_count * (skipped_time() + measured_time()) / SECOND, docked ? "docked" : "in hands");
     state_set(CHANGING);
+}
+
+static void place_wait(u64 now) {
+    if (measure_game_time() - came_played < place->before_seconds * 1000) {
+        since = now;
+        if (now - came >= LOST) broken = "the game did not start in five minutes", state_set(CHANGING);
+        return;
+    }
+    StanceStep step = stance_step(place->stance, now);
+    if (step == STANCE_WAITS) since = now;
+    if (step == STANCE_FAILED) broken = place->stance == WORLD_STANDS ? "the pause did not open" : "the pause did not close", state_set(CHANGING);
+    if (step == STANCE_REACHED && now - since >= place->settle_seconds * SECOND) place_ready();
 }
 
 void measure_frame(void) {
@@ -552,7 +677,8 @@ void measure_frame(void) {
     if (!saves_before) saves_before = saves_sum();
     u64 now = host_now();
     if (now_state == WAITING && !there && now - asked >= LOST) broken = "the place did not come in five minutes", state_set(CHANGING);
-    if (now_state == WAITING && there && now - since >= place->settle_seconds * SECOND) place_ready();
+    stance_frame();
+    if (now_state == WAITING && there) place_wait(now);
     if (now_state == SKIPPING) frame_skip(now);
     if (now_state == MEASURING) frame_add(now);
 }
@@ -560,12 +686,16 @@ void measure_frame(void) {
 void measure_turn(void) {
     if (state_now() != CHANGING) return;
     gpu_wait_idle();
+    if (launch && part > written) step_write(&parts[written]);
     if (!broken && host_docked() != docked) broken = docked ? "the console was taken from the dock" : "the console was put into the dock";
+    if (!broken && stance_lost(place->stance)) broken = place->stance == WORLD_STANDS ? "the pause closed by itself" : "the game stands still";
     if (!broken && host_stops() != stops) broken = "the game was left for the HOME menu or the console slept";
-    if (!broken && part == part_count && by_rounds() && place->next) return place_next();
+    if (!broken && part == part_count && (by_rounds() || launch) && place->next) return place_next();
     if (broken || part == part_count) return finish();
-    part_apply(&parts[part]);
+    if (launch) keys_apply(part);
+    else part_apply(&parts[part]);
     since = frame_since = host_now();
+    parts[part].turn = ended ? (double)(since - ended) / MILLION : 0;
     state_set(SKIPPING);
 }
 
@@ -588,11 +718,26 @@ static void code_try(void) {
     say("MEASURE %s: start %u of %d, %s = %u", place->name, turn_count + 1, CODE_TURNS, setting_name(code), turn_count & 1);
 }
 
+static bool table_start(void) {
+    const MeasurePlace *first = place;
+    bool whole = true;
+    for (u32 k = 0; place; place = place->next ? place_of(place->next) : NULL, ++k) {
+        keys_read(k, place->name, launch);
+        whole &= steps_found() >= keys_steps();
+    }
+    if (whole) return say("MEASURE %s: table %s is measured, take measure and measure_table out of the settings", first->name, launch), false;
+    place = first;
+    keys_choose(0);
+    return true;
+}
+
 void measure_start(void) {
     const char *name = option_text(SET_MEASURE);
     if (!name) return;
     place = place_of(name);
     if (option_text(SET_MEASURE_CODE) && !code_start(option_text(SET_MEASURE_CODE))) return;
+    launch = by_code ? NULL : option_text(SET_MEASURE_TABLE);
+    if (launch && !table_start()) return;
     if (measured_setting_count > SETTINGS_KEPT) stop("more than %d settings to measure", SETTINGS_KEPT);
     for (i32 k = 0; k < (i32)measured_setting_count; ++k) {
         own[k] = option_text(measured_settings[k].setting);
@@ -606,6 +751,7 @@ void measure_start(void) {
         setting_try(quiet[k].setting, quiet[k].value);
     }
     parts_plan();
+    if (launch) steps_continue();
     say("MEASURE %s: waiting for the place", place->name);
     asked = host_now();
     state_set(WAITING);

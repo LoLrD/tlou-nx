@@ -6,18 +6,18 @@ enum { ROOM = 1, MENU = 2, STREET = 4, SIZES = 8, ROAD = 16, CITY = 32, CITY_LIV
 enum { DARK_ROUNDS = 6, WALLS_ROUNDS = 6, STILL_ROUNDS = 6, LIVE_ROUNDS = 18 };
 
 const MeasurePlace measure_places[] = {
-    {"room", "nosave task home-hom-house-daughter-room", "", "scene", 20, .mark = ROOM},
+    {"room", "nosave task home-hom-house-daughter-room", "", "scene", 20, .mark = ROOM, .before_seconds = 1},
     {"menu", "nosave", "6-40/5:options", "boot", 60, .mark = MENU},
-    {"street", "nosave task home-hom-town-run-start", "scene+8:options", "scene", 28, .mark = STREET},
-    {"road", "nosave task home-hom-road-suburbs-start", "scene+80:options", "scene", 100, .mark = ROAD},
-    {"sizes-room", "nosave task home-hom-house-daughter-room", "", "scene", 20, .mark = SIZES},
-    {"sizes-street", "nosave task home-hom-town-run-start", "scene+8:options", "scene", 28, .mark = SIZES},
-    {"sizes-road", "nosave task home-hom-road-suburbs-start", "scene+80:options", "scene", 100, .mark = SIZES},
-    {"city", "nosave task home-hom-town-run-start", "scene+8:options,live+1:options", "scene", 28, .mark = CITY, .rounds = STILL_ROUNDS, .next = "city-live"},
-    {"city-live", "nosave task home-hom-town-run-start", "", "live", 10, .mark = CITY_LIVE, .rounds = LIVE_ROUNDS},
-    {"ride", "nosave task home-hom-road-suburbs-start", "scene+80:options", "scene", 100, .mark = RIDE, .rounds = STILL_ROUNDS},
-    {"light", "nosave task hunter-city-hun-hotel-basement-maze", "", "scene", 20, .mark = DARK, .rounds = DARK_ROUNDS},
-    {"walls", "nosave task military-city-mil-street-start-alley", "", "scene", 30, .mark = WALLS, .rounds = WALLS_ROUNDS},
+    {"street", "nosave task home-hom-town-run-start", "pause+0:options", "scene", 20, .mark = STREET, .stance = WORLD_STANDS, .before_seconds = 2},
+    {"road", "nosave task home-hom-road-suburbs-start", "pause+0:options", "scene", 20, .mark = ROAD, .stance = WORLD_STANDS, .before_seconds = 75},
+    {"sizes-room", "nosave task home-hom-house-daughter-room", "", "scene", 20, .mark = SIZES, .before_seconds = 1},
+    {"sizes-street", "nosave task home-hom-town-run-start", "pause+0:options", "scene", 20, .mark = SIZES, .stance = WORLD_STANDS, .before_seconds = 2},
+    {"sizes-road", "nosave task home-hom-road-suburbs-start", "pause+0:options", "scene", 20, .mark = SIZES, .stance = WORLD_STANDS, .before_seconds = 75},
+    {"city", "nosave task home-hom-town-run-start", "pause+0:options", "scene", 20, .mark = CITY, .rounds = STILL_ROUNDS, .next = "city-live", .stance = WORLD_STANDS, .before_seconds = 2},
+    {"city-live", "nosave task home-hom-town-run-start", "", "live", 10, .mark = CITY_LIVE, .rounds = LIVE_ROUNDS, .stance = WORLD_GOES},
+    {"ride", "nosave task home-hom-road-suburbs-start", "pause+0:options", "scene", 20, .mark = RIDE, .rounds = STILL_ROUNDS, .stance = WORLD_STANDS, .before_seconds = 75},
+    {"light", "nosave task hunter-city-hun-hotel-basement-maze", "", "scene", 20, .mark = DARK, .rounds = DARK_ROUNDS, .steps_most = 96, .before_seconds = 1},
+    {"walls", "nosave task military-city-mil-street-start-alley", "", "scene", 30, .mark = WALLS, .rounds = WALLS_ROUNDS, .before_seconds = 1},
 };
 const u32 measure_place_count = sizeof measure_places / sizeof *measure_places;
 

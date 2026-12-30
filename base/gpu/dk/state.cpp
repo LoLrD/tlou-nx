@@ -201,7 +201,7 @@ static bool state_same(const GpuState *line) {
 }
 
 void state_set(const GpuState *line, const Pass &pass) {
-    if (state_same(line)) return void(++states_kept);
+    if (key_did(SET_SAME_STATE, state_same(line))) return void(++states_kept);
     static State last;
     const AmdGpu::Regs &registers = registers_of(line);
     State state;

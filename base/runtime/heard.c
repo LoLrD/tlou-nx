@@ -1,4 +1,5 @@
 #include "heard.h"
+#include "worked.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -90,6 +91,7 @@ Heard *heard_find(const HeardKey *key) {
     u64 print = print_of(key);
     for (Heard *heard = *row_of(print); heard; heard = heard->next) {
         if (heard->print != print || !same(heard, key)) continue;
+        key_worked(SET_SOUND_KEPT_MB);
         heard->again = true;
         ++heard->users;
         ++pieces_found;

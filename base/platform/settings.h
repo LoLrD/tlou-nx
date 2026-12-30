@@ -143,6 +143,7 @@ extern "C" {
     X(DEBUG, PROFILE_SECONDS, NUMBER, "0", "Switch: length of one part of the function profile, 0 is off") \
     X(DEBUG, MEASURE, TEXT, "", "Place where the port measures by itself what every setting of the picture costs, for games that have such places; the table is in the journal") \
     X(DEBUG, MEASURE_CODE, TEXT, "", "Switch to compare at the place of measure over four starts, off and on by turns, for those that work only from the start; the port sets it by itself") \
+    X(DEBUG, MEASURE_TABLE, TEXT, "", "Number of a table of keys: at the place of measure the port changes many switches at once, step by step, as <place>-<number>.txt in the folder keys beside this file says") \
     X(DEBUG, MEASURE_SECONDS, NUMBER, "8", "Length of every step of measure, a shorter one only proves that measuring works") \
     X(DEBUG, MEASURE_ONLY, TEXT, "", "Names of groups or switches with commas between them: the places that measure by rounds give all their time to these") \
     X(DEBUG, EXTRA_WORK, NUMBER, "0", "Microseconds the thread of the GPU commands wastes in every frame, to see whether the measuring notices and whether this thread holds the frame") \
@@ -200,6 +201,7 @@ void setting_save(Setting setting, const char *value);
 void setting_set(Setting setting, const char *value);
 void setting_try(Setting setting, const char *value);
 const char *setting_name(Setting setting);
+const char *setting_usual(Setting setting);
 bool setting_mixed(Setting step);
 bool setting_of_picture(Setting setting);
 uint64_t option(Setting setting);

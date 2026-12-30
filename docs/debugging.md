@@ -229,6 +229,14 @@ image layout, waits and memory are different, so an error there shows only on th
   When one of them does not, do not trust the table. The picture is the player's own, only the street is full, whatever `crowd` says, and the table
   tells how many people were there, so that `usual` can be compared with the journal of an ordinary game.
   `measure_only = "sound, fast_pitch"` gives all the time to these groups or single switches, for those the first table left in doubt.
+- `measure_table = "1"` beside `measure` prices all the switches at once. The port reads `keys/<place>-1.txt` beside the settings file, `city` then
+  takes `keys/city-live-1.txt` too, and stops at once when a table is missing or asks for a switch this build does not have. The first line names the
+  columns: `+` joins switches that go together, `=3000` is the value a switch works with instead of 1, `=0:1000` also gives another value than 0 for
+  the older way, `EMPTY_` columns change nothing. Every other line is a step of two and a half seconds, `1` with the switch and `0` without it.
+  Every step is added to `measure-<place>-keys-1.txt` at once. After a crash or a closed game the next start goes on from the step that is missing,
+  and a table that is whole is never measured again. The settings of the player are changed in memory only, the file of settings stays as it was. `KEY=ms/calls/worked` at the end of a step tells
+  how long the functions of a switch took in a frame, how often they were called and how often the faster way was taken. The table is not judged by
+  the port. In a function `WATCH(SET_KEY)` puts the stopwatch on it, `key_worked(SET_KEY)` counts, both cost nothing while no table is measured.
 - `measure_code = "fast_sound"` beside `measure` compares a switch that is read only at the start. Start the game four times, the port
   turns the switch off and on by turns, keeps the starts in `measure-<place>-FAST_SOUND.txt` and writes the answer after the fourth.
   Delete this file to measure again.

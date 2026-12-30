@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "../../../base/runtime/stopwatch.h"
 
 #include <string.h>
 
@@ -60,10 +61,12 @@ static void buffer_send(u64 buffer, u64 context, const u64 tables[2], u64 rsp, T
 }
 
 GUEST Ret f_0b63030(u64 manager, u64 context, u64 values, u64 others, u64 only_changed, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+    WATCH(SET_FAST_CONSTANTS);
     if (!option(SET_FAST_CONSTANTS)) return f_0b63030_original(manager, context, values, others, only_changed, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     bool all = !(u8)only_changed, closed = context && !LS8(context + OPEN), opened = false;
     const u64 tables[] = {values, others};
     if (!all && !LA8(manager + CHANGED)) return (Ret){0};
+    key_worked(SET_FAST_CONSTANTS);
     reader_enter((u64 *)(manager + READERS), c);
     for (u32 k = 0; k < LS32(manager + COUNT); ++k) {
         u64 buffer = LS64(manager + BUFFERS) + (u64)k * BUFFER_SIZE;

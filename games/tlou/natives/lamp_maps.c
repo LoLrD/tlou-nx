@@ -1,4 +1,5 @@
 #include "passes.h"
+#include "../../../base/runtime/worked.h"
 #include "../../../base/gpu/pm4/render.h"
 
 #include <string.h>
@@ -191,6 +192,6 @@ Ret lamp_draw(u64 commands, u64 rdx, u64 lens, u64 rsp, Thread *c, V x1) {
     layer->lamp = lamp;
     count(&passes, 1);
     if (!same) layer->sum = 0, layer->wasted = 0, layer->waits = 0;
-    if (layer->sum && gpu_layer_saved(key_of(layer))) return layer_take(&pass, layer);
+    if (key_did(SET_STILL_LAMPS, layer->sum && gpu_layer_saved(key_of(layer)))) return layer_take(&pass, layer);
     return same && layer->waits <= frame ? layer_fill(&pass, layer) : half_draw(&pass, NULL);
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime.h"
+#include "stance.h"
 
 enum { MEASURED_LEVELS = 5 };
 enum { NO_PICTURE = 1 << 30, WHOLE_STREET = 1 << 29 };
@@ -9,6 +10,8 @@ typedef struct {
     const char *name, *arguments, *input, *event;
     u32 settle_seconds, mark, rounds;
     const char *next;
+    Stance stance;
+    u32 before_seconds, steps_most;
 } MeasurePlace;
 
 typedef struct {
@@ -25,6 +28,7 @@ extern const MeasuredSetting measured_settings[];
 extern const u32 measure_place_count, measured_setting_count;
 
 u32 measure_people(void);
+u64 measure_game_time(void);
 
 bool measuring(void);
 bool measure_chosen(void);

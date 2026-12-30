@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "../../runtime/worked.h"
 #include "../pm4/render.h"
 #include "settings.h"
 
@@ -13,7 +14,7 @@ bool effect_skip(u64 hash, const u32 *flat, Find find) {
     if (step == EFFECT_NONE) return false;
     if (step == EFFECT_FIRST) {
         bool before = std::exchange(empty, gpu_effect_empty(flat));
-        off = !broken && option(SET_SKIP_EMPTY_EFFECTS) && before && empty;
+        off = key_did(SET_SKIP_EMPTY_EFFECTS, !broken && option(SET_SKIP_EMPTY_EFFECTS) && before && empty);
     }
     if (!off || step == EFFECT_FIRST || step == EFFECT_INSIDE) return off;
     auto *image = find(step == EFFECT_LAST);

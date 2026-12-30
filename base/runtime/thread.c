@@ -1,5 +1,6 @@
 #include "long_frame.h"
 #include "stacks.h"
+#include "stopwatch.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -314,7 +315,7 @@ static bool taken_while_looking(u32 *word, u64 ns) {
     if (!ns) return false;
     for (u64 end = host_now() + ns; host_now() < end;) {
         u32 seen = 0;
-        if (!__atomic_load_n(word, __ATOMIC_RELAXED) && __atomic_compare_exchange_n(word, &seen, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return true;
+        if (!__atomic_load_n(word, __ATOMIC_RELAXED) && __atomic_compare_exchange_n(word, &seen, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return key_worked(SET_LOCK_LOOKS_NS), true;
         __asm__ volatile("yield");
     }
     return false;

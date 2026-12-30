@@ -32,5 +32,5 @@ bool far_draw(const AmdGpu::Regs &registers, const Stage &stage) {
     const AmdGpu::DepthControl &control = registers.depth_control;
     if (!shader || control.stencil_enable || !control.depth_enable || control.depth_func != AmdGpu::CompareFunc::LessEqual || registers.polygon_control.NeedsBias()) return false;
     float scale = registers.viewport_control.zscale_enable ? registers.viewports[0].zscale : 1, offset = registers.viewport_control.zoffset_enable ? registers.viewports[0].zoffset : 0;
-    return offset + scale == 1 && far_points(stage, *shader);
+    return key_did(SET_SKIP_FAR, offset + scale == 1 && far_points(stage, *shader));
 }

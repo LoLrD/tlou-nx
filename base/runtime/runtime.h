@@ -37,6 +37,7 @@ typedef struct GuestThread {
     void *pass;
     char name[32];
     struct Stack *own;
+    struct Watched *watched;
     struct GuestThread *next;
 } GuestThread;
 

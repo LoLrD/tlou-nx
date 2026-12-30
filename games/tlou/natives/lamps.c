@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "../../../base/runtime/stopwatch.h"
 
 #include <string.h>
 
@@ -114,7 +115,9 @@ static bool wanted(void) {
 }
 
 GUEST Ret f_0c26ef0(u64 lights, u64 shade, u64 at, u64 trees, u64 tree, u64 weights, u64 rsp, Thread *c, V reach, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+    WATCH(SET_FAST_LIGHT);
     if (!wanted()) return f_0c26ef0_original(lights, shade, at, trees, tree, weights, rsp, c, reach, x1, x2, x3, x4, x5, x6, x7);
+    key_worked(SET_FAST_LIGHT);
     SS32(LS64(rsp + ARGUMENT_COUNT), blend(lights, shade, LSV(at), (u32)trees, tree, weights, LS32(rsp + ARGUMENT_WEIGHTS), reach[0]));
     return (Ret){0};
 }
