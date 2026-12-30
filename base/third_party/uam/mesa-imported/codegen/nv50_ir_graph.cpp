@@ -24,6 +24,7 @@
 #include <limits>
 #include <list>
 #include <stack>
+#include <vector>
 #include "codegen/nv50_ir.h"
 
 namespace nv50_ir {
@@ -261,11 +262,14 @@ public:
       nodes[graph->getSize()] = 0;
 
       // TODO: argh, use graph->sequence instead of tag and just raise it by > 1
-      for (IteratorRef it = graph->iteratorDFS(); !it->end(); it->next())
-         reinterpret_cast<Graph::Node *>(it->get())->tag = 0;
+      std::vector<Graph::Node *> reachable;
+      for (IteratorRef it = graph->iteratorDFS(); !it->end(); it->next()) {
+         reachable.push_back(reinterpret_cast<Graph::Node *>(it->get()));
+         reachable.back()->tag = 0;
+      }
 
       if (graph->getRoot())
-         search(graph->getRoot(), graph->nextSequence());
+         search(graph->getRoot(), graph->nextSequence(), reachable);
    }
 
    ~CFGIterator()
@@ -280,15 +284,29 @@ public:
    virtual void reset() { pos = 0; }
 
 private:
-   void search(Graph::Node *node, const int sequence)
+   static Graph::Node *waiting(const std::vector<Graph::Node *> &reachable, const int sequence)
+   {
+      for (Graph::Node *node : reachable)
+         if (node->tag > 0 && node->getSequence() != sequence)
+            return node;
+      return NULL;
+   }
+
+   void search(Graph::Node *node, const int sequence, const std::vector<Graph::Node *> &reachable)
    {
       Stack bb, cross;
 
       bb.push(node);
 
-      while (bb.getSize() || cross.getSize()) {
+      while (true) {
          if (bb.getSize() == 0)
             cross.moveTo(bb);
+         if (bb.getSize() == 0) {
+            Graph::Node *left = waiting(reachable, sequence);
+            if (!left)
+               break;
+            bb.push(left);
+         }
 
          node = reinterpret_cast<Graph::Node *>(bb.pop().u.p);
          assert(node);
