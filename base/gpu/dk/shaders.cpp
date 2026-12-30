@@ -15,6 +15,7 @@ namespace {
 
 constexpr u32 KEPT = 2048, CODE_BLOCK = 4 << 20, SIMILAR = 16, DROPS = 8, CODE_END = DK_SHADER_CODE_UNUSABLE_SIZE;
 constexpr u64 IDLE_LOOK = 60;
+constexpr size_t EXPLAIN_LIMIT = 8;
 
 struct Program {
     Built *first, *latest;
@@ -305,6 +306,18 @@ static void shader_ahead(const Built *shader) {
     __builtin_prefetch(shader->buffers.data());
 }
 
+static void explain_missing(const Program &program, gcn_runtime_info runtime, u32 stage, const Stage *out) {
+    if (!program.rated) runtime.vs_sw.step_rate_0 = runtime.vs_sw.step_rate_1 = 1;
+    const size_t limit = std::min(program.variants.size(), EXPLAIN_LIMIT);
+    for (size_t i = 0; i < limit; ++i) {
+        const Built *variant = program.variants[i];
+        char why[512] = {};
+        const bool mismatch = gcn_shader_explain_mismatch(variant->shader, out->user, &runtime, guest_read, nullptr, why, sizeof why);
+        say("missing shader %016llx stage %u variant %u: %s", program.name.whole, stage, variant->pack->variant, mismatch ? why : "compatible on replay");
+    }
+    if (program.variants.size() > limit) say("missing shader %016llx stage %u: ... %zu more variants not listed", program.name.whole, stage, program.variants.size() - limit);
+}
+
 bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     out->shader = nullptr;
     if (!gcn_stage_from_regs(state->registers, REGISTERS, stage, &out->code, out->user)) return false;
@@ -321,7 +334,10 @@ bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     shader_export(state, stage, program->name, out->code, out->user);
     if (choose_similar(*program, runtime, stage, out)) return true;
     out->shader = nullptr;
-    if (!program->left_out++ && missing++ < 200) say("missing shader %016llx (%016llx) stage %u, %zu variants known", program->name.name, program->name.whole, stage, program->variants.size());
+    if (!program->left_out++ && missing++ < 200) {
+        say("missing shader %016llx (%016llx) stage %u, %zu variants known", program->name.name, program->name.whole, stage, program->variants.size());
+        explain_missing(*program, runtime, stage, out);
+    }
     return false;
 }
 
