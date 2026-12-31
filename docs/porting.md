@@ -72,13 +72,13 @@ Archives are checked against the table in their own head, and movies of another 
 | `game_icons`, `game_icon_count` | the pictures where the game keeps the signs of the buttons: a print of the first level, cells, kind |
 | `shader_edits` | single words of the game's shaders to change by hash, for the Mac and for `tools/shaders/pack.sh` |
 | `gpu_shader_copies`, `gpu_shader_fills` | shaders that only copy a buffer or fill it with one value |
-| `gpu_shader_skin` | shaders that bend meshes, which can wait until somebody draws the mesh (`LATE_SKINNING`, `LATE_CLOTH`) |
-| `gpu_memory_still` | the memory where the level lies: the game fills it once and only reads it while a frame is drawn (`CLEAN_ONCE`) |
+| `gpu_shader_skin` | shaders that bend meshes, which can wait until somebody draws the mesh (`LATE_SKINNING`) |
+| `gpu_memory_still` | the memory where the level lies: the game fills it once and only reads it while a frame is drawn |
 | `gpu_memory_uncached` | whether a piece of 2 MB lies whole in memory the game asked the PS4 to keep out of the cache and neither the game nor the port reads with the processor (`UNCACHED_MEMORY`); textures do not belong there |
-| `gpu_shader_cloth` | shaders that move cloth: the buffer the skinning reads and one that stays with the cloth, so that cloth nobody sees can wait (`LATE_CLOTH`) |
+| `gpu_shader_cloth` | shaders that move cloth: the buffer the skinning reads and one that stays with the cloth, so that cloth nobody sees can wait |
 | `gpu_shader_apart` | buffers that shaders of one kind write in parts of their own, so that they need not wait for each other (`EXACT_WAITS`) |
 | `gpu_shader_lone` | shaders with barriers that were checked for one group at a time; the journal says when the game asks for more |
-| `gpu_shader_far` | shaders of depth quads that may turn out to change nothing (`SKIP_FAR`) |
+| `gpu_shader_far` | shaders of depth quads that may turn out to change nothing |
 | `gpu_effect_step`, `gpu_effect_empty` | the shaders of an effect, and whether its constants say it changes nothing (`SKIP_EMPTY_EFFECTS`) |
 
 A replaced function is `GUEST Ret f_<7 digits>(…)`.

@@ -213,11 +213,6 @@ class Late {
 
     void put(Piece *piece, u64 body) {
         u64 at = piece->out.at, end = piece->end();
-        for (Roll &roll : rolls) {
-            if (ways.looks || at >= roll.high || at < roll.low) continue;
-            size_t old = from(roll, at);
-            if (old < roll.starts.size() && roll.starts[old] == at && roll.at(old).piece) drop(roll, roll.at(old));
-        }
         Roll &roll = roll_of(piece->frame);
         size_t place = from(roll, at), next = place + 1, last = next;
         if (place == roll.starts.size() || roll.starts[place] != at) roll.starts.insert(roll.starts.begin() + (ptrdiff_t)place, at), roll.order.insert(roll.order.begin() + (ptrdiff_t)place, 0);
@@ -310,7 +305,7 @@ class Late {
         low = low < out.at ? low : out.at;
         high = high > piece->end() ? high : piece->end();
         for (u32 k = 0; k < skin.moves && !waits; ++k) wear(ranges[skin.moving[k]].at, ranges[skin.moving[k]].size);
-        if (!key_did(ways.skins ? SET_LATE_SKINNING : SET_LATE_CLOTH, waits)) return false;
+        if (!key_did(SET_LATE_SKINNING, waits)) return false;
         ++left;
         piece->stage = stage;
         memcpy(piece->groups, groups, sizeof piece->groups);
@@ -377,8 +372,8 @@ public:
     u64 seen = 0, left = 0, made_alone = 0, made_together = 0, made_before = 0, together = 0, thrown = 0, closed = 0, cut = 0;
 
     bool put_off(const Stage &stage, const u32 *groups) {
-        const SkinShader *skin = (ways.skins || ways.cloth) && groups ? gpu_shader_skin(stage.shader->info.pgm_hash) : nullptr;
-        const ClothShader *cloth = ways.cloth && groups && !skin ? gpu_shader_cloth(stage.shader->info.pgm_hash) : nullptr;
+        const SkinShader *skin = groups ? gpu_shader_skin(stage.shader->info.pgm_hash) : nullptr;
+        const ClothShader *cloth = groups && !skin ? gpu_shader_cloth(stage.shader->info.pgm_hash) : nullptr;
         if (cloth) return put_off_cloth(stage, groups, *cloth);
         if (!skin || !(ways.skins || wears_cloth(stage, *skin))) return false;
         LateRange ranges[MOST_BUFFERS];

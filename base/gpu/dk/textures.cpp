@@ -68,7 +68,7 @@ void alter(u64 address) { ++altered[slot_of(address)], ++images_altered; }
 u64 touched_last(u64 at, u64 size) {
     u64 last = 0;
     for (u64 page = at >> 16, end = ((at + size - 1) >> 16) + 1; page < end;) {
-        bool whole = ways.looks && page % BLOCK == 0 && end - page >= BLOCK;
+        bool whole = page % BLOCK == 0 && end - page >= BLOCK;
         last = std::max(last, whole ? touched_blocks[page % PAGES / BLOCK] : touched[page % PAGES]);
         page += whole ? BLOCK : 1;
     }
@@ -273,12 +273,12 @@ void lend_back(void) {
 bool lend_whole(Image *source, Image *target) {
     const Surface &from = source->surface, &to = target->surface;
     if (!source->is_depth || from.layers > 1 || from.levels > 1) return false;
-    return key_did(SET_LEND_DEPTH, loan.copied(source, target, ways.lends && from.width == to.width && from.height == to.height, frame_number));
+    return loan.copied(source, target, from.width == to.width && from.height == to.height, frame_number);
 }
 
 bool move_whole(Image *source, Image *target) {
     const Surface &from = source->surface, &to = target->surface;
-    if (!ways.swaps || source->is_depth || source->is_screen || target->is_screen || from.volume || from.levels > 1 || from.layers > 1 || from.width != to.width || from.height != to.height) return false;
+    if (source->is_depth || source->is_screen || target->is_screen || from.volume || from.levels > 1 || from.layers > 1 || from.width != to.width || from.height != to.height) return false;
     if (moved.empty) move_back();
     std::swap(source->image, target->image);
     std::swap(source->room, target->room);
@@ -291,7 +291,6 @@ bool move_whole(Image *source, Image *target) {
     pass_forget();
     moved = {source, target};
     ++swaps;
-    key_worked(SET_SWAP_COPIES);
     return true;
 }
 
@@ -366,7 +365,7 @@ void load(Image *image) {
 
 template <typename Each>
 void overlapping(u64 at, u64 size, Each each) {
-    if (ways.looks && !has_pictures(at, size)) return;
+    if (!has_pictures(at, size)) return;
     for (auto k = images.lower_bound(at > longest ? at - longest : 0); k != images.end() && k->first < at + size; ++k)
         if (k->first + k->second->bytes > at) each(k->second);
 }
@@ -590,7 +589,7 @@ bool paints_on(const Image *image) {
     if (!image->on_gpu || image->is_depth || image->stale || image->bytes > MOST_PAINTED || !guest_present(image->address, image->bytes)) return false;
     bool newest = true;
     overlapping(image->address, image->bytes, [&](const Image *other) { newest &= other == image || !other->on_gpu || other->order < image->order; });
-    return key_did(SET_KEEP_PAINTED, option(SET_KEEP_PAINTED) && newest && (!image->print || fingerprint(image->address, image->bytes) == image->print));
+    return newest && (!image->print || fingerprint(image->address, image->bytes) == image->print);
 }
 
 u64 frames_kept(const Image *image) {
@@ -666,7 +665,7 @@ void refresh(Image *image, Access access) {
 
 bool rests(const Image *image) {
     bool steady = !image->on_gpu && !image->is_target && !image->changes && image->used + 1 >= frame_number;
-    return key_did(SET_REST_PICTURES, steady && option(SET_REST_PICTURES) && (frame_number + slot_of(image->address)) % REST);
+    return steady && (frame_number + slot_of(image->address)) % REST;
 }
 
 u32 skip_of(const Image *image) {
@@ -1003,9 +1002,9 @@ static Place image_kept(const u32 *words, u32 at) {
     Image *image = last.image;
     bool same = image && altered[last.slot] == last.altered && !memcmp(last.words, words, sizeof last.words) && !image->stale && !image->is_screen;
     if (same && touched[last.page] <= last.order && touched_last(image->address, image->bytes) <= last.order) {
-        u32 kept_at = ways.looks && !image->is_depth ? at + 1 : 0;
+        u32 kept_at = !image->is_depth ? at + 1 : 0;
         if (last.frame == (u32)frame_number) return {image, last.level, kept_at};
-        if (key_did(SET_KEEP_IMAGES, ways.images && !image->is_depth)) {
+        if (!image->is_depth) {
             if (rests(image)) image->used = frame_number;
             else refresh(image, READ);
             last.frame = (u32)frame_number, last.order = work_order, last.altered = altered[last.slot];
@@ -1306,7 +1305,7 @@ u32 sampler_of(const u32 *words, bool compare, bool sharp) {
     if (asked != frame_number) asked = frame_number, most = std::max(1.0f, (float)option(SET_ANISOTROPY));
     u64 key = (((words[0] * 0x9E3779B97F4A7C15ull ^ words[1]) * 0x9E3779B97F4A7C15ull ^ words[2]) * 0x9E3779B97F4A7C15ull ^ words[3]) * 0x9E3779B97F4A7C15ull ^ (u64)(sharp ? most : 1) ^ (u64)compare << 63;
     auto &near = near_samplers[key >> 32 & (NEAR_SAMPLERS - 1)];
-    if (key_did(SET_SHORT_LOOKS, ways.looks && near.id && near.key == key)) return near.id;
+    if (near.id && near.key == key) return near.id;
     auto [at, fresh] = samplers.try_emplace(key);
     if (!fresh) return near = {key, at->second}, at->second;
     gcn_sampler_desc about;

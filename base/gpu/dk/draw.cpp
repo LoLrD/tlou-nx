@@ -129,7 +129,7 @@ u32 stencil_written(const AmdGpu::Regs &registers) {
 
 bool last_copy(Stage &stage, const Pass &pass) {
     u32 words[8];
-    return key_did(SET_SKIP_LAST_COPY, ways.direct && stage.shader && gpu_shader_last(stage.shader->info.pgm_hash) && image_words(stage, 0, words) && image_shows(pass.colors[0].image, words, pass.colors[0].format));
+    return stage.shader && gpu_shader_last(stage.shader->info.pgm_hash) && image_words(stage, 0, words) && image_shows(pass.colors[0].image, words, pass.colors[0].format);
 }
 
 void late_launch(void);
@@ -227,7 +227,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
     for (const Bound &bound : bounds) layers_settle(bound);
     bool continues = pass_continues(pass, bounds);
     if (!continues) pass_begin(pass);
-    bool sharp = !key_did(SET_PLAIN_SHADOWS, ways.shadows && pass.shadow());
+    bool sharp = !pass.shadow();
     const DkShader *codes[2] = {};
     auto bind = [&] {
         for (u32 k = 0; k < 2; ++k)
@@ -240,7 +240,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
     };
     bind();
     if (late.wanted()) late.cut += continues, late_launch(), bind();
-    hazards_place(draw->indirect || (draw->indexed && !key_did(SET_LIGHT_WAITS, ways.waits)));
+    hazards_place(draw->indirect);
     gpu_stamp(stages[1].shader ? stages[1].shader->pack->hash : stages[0].shader->pack->hash, stages[1].shader ? 0 : 1, pass.width, pass.height);
     u32 call = call_add({.kind = CALL_DRAW,
                          .count = draw->indirect ? draws : draw->count,
@@ -313,7 +313,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     if (late.put_off(stage, groups)) return;
     if (late.wanted()) late_launch();
     tables = tables && fill.whole;
-    if (key_did(SET_SKIP_FILLS, tables && ways.fills && filled.holds(fill.at, fill.size, fill.value))) return images_written(fill.at, fill.size), images_fill(fill);
+    if (tables && filled.holds(fill.at, fill.size, fill.value)) return images_written(fill.at, fill.size), images_fill(fill);
     DkGpuAddr indirect = 0;
     if (!groups && (indirect = guest_gpu(arguments, 12, false)) == DK_GPU_ADDR_INVALID) return void(++skipped[SKIP_KIND]);
     if (copy.size) guest_copying(copy.to, copy.from, copy.size);

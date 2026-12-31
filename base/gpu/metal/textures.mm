@@ -209,7 +209,7 @@ bool paints_on(const Image *image) {
     if (!image->on_gpu || image->is_depth || image->stale || image->bytes > MOST_PAINTED || !guest_present(image->address, image->bytes)) return false;
     bool newest = true;
     overlapping(image->address, image->bytes, [&](const Image *other) { newest &= other == image || !other->on_gpu || other->order < image->order; });
-    return key_did(SET_KEEP_PAINTED, option(SET_KEEP_PAINTED) && newest && (!image->print || fingerprint(image->address, image->bytes) == image->print));
+    return newest && (!image->print || fingerprint(image->address, image->bytes) == image->print);
 }
 
 void clean(void) {
@@ -546,7 +546,7 @@ Place image_of(const u32 *words, bool written) {
     bool same = image && altered[last.slot] == last.altered && !memcmp(last.words, words, sizeof last.words) && !image->stale;
     if (same && touched[last.page] <= last.order && touched_last(image->address, image->bytes) <= last.order) {
         if (last.frame == frame_number) return last.place;
-        if (ways.images && !image->is_depth) {
+        if (!image->is_depth) {
             refresh(last.place.image, READ);
             last.frame = frame_number, last.order = work_order, last.altered = altered[last.slot];
             return last.place;

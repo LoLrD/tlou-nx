@@ -38,7 +38,7 @@ struct Asked {
                each(colors, &registers.color_buffers, sizeof colors);
     }
     bool same_registers(const GpuState *state) {
-        if (ways.same && line == state && common == state->common) return true;
+        if (line == state && common == state->common) return true;
         if (!every(registers_of(state), [](const void *a, const void *b, size_t size) { return !memcmp(a, b, size); })) return false;
         line = state, common = state->common;
         return true;
@@ -160,7 +160,7 @@ const Pass *targets_find(const GpuState *state) {
     static Pass fresh;
     const AmdGpu::Regs &registers = registers_of(state);
     const Pass *pass = &asked.pass;
-    if (!key_did(SET_KEEP_IMAGES, ways.images && asked.holds(state))) asked.keep(state, fresh, targets_search(registers, fresh)), pass = &fresh;
+    if (!asked.holds(state)) asked.keep(state, fresh, targets_search(registers, fresh)), pass = &fresh;
     u32 slice = registers.depth_view.slice_start;
     if (pass->depth.image && layer_taken(pass->depth.image, slice)) fresh.depth.clear = asked.pass.depth.clear;
     if (pass->depth_write || pass->depth.clear) pass->depth.image->blank_slices &= ~(1ull << (slice & 63)), layer_drawn(pass->depth.image, slice);

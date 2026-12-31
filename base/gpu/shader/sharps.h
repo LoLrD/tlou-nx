@@ -3,7 +3,6 @@
 #include <string.h>
 
 #include "../pm4/numbers.h"
-#include "../pm4/ways.h"
 #include "gcn_recompiler.h"
 #include "video_core/amdgpu/resource.h"
 
@@ -12,7 +11,7 @@ struct BufferRange {
     u32 size;
 };
 
-static inline bool is_direct(const gcn_sharp_fetch &sharp, u32 change) { return ways.looks && !sharp.kind && change == GCN_POSTOP_NONE; }
+static inline bool is_direct(const gcn_sharp_fetch &sharp, u32 change) { return !sharp.kind && change == GCN_POSTOP_NONE; }
 
 template <typename Stage>
 bool buffer_words(const Stage &stage, size_t number, u32 *words) {

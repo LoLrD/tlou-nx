@@ -43,7 +43,6 @@ extern "C" {
     X(SYSTEM, RECORDER_KB, NUMBER, "4096", "Switch: room for the commands on their way to the thread that records them, a power of two") \
     X(SYSTEM, RECORDER_WAKE_KB, NUMBER, "64", "Switch: how many commands gather before that thread is woken for them") \
     X(SYSTEM, FAST_COMPUTE, SWITCH, "1", "Switch: read the buffers of compute shaders sixteen bytes at a time and split their groups") \
-    X(SYSTEM, FAST_PIXELS, SWITCH, "1", "Switch: use the second, faster code of pixel shaders, with small tables of game memory in constants") \
     X(SYSTEM, SHADERS_KEPT, NUMBER, "3000", "Switch: with more shaders than this in memory those unused for shaders_idle frames leave it, the oldest first, 0 keeps them all") \
     X(SYSTEM, FAST_SOUND, SWITCH, "1", "Decode the sound of the game with vector instructions, one sample in ten thousand differs by one") \
     X(SYSTEM, LOCK_LOOKS_NS, NUMBER, "3000", "How long a thread looks at a busy lock before it sleeps, for the locks the game asks to look first, 0 sleeps at once") \
@@ -55,26 +54,15 @@ extern "C" {
     X(SYSTEM, FAST_MOVIES, SWITCH, "1", "Switch: the video unit plays the movies, off leaves them to the processor") \
     X(SYSTEM, SMOOTH_MOVIES, SWITCH, "1", "Keep the step of a movie even and catch up with its sound where little moves, for games that choose its pictures by the sound") \
     X(SYSTEM, SHADERS_IDLE, NUMBER, "1800", "Switch: how many frames a shader is unused before it may leave memory") \
-    X(SYSTEM, LIGHT_CACHE, SWITCH, "1", "Switch: write the processor cache back without dropping it, and only the first megabyte of a buffer without an end") \
-    X(SYSTEM, LIGHT_WAITS, SWITCH, "1", "Switch: stop the whole GPU only for the arguments of indirect calls") \
     X(SYSTEM, EXACT_WAITS, SWITCH, "1", "Let a call of the GPU wait only for the bytes it shares with those before it, not for their neighbours, and run the cloth of one body side by side as the PS4 does") \
     X(SYSTEM, SCREEN_LEADS, SWITCH, "1", "Switch: change the picture when the screen refreshes, not by a clock of our own, and hold it for two refreshes under a limit of 30") \
-    X(SYSTEM, SKIP_FAR, SWITCH, "1", "Leave out depth quads at the far end, which cannot change anything") \
     X(SYSTEM, STORE_COUNTERS, SWITCH, "1", "Carry the counters the GPU of the PS4 keeps in its own memory to and from the memory of the game") \
     X(SYSTEM, COUNT_PIXELS, SWITCH, "1", "Tell the game how many pixels passed the depth test when it asks") \
-    X(SYSTEM, CLEAN_ONCE, SWITCH, "1", "Switch: write the processor cache back once a frame where the level lies and never where the GPU itself bent a mesh") \
     X(SYSTEM, UNCACHED_MEMORY, SWITCH, "1", "Switch: keep the meshes of the level and what the GPU makes out of the processor cache, as the PS4 does, instead of writing the cache back before every use; needs a restart") \
-    X(SYSTEM, SHORT_COPIES, SWITCH, "1", "Switch: put the small pieces a shader of the game only copies straight into the commands of the GPU") \
-    X(SYSTEM, REST_PICTURES, SWITCH, "1", "Switch: look every fourth frame whether the game changed a picture it draws all the time and never changed before") \
-    X(SYSTEM, SKIP_FILLS, SWITCH, "1", "Leave out fills of the compression tables of the PS4 GPU when they change nothing") \
-    X(SYSTEM, SKIP_LAST_COPY, SWITCH, "1", "Switch: show the finished picture itself instead of the copy the game makes of it for the screen") \
-    X(SYSTEM, SWAP_COPIES, SWITCH, "1", "Switch: hand a picture over to its copy instead of copying it when the game draws over the first one right after") \
     X(SYSTEM, SKIP_CLEARED_LOADS, SWITCH, "1", "Do not wait for the GPU to load the old contents of a target the game clears whole before drawing, or what it wrote itself to the memory of a target") \
     X(SYSTEM, SKIP_FILLED_COPIES, SWITCH, "1", "Switch: leave a picture on the GPU instead of copying it to the memory of the game for a reader the game has filled whole since") \
-    X(SYSTEM, LEND_DEPTH, SWITCH, "1", "Switch: read the depth itself instead of copying the copy of it while nothing changes it") \
     X(SYSTEM, STILL_LAMPS, SWITCH, "1", "Keep what stands still in the shadow maps of lamps from frame to frame and draw only what moves") \
     X(SYSTEM, SHARP_SIGNS, SWITCH, "1", "Draw signs and menus in 720 lines over the scene, off draws them into the scene and stretches both, for games that can change it") \
-    X(SYSTEM, PLAIN_SHADOWS, SWITCH, "1", "Read textures without anisotropic filtering while drawing shadow maps") \
     X(SYSTEM, LATE_SKINNING, SWITCH, "0", "Leave every mesh nobody draws unbent until somebody draws it, not only the ones that wear cloth") \
     X(SYSTEM, LATE_SOONER, SWITCH, "1", "Leave a mesh unbent after four frames without a draw instead of sixty") \
     X(SYSTEM, JOINED_DEPTH, SWITCH, "1", "Draw the depth of solid things together with their normals instead of in a pass before them, for games that draw them three times") \
@@ -98,13 +86,8 @@ extern "C" {
     X(SYSTEM, LATE_UNSEEN, SWITCH, "1", "Give the passers-by nobody sees a new pose in every second frame only, for games that can wait") \
     X(SYSTEM, LIGHT_GATE, SWITCH, "1", "Ask who holds the lock of the processes without taking it and let others run while it is busy, for games that spin at it") \
     X(SYSTEM, LATE_AWAY, SWITCH, "1", "Give the passers-by far outside the picture a new pose in every eighth frame only, with late_unseen") \
-    X(SYSTEM, LATE_CLOTH, SWITCH, "1", "Move the cloth nobody sees in every fourth frame only and leave the meshes that wear it unbent until somebody draws them") \
     X(SYSTEM, LATE_WRITE_BACK, SWITCH, "1", "Return old pictures to the game's memory over the next frames instead of stopping the GPU") \
-    X(SYSTEM, KEEP_PAINTED, SWITCH, "1", "Keep the small pictures the GPU has painted however long nobody asks for them, for games that paint on in them later") \
     X(SYSTEM, ANSWER_PICTURES, SWITCH, "1", "Give the game what the GPU draws into a picture of one pixel, for games that read such a picture with the processor") \
-    X(SYSTEM, KEEP_IMAGES, SWITCH, "1", "Remember the pictures and targets found until something at their address changes, instead of looking again") \
-    X(SYSTEM, SHORT_LOOKS, SWITCH, "1", "Switch: read the pictures and buffers of a draw straight from its list and remember the views and samplers found for them") \
-    X(SYSTEM, SAME_STATE, SWITCH, "1", "Switch: keep the targets, the state and the choice of shaders of a draw while the game changes none of the registers they come from") \
     X(SYSTEM, SKIP_EMPTY_EFFECTS, SWITCH, "1", "Copy the picture past an effect the game runs at zero strength") \
     X(SYSTEM, SKIP_UNREAD, SWITCH, "1", "Leave out pictures the game draws for effects that are not there") \
     X(SYSTEM, SKIP_ASIDE, SWITCH, "1", "Leave out of a shadow map of the sun what casts no shadow into the part of the picture the map is for") \

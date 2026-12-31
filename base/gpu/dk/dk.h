@@ -111,10 +111,8 @@ struct Built {
     gcn_shader_info info;
 
     const DkShader *fast(void) const {
-        bool computes = pack->stage == GCN_HW_CS;
-        if (!(computes ? ways.compute : ways.pixels)) return nullptr;
-        key_did(computes ? SET_FAST_COMPUTE : SET_FAST_PIXELS, quick);
-        return quick;
+        if (pack->stage != GCN_HW_CS) return quick;
+        return key_did(SET_FAST_COMPUTE, ways.compute && quick) ? quick : nullptr;
     }
 };
 

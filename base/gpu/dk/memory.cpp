@@ -382,7 +382,7 @@ void cache_ready(u64 at, u64 size) {
     static u64 frame;
     if (size <= CACHE_PAGE) return cleaned_small += size, cache_clean_now(at, size);
     if (frame != frame_number) frame = frame_number, frame_round = flush_round - 1;
-    u32 still = still_mark(), mark = key_did(SET_CLEAN_ONCE, option(SET_CLEAN_ONCE) && gpu_memory_still(at)) ? still : flush_round;
+    u32 still = still_mark(), mark = gpu_memory_still(at) ? still : flush_round;
     for (u64 page = at / CACHE_PAGE, last = (at + size - 1) / CACHE_PAGE; page <= last;) {
         u64 slot = page - space_base / CACHE_PAGE, run = 0;
         while (page + run <= last && flushed[slot + run] != flush_round && flushed[slot + run] != still) {
@@ -400,8 +400,7 @@ void cache_ready(u64 at, u64 size) {
 void cache_clean_now(u64 at, u64 size) {
     batch_open();
     cleaned_bytes += size;
-    auto work = !key_did(SET_LIGHT_CACHE, ways.cache) ? system_cache_flush : system_cache_clean;
-    put([=](DkCmdBuf) { work((const void *)at, size); });
+    put([=](DkCmdBuf) { system_cache_clean((const void *)at, size); });
 }
 
 void batch_open(void) {
@@ -568,7 +567,7 @@ bool guest_piece(u64 at, u64 *start, u64 *end) {
 
 bool guest_present(u64 at, u64 size) {
     u64 start, end;
-    return at - space_base < WINDOW && (ways.looks ? guest_piece(at, &start, &end) : guest_mapping(at, &start, &end)) && at + size <= end;
+    return at - space_base < WINDOW && guest_piece(at, &start, &end) && at + size <= end;
 }
 
 bool guest_read(void *context, u64 at, void *out, u64 size) {
@@ -584,7 +583,7 @@ DkGpuAddr guest_gpu(u64 at, u64 size, bool write) {
 
 DkGpuAddr guest_gpu(u64 at, u64 size, bool write, u64 end) {
     if (at - space_base >= WINDOW) return DK_GPU_ADDR_INVALID;
-    u64 clean_end = !write && size > end - at && ways.cache ? at + BOUNDLESS : end;
+    u64 clean_end = !write && size > end - at ? at + BOUNDLESS : end;
     size = size ? std::min(size, end - at) : 1;
     for (u64 chunk = at & ~(u64)(SWITCH_CHUNK - 1); chunk < at + size; chunk += SWITCH_CHUNK) {
         if (!chunk_ready(chunk, write)) continue;
@@ -626,7 +625,7 @@ static Range bent_join(u64 at, u64 end) {
 
 void guest_bent(u64 at, u64 size) {
     guest_written(at, size);
-    if (!option(SET_CLEAN_ONCE) || is_uncached(at, size)) return;
+    if (is_uncached(at, size)) return;
     Range whole = bent_join(at, at + size);
     u64 first = std::max(whole.at, at - std::min<u64>(at, CACHE_PAGE)), last = std::min(whole.at + whole.size, at + size + CACHE_PAGE);
     for (u64 slot = (first - space_base + CACHE_PAGE - 1) / CACHE_PAGE, end = (last - space_base) / CACHE_PAGE; slot < end; ++slot) flushed[slot] = still_mark();
@@ -687,7 +686,7 @@ bool copy_put(u64 to, u64 from, u64 size) {
     struct Words {
         u32 list[PUT_WORDS];
     } words;
-    if (!option(SET_SHORT_COPIES) || !size || size > sizeof words || (to | size) & 3) return false;
+    if (!size || size > sizeof words || (to | size) & 3) return false;
     const void *data = guest_present(from, size) ? guest_latest(from, size) : nullptr;
     if (!data) return false;
     late_read(from, size);
@@ -702,7 +701,6 @@ bool copy_put(u64 to, u64 from, u64 size) {
     barrier_wanted();
     guest_written(to, size);
     ++copies_put;
-    key_worked(SET_SHORT_COPIES);
     return true;
 }
 

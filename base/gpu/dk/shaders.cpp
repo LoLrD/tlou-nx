@@ -131,7 +131,7 @@ Built *build(const PackEntry *entry, const PackProgram *from, const u8 *data, u6
     shader->pack = new PackEntry(*entry);
     Room &room = from->scene ? scene_room : common_room;
     shader->code = code_place(room, data + entry->code_at, PACK_PLACE(from->at, entry->code_at), entry->code_size);
-    shader->quick = option(entry->stage == GCN_HW_CS ? SET_FAST_COMPUTE : SET_FAST_PIXELS) ? code_place(room, data + entry->fast_at, PACK_PLACE(from->at, entry->fast_at), entry->fast_size) : nullptr;
+    shader->quick = entry->stage != GCN_HW_CS || option(SET_FAST_COMPUTE) ? code_place(room, data + entry->fast_at, PACK_PLACE(from->at, entry->fast_at), entry->fast_size) : nullptr;
     if (!shader->code && broken.insert({entry->hash, entry->variant}).second) say("BROKEN shader %016llx variant %u has no code, its calls are left out", entry->hash, entry->variant);
     gcn_shader_release_code(shader->shader, 1);
     shader->steps = gcn_shader_walk(shader->shader, &shader->steps_count);
@@ -316,7 +316,7 @@ static const Runtime &runtime_of(const GpuState *state, gcn_hw_stage stage) {
         Runtime runtime;
     } kept_runtimes[3];
     auto &one = kept_runtimes[stage == GCN_HW_CS ? 2 : stage == GCN_HW_PS];
-    if (ways.same && stage != GCN_HW_CS && one.line == state && one.common == state->common && one.programs == state->programs) return one.runtime;
+    if (stage != GCN_HW_CS && one.line == state && one.common == state->common && one.programs == state->programs) return one.runtime;
     runtime_read(state, stage, &one.runtime);
     one.line = state, one.common = state->common, one.programs = state->programs;
     return one.runtime;

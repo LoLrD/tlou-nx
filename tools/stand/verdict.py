@@ -35,7 +35,7 @@ RUNS = {
     "boston": ("the tunnel in Boston where batch 10 ran out of memory", r"of images in .*short 0 times", 60),
     "rain": ("a street in the rain while the camera turns", r"input script: scene", 60),
     "snow": ("a town in a snowstorm while the camera turns", r"input script: scene", 60),
-    "flips": ("eleven faster ways going off and on in a crowded street", r"settings were changed [1-9]\d{2,} times on the way", 100),
+    "flips": ("four faster ways going off and on in a crowded street", r"settings were changed [1-9]\d{2,} times on the way", 100),
     "stop": ("a screen that keeps its pictures, on purpose", r"STAND: after \d+ pictures the screen keeps every picture", 0),
     "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 20),
     "city": ("the port turning its faster ways off and on in the city, paused", r"(?s)MEASURE city, .*MEASURE the saves are as they were", 60),

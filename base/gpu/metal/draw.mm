@@ -413,7 +413,7 @@ void render_draw(const GpuState *state, const Draw *draw) {
         pass_samples(pass, bounds);
         state_set(registers, pass);
         for (u32 k = 0; k < 2; ++k)
-            if (stages[k].shader) stage_bind(state, stages[k], bounds[k], k, !ways.shadows || !pass.shadow());
+            if (stages[k].shader) stage_bind(state, stages[k], bounds[k], k, !pass.shadow());
         if (rectangle) {
             if (!rectangles(state, pass, stages, draw)) return void(++skipped[SKIP_KIND]);
         } else {
@@ -483,7 +483,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
         if (late.put_off(stage, groups)) return noise(stage);
         if (late.wanted()) late_launch();
         tables = tables && fill.whole;
-        if (tables && ways.fills && filled.holds(fill.at, fill.size, fill.value)) return images_written(fill.at, fill.size), images_fill(fill);
+        if (tables && filled.holds(fill.at, fill.size, fill.value)) return images_written(fill.at, fill.size), images_fill(fill);
         if (copy.size) guest_copying(copy.to, copy.from, copy.size);
         if (!dispatch_send(state, stage, bound, groups, arguments)) return void(++skipped[SKIP_KIND]);
         if (tables) filled.add(fill.at, fill.size, fill.value);
