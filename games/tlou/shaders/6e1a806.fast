@@ -14,6 +14,7 @@ layout(binding = 2) uniform sampler2D _2086;
 
 const float TURN = 6.283185482025146484375, HALF_TURN = 3.1415927410125732421875, PART_OF_TURN = 0.15915493667125701904296875;
 const float MOST = 0.9969999790191650390625, PAST = 1.10000002384185791015625;
+const float SEEN = 0.55;
 const uint TOGETHER = 4u;
 
 shared float line[256];
@@ -87,8 +88,14 @@ void main()
     if (count > k) line[k] = shaded(light, toward, facing, start, side, k);
     barrier();
     vec3 way = across(from, to, from.w * (0.5 + float(k)));
-    vec2 slope = way.xy / way.z;
-    float deep = given(7u).w / (textureLod(_2086, given(8u).xy * slope + given(8u).zw, 0.0).x - given(7u).z), last = sqrt(1.0 + dot(slope, slope)) * deep;
+    vec2 slope = way.xy / way.z, place = given(8u).xy * slope + given(8u).zw;
+    vec2 off = abs(place - 0.5);
+    if (!(way.z > 0.0 && max(off.x, off.y) < SEEN))
+    {
+        imageStore(cs_img3, ivec2(k, gl_WorkGroupID.y), vec4(0.0));
+        return;
+    }
+    float deep = given(7u).w / (textureLod(_2086, place, 0.0).x - given(7u).z), last = sqrt(1.0 + dot(slope, slope)) * deep;
     float before = dot(facing, light), away = dot(light, light), facing_way = dot(facing, way), light_way = dot(light, way), ends = radius * radius;
     float share = 1.0 / (facing_way * facing_way - wide), middle = ((-wide * light_way) + (facing_way * before)) * share, square = (share * -((-wide * away) + (before * before))) + (middle * middle);
     float one = square, other = facing_way;
