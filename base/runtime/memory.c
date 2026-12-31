@@ -84,7 +84,7 @@ void memory_start(void) {
     direct_size = option(SET_DIRECT_MB) << 20;
     flexible_size = option(SET_FLEXIBLE_MB) << 20;
     pool = host_pool_create(direct_size + flexible_size);
-    if (!pool) stop("no memory for the game's pool");
+    if (!pool) stop("no free addresses for the memory of the game");
     next_free = host_game_space() + FREE_AREAS;
 }
 

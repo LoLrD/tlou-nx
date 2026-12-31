@@ -13,7 +13,7 @@
 enum { ABORT_READ = 0x24, ABORT_WRITE = 0x25, NOT_MAPPED = 1, NOT_ALLOWED = 3 };
 enum { SPACE = 6, HEAP_ROOM = 16 << 20, HEAP_SPARE = 64 << 20, SPARES = 2048, SLOW_TICKS = 40, COMMITTED = 1, UNCACHED = 2 };
 
-static const uint64_t KERNEL_ROOM = 64ull << 30;
+static const uint64_t KERNEL_ROOM = 64ull << 30, SMALL_SPACE = 64ull << 30, SMALL_SPACE_ROOM = 2ull << 30;
 
 extern char *fake_heap_start, *fake_heap_end;
 bool switch_memory_clear(void *at, uint64_t size);
@@ -31,6 +31,7 @@ static void **sources;
 static void *spares[SPARES];
 static Areas areas;
 static uint32_t chunks_used, chunks_uncached, chunks_refused;
+static uint64_t space_top;
 static Handle process;
 
 static void take(uint32_t *lock) {
@@ -112,13 +113,13 @@ static bool overlaps(uint64_t start, uint64_t end, InfoType address, InfoType le
     return size && start < at + size && end > at;
 }
 
-static bool kernel_may_use(uint64_t start, uint64_t end) {
+static bool kernel_may_use(uint64_t start, uint64_t end, uint64_t room) {
     uint64_t page = (uint64_t)armGetTls();
-    return start < page + KERNEL_ROOM && end + KERNEL_ROOM > page;
+    return start < page + room && end + room > page;
 }
 
-static bool is_free(uint64_t start, uint64_t end) {
-    if (kernel_may_use(start, end) || overlaps(start, end, InfoType_AliasRegionAddress, InfoType_AliasRegionSize) || overlaps(start, end, InfoType_HeapRegionAddress, InfoType_HeapRegionSize) ||
+static bool is_free(uint64_t start, uint64_t end, uint64_t room) {
+    if (kernel_may_use(start, end, room) || overlaps(start, end, InfoType_AliasRegionAddress, InfoType_AliasRegionSize) || overlaps(start, end, InfoType_HeapRegionAddress, InfoType_HeapRegionSize) ||
         overlaps(start, end, InfoType_StackRegionAddress, InfoType_StackRegionSize))
         return false;
     MemoryInfo about;
@@ -132,9 +133,11 @@ void switch_memory_start(void) {
     svcGetInfo(&low, InfoType_AslrRegionAddress, CUR_PROCESS_HANDLE, 0);
     svcGetInfo(&length, InfoType_AslrRegionSize, CUR_PROCESS_HANDLE, 0);
     process = envGetOwnProcessHandle();
+    space_top = low + length;
+    uint64_t room = space_top > SMALL_SPACE ? KERNEL_ROOM : SMALL_SPACE_ROOM;
     virtmemLock();
-    for (uint64_t at = (low + step - 1) / step * step; at + size <= low + length && !space.base; at += step)
-        if (is_free(at, at + size) && virtmemAddReservation((void *)at, size)) space = (SwitchSpace){at, size};
+    for (uint64_t at = (low + step - 1) / step * step; at + size <= space_top && !space.base; at += step)
+        if (is_free(at, at + size, room) && virtmemAddReservation((void *)at, size)) space = (SwitchSpace){at, size};
     virtmemUnlock();
     states = calloc(size / SWITCH_CHUNK, 1);
     sources = calloc(size / SWITCH_CHUNK, sizeof *sources);
@@ -242,6 +245,6 @@ void host_memory_describe(char *out, size_t size) {
 }
 
 void switch_memory_describe(char *out, size_t size) {
-    snprintf(out, size, "game memory %u MB in %u chunks, %u faults; heap %llu MB used, %llu MB free between; space %#llx, page of this thread %#llx; last result %#x, process handle %#x", chunks_used * 2, chunks_used, faults,
-             (unsigned long long)heap_used() >> 20, (unsigned long long)heap_left() >> 20, (unsigned long long)space.base, (unsigned long long)armGetTls(), last_result, process);
+    snprintf(out, size, "game memory %u MB in %u chunks, %u faults; heap %llu MB used, %llu MB free between; space %#llx of %llu GB, page of this thread %#llx; last result %#x, process handle %#x", chunks_used * 2, chunks_used, faults,
+             (unsigned long long)heap_used() >> 20, (unsigned long long)heap_left() >> 20, (unsigned long long)space.base, (unsigned long long)space_top >> 30, (unsigned long long)armGetTls(), last_result, process);
 }
