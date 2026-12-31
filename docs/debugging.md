@@ -224,18 +224,18 @@ image layout, waits and memory are different, so an error there shows only on th
   this thread is not what holds it. `clocks CHANGED` means the console changed its speed in between.
 - `measure = "city"` and `measure = "ride"` answer another question: is a faster way of the port worth keeping. Each goes to its place and needs no hands.
   Every switch, or a group of switches that belong together, is turned to its older way for two seconds between two parts with everything on, in
-  several rounds and in another order every time. `city` does it twice: `measure-city.txt` with the game paused, for the drawing, then
-  `measure-city-live.txt` with the game going on, for people, sounds and locks, which a pause stops. A row tells how much longer a frame takes
+  several rounds and in another order every time. `city` does it with the game paused, for the drawing, `city-live` with the game going on, for
+  people, sounds and locks, which a pause stops: nobody holds the hero there, so he may die on the way. A row tells how much longer a frame takes
   without the faster way and how far the rounds were from each other: `HELPS` and `HARMS` are said only when the difference is larger than that,
   otherwise `not seen`. Two rows check the measuring itself: `nothing` must be `not seen`, `3 ms of extra work` must show about 3 for `command thread`.
   When one of them does not, do not trust the table. The picture is the player's own, only the street is full, whatever `crowd` says, and the table
   tells how many people were there, so that `usual` can be compared with the journal of an ordinary game.
-  `measure_only = "sound, fast_pitch"` measures only these groups or single switches, for those the first table left in doubt, at most five minutes
+  `measure_only = "sound, fast_pitch"` measures only these groups or single switches, for those the first table left in doubt, at most four minutes
   in a place. A place where none of them is measured is passed by, and when no place measures them, the journal says so and the game starts as usual.
   The corner of the screen shows how much is done and how many minutes are left, the journal tells the minutes before the place is there. Without
-  `measure_only` it is long: `city` takes 37 minutes, `city-live` 23, `ride` 16.
-- `measure_table = "1"` beside `measure` prices all the switches at once. The port reads `keys/<place>-1.txt` beside the settings file, `city` then
-  takes `keys/city-live-1.txt` too, and stops at once when a table is missing or asks for a switch this build does not have. The first line names the
+  `measure_only` it is long: `city` takes 14 minutes, `city-live` 23, `ride` 16.
+- `measure_table = "1"` beside `measure` prices all the switches at once. The port reads `keys/<place>-1.txt` beside the settings file
+  and stops at once when a table is missing or asks for a switch this build does not have. The first line names the
   columns: `+` joins switches that go together, `=3000` is the value a switch works with instead of 1, `=0:1000` also gives another value than 0 for
   the older way, `EMPTY_` columns change nothing. Every other line is a step of two and a half seconds, `1` with the switch and `0` without it.
   Every step is added to `measure-<place>-keys-1.txt` at once. After a crash or a closed game the next start goes on from the step that is missing,

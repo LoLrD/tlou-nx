@@ -38,7 +38,7 @@ RUNS = {
     "flips": ("eleven faster ways going off and on in a crowded street", r"settings were changed [1-9]\d{2,} times on the way", 100),
     "stop": ("a screen that keeps its pictures, on purpose", r"STAND: after \d+ pictures the screen keeps every picture", 0),
     "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 20),
-    "city": ("the port turning its faster ways off and on in the city, paused and not", r"(?s)MEASURE city, .*MEASURE city-live, .*MEASURE the saves are as they were", 60),
+    "city": ("the port turning its faster ways off and on in the city, paused", r"(?s)MEASURE city, .*MEASURE the saves are as they were", 60),
     "ride": ("the port turning its faster ways off and on on the road", r"(?s)MEASURE ride, .*MEASURE the saves are as they were", 60),
 }
 WHOLE, PRINTED_EVERY = {"sizes", "own-sizes", "measure", "scale", "city", "ride"}, 12
