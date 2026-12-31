@@ -213,7 +213,9 @@ image layout, waits and memory are different, so an error there shows only on th
   the edges, weights and blending of SMAA, 8 the signs over the made pictures, 9 the pictures the game copies whole, 10 the brightness the player chose in the game. Shader 7 with `stage 6`
   makes the pictures between the frames.
 - `PROFILE_SECONDS=10` writes a profile of functions, `python3 tools/switch/hot.py out/console/<folder>/profile.bin out/console/<build>/<APP>.elf` reads it.
-- `measure = "room"` in `[debug]` lets the port find out by itself what every setting of the picture costs. It goes to the place, tries the
+- The port measures itself only when it was built for that: `WITH_MEASURE=1 tools/mac/build.sh switch`, then `tools/switch/link.sh` as usual. A build for
+  players has none of it, there `measure` and the keys below are passed by like any other line the port does not know.
+- `measure = "room"` in `[debug]` lets such a build find out by itself what every setting of the picture costs. It goes to the place, tries the
   steps one after another with the usual settings between them, writes a table to the journal and to `measure-room.txt` beside the settings
   file, and puts the settings of the player back. A corner of the screen counts the parts, `done` means it is over. The saves are not touched.
   The places and the steps are in `games/<game>/natives/measure.c`: `sizes-room` and `sizes-street` try only the sizes of the scene and the ways to stretch it.

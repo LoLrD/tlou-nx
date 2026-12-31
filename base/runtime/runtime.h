@@ -41,7 +41,9 @@ typedef struct GuestThread {
     Carried carried;
     char name[32];
     struct Stack *own;
+#if WITH_MEASURE
     struct Watched *watched;
+#endif
     struct GuestThread *next;
 } GuestThread;
 

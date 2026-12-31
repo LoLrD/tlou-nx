@@ -7,6 +7,22 @@
 extern "C" {
 #endif
 
+#ifndef WITH_MEASURE
+#define WITH_MEASURE 0
+#endif
+
+#if WITH_MEASURE
+#define SETTINGS_TO_MEASURE(X) \
+    X(DEBUG, MEASURE, TEXT, "", "Place where the port measures by itself what every setting of the picture costs, for games that have such places; the table is in the journal") \
+    X(DEBUG, MEASURE_CODE, TEXT, "", "Switch to compare at the place of measure over four starts, off and on by turns, for those that work only from the start; the port sets it by itself") \
+    X(DEBUG, MEASURE_TABLE, TEXT, "", "Number of a table of keys: at the place of measure the port changes many switches at once, step by step, as <place>-<number>.txt in the folder keys beside this file says") \
+    X(DEBUG, MEASURE_SECONDS, NUMBER, "8", "Length of every step of measure, a shorter one only proves that measuring works") \
+    X(DEBUG, MEASURE_ONLY, TEXT, "", "Names of groups or switches with commas between them: the places that measure by rounds give all their time to these") \
+    X(DEBUG, EXTRA_WORK, NUMBER, "0", "Microseconds the thread of the GPU commands wastes in every frame, to see whether the measuring notices and whether this thread holds the frame")
+#else
+#define SETTINGS_TO_MEASURE(X)
+#endif
+
 #define SETTINGS(X) \
     X(GAME, GAME_LANGUAGE, TEXT, "auto", "Language the game is told: auto takes the one of the console, or a PS4 number: 1 English, 8 Russian") \
     X(GAME, LOADING_MS, NUMBER, "0", "Milliseconds a frame may spend on loading behind a loading screen, for games that can use it; 0 one step a frame") \
@@ -92,12 +108,7 @@ extern "C" {
     X(DEBUG, GPU_LISTS, SWITCH, "0", "Switch: copy every command sent to the GPU and compare the copy with the memory when the GPU is done or stops; turns itself on after a stop") \
     X(DEBUG, JOURNAL_DIRECT, SWITCH, "0", "Switch: write every line of the journal to the card before going on") \
     X(DEBUG, PROFILE_SECONDS, NUMBER, "0", "Switch: length of one part of the function profile, 0 is off") \
-    X(DEBUG, MEASURE, TEXT, "", "Place where the port measures by itself what every setting of the picture costs, for games that have such places; the table is in the journal") \
-    X(DEBUG, MEASURE_CODE, TEXT, "", "Switch to compare at the place of measure over four starts, off and on by turns, for those that work only from the start; the port sets it by itself") \
-    X(DEBUG, MEASURE_TABLE, TEXT, "", "Number of a table of keys: at the place of measure the port changes many switches at once, step by step, as <place>-<number>.txt in the folder keys beside this file says") \
-    X(DEBUG, MEASURE_SECONDS, NUMBER, "8", "Length of every step of measure, a shorter one only proves that measuring works") \
-    X(DEBUG, MEASURE_ONLY, TEXT, "", "Names of groups or switches with commas between them: the places that measure by rounds give all their time to these") \
-    X(DEBUG, EXTRA_WORK, NUMBER, "0", "Microseconds the thread of the GPU commands wastes in every frame, to see whether the measuring notices and whether this thread holds the frame") \
+    SETTINGS_TO_MEASURE(X) \
     X(DEBUG, INPUT, TEXT, "", "Script of buttons, see games/*/scenarios") \
     X(DEBUG, ARGUMENTS, TEXT, "", "Command line of the game, words with spaces between them") \
     X(DEBUG, TRACE_FILES, SWITCH, "0", "Print every file the game opens") \

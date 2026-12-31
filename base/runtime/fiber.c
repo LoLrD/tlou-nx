@@ -16,7 +16,9 @@ typedef struct Fiber {
     u8 *guest_stack;
     u64 guest_size;
     struct Fiber *spare, *made;
+#if WITH_MEASURE
     struct Watched *watched;
+#endif
     Carried carried;
 } Fiber;
 
@@ -54,7 +56,9 @@ static u32 spares_lock;
 
 Carried *carried_of(Thread *c) { return c->fiber ? &((Fiber *)c)->carried : &((GuestThread *)c)->carried; }
 
+#if WITH_MEASURE
 Watched **watch_top(Thread *c) { return c->fiber ? &((Fiber *)c)->watched : &((GuestThread *)c)->watched; }
+#endif
 
 static __attribute__((noinline)) Host *host_now_here(void) {
     __asm__ volatile("" : : : "memory");
@@ -131,7 +135,9 @@ i32 IMPORT(_sceFiberInitializeImpl)(GuestFiber *guest, const char *name, GuestFn
     lock_give(&spares_lock);
     if (!fiber) fiber = fiber_make();
     fiber->context = (Thread){.mxcsr = 0x9FC0, .fiber = &fiber->context};
+#if WITH_MEASURE
     fiber->watched = NULL;
+#endif
     fiber->carried = (Carried){0};
     fiber->entry = entry;
     fiber->initial = initial;

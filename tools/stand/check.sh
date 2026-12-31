@@ -28,10 +28,21 @@ case "$PART" in
   changed) RUNS="$(git diff --name-only "${3:?the commit of the build before}" "${COMMIT:-HEAD}" | python3 tools/stand/verdict.py runs-for)" ;;
   *) RUNS="${*:2}" ;;
 esac
+if [ "$WITH_MEASURE" = 0 ]; then
+  kept=""
+  for run in $RUNS; do
+    case "$run" in
+      scale | measure | city | ride) echo "the run $run is left out, it needs WITH_MEASURE=1" ;;
+      *) kept="$kept $run" ;;
+    esac
+  done
+  RUNS="${kept# }"
+fi
 echo "the runs: ${RUNS:-none, nothing the stand looks at has changed}"
 [ -n "$RUNS" ] || exit 0
 CODE="base $GAME_FOLDER/natives tools/stand :!tools/stand/check.sh :!tools/stand/verdict.py"
 made_from() {
+  echo "$WITH_MEASURE"
   git ls-files -s $CODE
   git diff -- $CODE
   cat "$BUILD/all.bin" "$BUILD/shaders.bin" | shasum

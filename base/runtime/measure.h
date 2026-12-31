@@ -30,6 +30,7 @@ extern const u32 measure_place_count, measured_setting_count;
 u32 measure_people(void);
 u64 measure_game_time(void);
 
+#if WITH_MEASURE
 bool measuring(void);
 bool measure_chosen(void);
 bool measure_pictures(void);
@@ -39,3 +40,14 @@ bool measure_event(const char *name);
 void measure_frame(void);
 void measure_turn(void);
 const char *measure_progress(void);
+#else
+static inline bool measuring(void) { return false; }
+static inline bool measure_chosen(void) { return false; }
+static inline bool measure_pictures(void) { return false; }
+static inline const char *measure_own(Setting setting) { return NULL; }
+static inline void measure_start(void) {}
+static inline bool measure_event(const char *name) { return true; }
+static inline void measure_frame(void) {}
+static inline void measure_turn(void) {}
+static inline const char *measure_progress(void) { return ""; }
+#endif

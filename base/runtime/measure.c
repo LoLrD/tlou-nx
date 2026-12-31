@@ -723,7 +723,14 @@ static void place_wait(u64 now) {
     if (step == STANCE_REACHED && now - since >= place->settle_seconds * SECOND) place_ready();
 }
 
+static void extra_work(void) {
+    u64 end = host_now() + option(SET_EXTRA_WORK) * 1000;
+    while (host_now() < end) {
+    }
+}
+
 void measure_frame(void) {
+    extra_work();
     State now_state = state_now();
     if (now_state == OFF || now_state == DONE) return;
     if (!saves_before) saves_before = saves_sum();

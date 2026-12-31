@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ COMMON = ["-std=gnu11", "-ffp-contract=off", "-fno-strict-aliasing", "-fwrapv", 
           "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-fno-common", "-Xclang", "-no-enable-noundef-analysis"]
 QUIET = ["-Wno-everything"]
 JOINED, FILE_BITS = "-ffp-contract=fast", 15
+WITH_MEASURE, TO_MEASURE = int(os.environ.get("WITH_MEASURE") or 0), {"measure.c", "keys_table.c", "stance.c", "stopwatch.c"}
 SDK = max((Path.home() / "VulkanSDK").glob("*/macOS"), default=Path())
 LIBRARY = ROOT / "base" / "third_party" / "gcn-recompiler"
 FRAMES = ROOT / "base" / "third_party" / "lsfg-deko3d"
@@ -42,7 +44,7 @@ def moved(text: str, folder: Path) -> str:
 def sources(target: str, game: Game, renderer: str) -> tuple[list[Path], list[Path], list[Path]]:
     own = []
     for folder in (ROOT / "base" / "runtime", ROOT / "base" / "menu", ROOT / "base" / "platform" / TARGETS[target]["platform"], ROOT / "base" / "gpu" / "pm4", ROOT / "base" / "gpu" / renderer, game.folder / "natives"):
-        own += sorted(p for p in folder.glob("*") if p.suffix in (".c", ".S", ".mm", ".cpp"))
+        own += sorted(p for p in folder.glob("*") if p.suffix in (".c", ".S", ".mm", ".cpp") and (WITH_MEASURE or p.name not in TO_MEASURE))
     generated = sorted((ROOT / "generated").glob("*.c")) + [ROOT / "generated" / "image.S"]
     return own, generated, sorted((ROOT / "base" / "third_party").glob("*/*.c"))
 
@@ -78,11 +80,11 @@ def main() -> int:
     lines = ["ninja_required_version = 1.10", f"flags = {' '.join(flags)}", "",
              "rule quiet", f"  command = {cache}clang $flags $joined {' '.join(QUIET)} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
-             "rule strict", f"  command = {cache}clang $flags {' '.join(strict)}{' -Wno-format ' + SAMPLED + ' -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} $guided -DGAME_NAME='\"{game.app}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
+             "rule strict", f"  command = {cache}clang $flags -DWITH_MEASURE={WITH_MEASURE} {' '.join(strict)}{' -Wno-format ' + SAMPLED + ' -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} $guided -DGAME_NAME='\"{game.app}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
-             "rule metal", f"  command = {cache}clang++ -std=c++23 -target arm64-apple-macos15 -O2 -g -fobjc-arc -fno-strict-aliasing -DHOST_MAC=1 {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
+             "rule metal", f"  command = {cache}clang++ -std=c++23 -target arm64-apple-macos15 -O2 -g -fobjc-arc -fno-strict-aliasing -DHOST_MAC=1 -DWITH_MEASURE={WITH_MEASURE} {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
              "  depfile = $out.d", "  deps = gcc", "  description = $in",
-             "rule cpp", f"  command = {cache}clang++ -std=c++23 {' '.join([*SWITCH, '-nostdinc++', *STANDARD, *SYSTEM])} -fno-strict-aliasing -fvisibility=hidden -DNDEBUG -g1 {SAMPLED} $guided {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
+             "rule cpp", f"  command = {cache}clang++ -std=c++23 {' '.join([*SWITCH, '-nostdinc++', *STANDARD, *SYSTEM])} -fno-strict-aliasing -fvisibility=hidden -DNDEBUG -DWITH_MEASURE={WITH_MEASURE} -g1 {SAMPLED} $guided {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
              "  depfile = $out.d", "  deps = gcc", "  description = $in",
              "rule link", "  command = clang++ -target arm64-apple-macos15 -o $out @$out.rsp $libraries", "  rspfile = $out.rsp",
              "  rspfile_content = $in", "  description = link $out", ""]
