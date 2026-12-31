@@ -79,9 +79,8 @@ void paint_wait(void) {
 void paint(const Paint &what) {
     DkGpuAddr values = upload(&what.sizes, sizeof what.sizes).gpu;
     gpu_stamp(what.name, 0, what.width, what.height);
-    const DkShader *shader = code_roomy(what.shader);
     put([=](DkCmdBuf list) {
-        const DkShader *codes[2] = {screen, shader};
+        const DkShader *codes[2] = {screen, what.shader};
         targets_bind(list, what);
         state_bind(list, what);
         if (what.clears) dkCmdBufClearColorFloat(list, 0, DkColorMask_RGBA, 0, 0, 0, 0);

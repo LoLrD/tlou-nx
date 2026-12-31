@@ -88,6 +88,5 @@ const MeasuredSetting measured_settings[] = {
     {SET_FAST_PIXELS, "1", {"0"}, NULL, .places = STILL | NO_PICTURE},
     {SET_UPSCALER, "3", {"2", "1", "0"}, NULL, .places = SIZES},
     {SET_SCENE_HEIGHT, "504", {"720", "648", "576", "540", "432"}, NULL, .places = SIZES},
-    {SET_FETCH_REGISTERS, "0", {"64", "128", "96"}, NULL, .places = STILL | DARK | NO_PICTURE, .group = "shader code"},
 };
 const u32 measured_setting_count = sizeof measured_settings / sizeof *measured_settings;

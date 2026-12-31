@@ -136,7 +136,6 @@ extern "C" {
     X(DEBUG, HEARTBEAT_SECONDS, NUMBER, "5", "Seconds between reports on memory and threads") \
     X(DEBUG, PRINT_EVERY, NUMBER, "300", "Switch: frames between reports on the renderer") \
     X(DEBUG, NARROW_WAITS, NUMBER, "2", "Switch: what a wait that does not stop the whole GPU drops from its caches: 0 all of them, 1 all but the code of the shaders, 2 only what was written since the wait before") \
-    X(DEBUG, FETCH_REGISTERS, NUMBER, "0", "Switch: registers a thread of a shader with many texture reads takes at least, more of them let fewer threads share the texture cache, the picture is the same: 0 as compiled, 32, 64, 96, 128") \
     X(DEBUG, CHECK_PICTURES, SWITCH, "0", "Switch: compare the textures in the memory of the GPU with those of the game one after another, tell in the journal which differ, who had their place before and load them again") \
     X(DEBUG, MEND_PICTURES, SWITCH, "0", "Switch: compare the levels of 64x64 and less of one texture a frame with the memory of the game, load the texture again when they are spoiled and tell in the journal who had its place before") \
     X(DEBUG, GPU_WATCH, NUMBER, "240", "Switch: frames between timings of every shader, 0 never") \
