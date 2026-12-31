@@ -252,7 +252,7 @@ static bool view_changed(const View *now) {
 
 static bool settings_changed(void) {
     u32 before = rest.settings;
-    rest.settings = 1 | (u32)option(SET_COVERED_RESTS) << 1 | (u32)option(SET_SKIP_COVERED_WORLD) << 2 | (u32)option(SET_SKIP_COVERED_THINGS) << 3;
+    rest.settings = 1 | (u32)option(SET_COVERED_RESTS) << 1;
     return rest.settings != before;
 }
 
@@ -310,7 +310,7 @@ void walls_look(u64 shot, u32 frame) {
     views[frame % VIEWS] = view_of(shot, frame);
     rest_step(&views[frame % VIEWS], frame);
     const View *seen = walls_awake() && depth_found(&far) ? view_kept(far.number, frame) : NULL, *then = walls_off() ? NULL : seen;
-    known.now = &views[frame % VIEWS], known.far = far, known.then = option(SET_SKIP_COVERED_WORLD) ? seen : NULL, known.steady = then;
+    known.now = &views[frame % VIEWS], known.far = far, known.then = seen, known.steady = then;
     blind += !then && walls_awake();
     lock_take(&people_lock);
     for (u32 k = 0; k < PEOPLE; ++k) {

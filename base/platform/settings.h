@@ -61,9 +61,7 @@ extern "C" {
     X(SYSTEM, LATE_SKINNING, SWITCH, "0", "Leave every mesh nobody draws unbent until somebody draws it, not only the ones that wear cloth") \
     X(SYSTEM, LATE_SOONER, SWITCH, "1", "Leave a mesh unbent after four frames without a draw instead of sixty") \
     X(SYSTEM, SKIP_UNSEEN, SWITCH, "1", "Leave the people and things nobody draws unprepared, for games that prepare them all") \
-    X(SYSTEM, SKIP_COVERED, SWITCH, "1", "Leave the passers-by a wall covers out of the picture, with skip_unseen, for games that draw them behind walls") \
-    X(SYSTEM, SKIP_COVERED_WORLD, SWITCH, "1", "Leave the parts of the world a wall covers out of the picture, with skip_covered") \
-    X(SYSTEM, SKIP_COVERED_THINGS, SWITCH, "1", "Leave the things that stand still behind a wall out of the picture, with skip_covered, a thing that moves is drawn") \
+    X(SYSTEM, SKIP_COVERED, SWITCH, "1", "Leave the people, the parts of the world and the still things a wall covers out of the picture, with skip_unseen, for games that draw them behind walls") \
     X(SYSTEM, COVERED_RESTS, SWITCH, "1", "Let the search for what a wall covers rest while it finds little, until the camera goes elsewhere, with skip_covered") \
     X(SYSTEM, STEADY_CLOTH, SWITCH, "1", "Move cloth and hair by an even time so that they do not tremble while the length of a frame wavers, for games that split it into steps") \
     X(SYSTEM, WHOLE_SCENES, SWITCH, "1", "Let a script that starts a new animation in a long frame not take the end of the old one for the end of the new, for games that take a frame for a sixtieth of a second") \
