@@ -1,31 +1,89 @@
 #include "../../../base/runtime/worked.h"
 #include "passes.h"
 
-enum { GAME_STATE = 0x1524A70 + 0x18, GAME_FRAME = 0x20, SCENE_ABOUT = 0x38, ABOUT_NEAR = 0x14, ASKED = 64, ALMOST_WHOLE = 0x3F7FFFFF };
+#include <string.h>
 
-static const float USUAL_FRAME = 1.0f / 60, LONG_FRAME = 1.0f / 50, LONGEST_FRAME = 1.0f / 20, MARGIN = 1.125f;
+enum { GAME_STATE = 0x1524A70 + 0x18, GAME_FRAME = 0x20, FRAME_TOOK = 0xA8, ASKED = 64, ALMOST_WHOLE = 0x3F7FFFFF, TOLD = 40 };
+enum { SCENE_OWNER = 0x08, SCENE_LAYER = 0x18, SCENE_ABOUT = 0x38, SCENE_ASKED = 0x150, ABOUT_NEAR = 0x14 };
+enum { LINK_ONE = 0x08, HANDLE_NUMBER = 0x08, OWNER_NAME = 0x30, NUMBER = 0x8C, OWNER_CLOCK = 0xB0, OWNER_FIGURE = 0x150, CLOCK_STEP = 0x18, PLAYED_PHASE = 0x158 };
+enum { TRACKS = 0xD0, SCRIPT_PLACE = 0x48, PLACE_NAME = 0x20 };
 
-GuestFn f_075db90_original, f_09bb970_original, f_09bdbe0_original, f_0a74fe0;
+static const float USUAL_FRAME = 1.0f / 60, LONG_FRAME = 1.0f / 50, LONGEST_FRAME = 1.0f / 20, MARGIN = 1.125f, GONE = -1;
 
+GuestFn f_0774510, f_0817220, f_075daa0, f_075db90_original, f_075fea0_original, f_0817e10_original, f_09bb970_original, f_09bdbe0_original, f_09fa100, f_09fbd50, f_0a7d160;
+
+static const V none;
 static u64 asked[ASKED];
+static u32 told;
 
-static u64 asked_now(u32 who) { return (u64)who << 32 | LS32(LS64((u64)game_image() + GAME_STATE) + GAME_FRAME); }
+static u64 state(void) { return LS64((u64)game_image() + GAME_STATE); }
+
+static u64 asked_now(u32 who) { return (u64)who << 32 | LS32(state() + GAME_FRAME); }
+
+static bool tells(void) { return __atomic_fetch_add(&told, 1, __ATOMIC_RELAXED) < TOLD; }
+
+static double frame_ms(void) { return (double)*(const float *)(state() + FRAME_TOOK) * 1000; }
+
+static u64 held(u64 handle) {
+    u64 link = LS64(handle), one = link ? LS64(link + LINK_ONE) : 0;
+    return one && LS32(one + NUMBER) == LS32(handle + HANDLE_NUMBER) ? one : 0;
+}
+
+static const char *name_of(u64 owner, u64 rsp, Thread *c) {
+    return (const char *)((GuestFn *)LS64(LS64(owner) + OWNER_NAME))(owner, 0, 0, 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none).rax;
+}
+
+static const char *script_of(u64 rsp, Thread *c) {
+    u64 now = f_0a7d160(0, 0, 0, 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none).rax;
+    const char *name = now ? name_of(now, rsp, c) : "none";
+    if (strcmp(name, "SsTrackGroupProcess")) return name;
+    u64 script = f_0774510(now + TRACKS, 0, 0, 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none).rax, place = script ? LS64(script + SCRIPT_PLACE) : 0;
+    return place ? (const char *)LS64(place + PLACE_NAME) : name;
+}
+
+static bool there(u64 list, u64 rsp, Thread *c) { return f_0817220(1, list, 0, 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none).rax; }
+
+static float phase_of(u64 scene, u64 owner, u64 rsp, Thread *c) {
+    u64 figure = LS64(owner + OWNER_FIGURE);
+    u64 layer = figure ? f_09fa100(figure, LS32(scene + SCENE_LAYER), 0, 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none).rax : 0;
+    u64 played = layer ? f_09fbd50(layer, 0, 0, 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none).rax : 0;
+    return played ? *(const float *)(played + PLAYED_PHASE) : GONE;
+}
 
 GUEST Ret f_075db90(u64 scene, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    float frame = f_0a74fe0(0, 0, 0, 0, 0, 0, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7).x0[0];
-    if (!key_did(SET_WHOLE_SCENES, frame > LONG_FRAME && option(SET_WHOLE_SCENES))) return f_075db90_original(scene, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
-    u64 about = ((GuestFn *)LS64(LS64(scene) + SCENE_ABOUT))(scene, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7).rax;
-    float *near = (float *)(about + ABOUT_NEAR), usual = *near;
-    *near = usual * MARGIN * (frame < LONGEST_FRAME ? frame : LONGEST_FRAME) / USUAL_FRAME;
+    u64 owner = held(scene + SCENE_OWNER);
+    float step = owner ? *(const float *)(LS64(owner + OWNER_CLOCK) + CLOCK_STEP) : 0, *near = NULL, usual = 0;
+    if (key_did(SET_WHOLE_SCENES, step > LONG_FRAME && option(SET_WHOLE_SCENES))) {
+        near = (float *)(((GuestFn *)LS64(LS64(scene) + SCENE_ABOUT))(scene, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7).rax + ABOUT_NEAR), usual = *near;
+        *near = usual * MARGIN * (step < LONGEST_FRAME ? step : LONGEST_FRAME) / USUAL_FRAME;
+    }
     Ret goes_on = f_075db90_original(scene, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
-    *near = usual;
+    if (near) *near = usual;
+    if (!(u8)goes_on.rax && owner && LS32(scene + SCENE_ASKED) && phase_of(scene, owner, rsp, c) == GONE && tells())
+        say("scene lost: %s has no animation %08x any more, a frame of %.0f ms", name_of(owner, rsp, c), LS32(scene + SCENE_ASKED), frame_ms());
     return goes_on;
 }
 
+GUEST Ret f_075fea0(u64 scene, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+    u64 owner = held(scene + SCENE_OWNER);
+    if (owner && (u8)f_075daa0(scene, 0, 0, 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none).rax && tells())
+        say("scene lost: %s left the animation %08x at %.3f of it, a frame of %.0f ms", name_of(owner, rsp, c), LS32(scene + SCENE_ASKED), (double)phase_of(scene, owner, rsp, c), frame_ms());
+    return f_075fea0_original(scene, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
+}
+
+GUEST Ret f_0817e10(u64 count, u64 list, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
+    Ret made = f_0817e10_original(count, list, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
+    if (!made.rax && !there(list, rsp, c) && tells()) say("scene lost: %08x was not made, a frame of %.0f ms, script %s", LS32(list), frame_ms(), script_of(rsp, c));
+    return made;
+}
+
 GUEST Ret f_09bb970(u64 count, u64 list, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    u32 who = LS32(list);
+    u32 who = LS32(list), what = count > 1 ? LS32(list + 8) : 0;
     __atomic_store_n(&asked[who % ASKED], asked_now(who), __ATOMIC_RELAXED);
-    return f_09bb970_original(count, list, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
+    Ret plays = f_09bb970_original(count, list, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
+    bool found = there(list, rsp, c);
+    if ((!(u32)plays.rax || !found) && tells()) say("scene lost: the animation %08x of %08x did not start, %s, a frame of %.0f ms, script %s", what, who, found ? "the game refused" : "there is no such one", frame_ms(), script_of(rsp, c));
+    return plays;
 }
 
 GUEST Ret f_09bdbe0(u64 count, u64 list, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
