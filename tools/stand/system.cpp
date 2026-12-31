@@ -445,11 +445,13 @@ static void settings_change(const char *plan) {
     static const std::vector<Change> changes = changes_planned(plan);
     static const u64 began = host_now();
     static size_t next;
-    for (; next < changes.size() && (double)(host_now() - began) / 1e9 >= changes[next].second; ++next) {
-        const Change &now = changes[next];
-        say("STAND: %s = %s on the way", setting_name(now.setting), now.value.c_str());
-        setting_try(now.setting, now.value.c_str());
-    }
+    static u64 changed;
+    constexpr u64 SETTLED = 4;
+    if (next == changes.size() || (double)(host_now() - began) / 1e9 < changes[next].second || (next && frames_shown - changed < SETTLED)) return;
+    const Change &now = changes[next++];
+    changed = frames_shown;
+    say("STAND: %s = %s on the way", setting_name(now.setting), now.value.c_str());
+    setting_try(now.setting, now.value.c_str());
 }
 
 void switch_monitor_frame(uint32_t width, uint32_t height) {
