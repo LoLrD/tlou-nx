@@ -53,30 +53,43 @@ heavy_owed() {
 
 heavy_unlock() {
   if [ -n "${HEAVY_SHORT:-}" ] && heavy_mine "$HEAVY_LOCK_DIR"; then heavy_owe; fi
-  if heavy_mine "$HEAVY_LOCK_DIR" && [ -f "$HEAVY_LOCK_DIR/stall" ]; then cat "$HEAVY_LOCK_DIR/stall" >&2; fi
+  if [ -f "$HEAVY_ROOT/stall.$$" ]; then cat "$HEAVY_ROOT/stall.$$" >&2 && rm -f "$HEAVY_ROOT/stall.$$"; fi
   kill "$HEAVY_WATCH" 2> /dev/null || true
   while heavy_mine "$HEAVY_LOCK_DIR" && kill -0 "$HEAVY_WATCH" 2> /dev/null; do sleep 0.1 || true; done
   heavy_release
   rm -f "$HEAVY_QUEUE_DIR/"*"-$$" "$HEAVY_ROOT/solo.queue/"*"-$$"
 }
 
+heavy_disk_free() { df -k "$HEAVY_TOOLS" | awk 'NR == 2 {printf "%d", $4 / 1048576}'; }
+
 heavy_short_of() {
-  local swap free
+  local swap free disk why=""
   case "$1" in "hold "*) return 1 ;; esac
   swap="$(LC_ALL=C sysctl -n vm.swapusage | awk '{for (i = 1; i < NF; ++i) if ($i == "used") printf "%d", $(i + 2)}')"
   free="$(memory_pressure -Q | awk '/percentage/ {printf "%d", $NF}')"
-  [ "$swap" -gt "${HEAVY_SWAP_MAX_MB:-8192}" ] || [ "$free" -lt "${HEAVY_FREE_MIN:-25}" ] || return 1
-  echo "swap $swap MB used (limit ${HEAVY_SWAP_MAX_MB:-8192}), $free % of memory free (least ${HEAVY_FREE_MIN:-25})"
+  disk="$(heavy_disk_free)"
+  if [ "$swap" -gt "${HEAVY_SWAP_MAX_MB:-8192}" ] || [ "$free" -lt "${HEAVY_FREE_MIN:-25}" ]; then
+    why="swap $swap MB used (limit ${HEAVY_SWAP_MAX_MB:-8192}), $free % of memory free (least ${HEAVY_FREE_MIN:-25})"
+  fi
+  [ "$disk" -ge "${HEAVY_DISK_MIN_GB:-0}" ] || why="${why:+$why, }$disk GB of the disk free (least ${HEAVY_DISK_MIN_GB:-0})"
+  [ -n "$why" ] || return 1
+  echo "$why"
+}
+
+heavy_disk_warn() {
+  local disk
+  disk="$(heavy_disk_free)"
+  [ "$disk" -ge "${HEAVY_DISK_WARN_GB:-0}" ] || echo "only $disk GB of the disk free, below ${HEAVY_DISK_MIN_GB:-0} nothing heavy starts: clean up what is yours" >&2
 }
 
 heavy_room() {
   local short announced="" until=$((SECONDS + ${HEAVY_ROOM_SECONDS:-1200}))
   while short="$(heavy_short_of "$1")"; do
     if [ "$SECONDS" -ge "$until" ]; then
-      echo "NOT STARTED \"$1\": $short for $((${HEAVY_ROOM_SECONDS:-1200} / 60)) minutes; tell the managing session that the Mac has no memory for heavy work until it is freed or restarted" >&2
+      echo "NOT STARTED \"$1\": $short for $((${HEAVY_ROOM_SECONDS:-1200} / 60)) minutes; tell the managing session that the Mac has no room for heavy work until memory or the disk is freed" >&2
       return 1
     fi
-    [ -n "$announced" ] || echo "waiting for memory: $short" >&2
+    [ -n "$announced" ] || echo "waiting for room: $short" >&2
     announced=1
     sleep 5
   done
@@ -162,6 +175,7 @@ heavy_lock() {
     heavy_release
     heavy_enter "$1"
   done
+  heavy_disk_warn
   export HEAVY_LOCK_HELD=1 HEAVY_JOB PATH="$HEAVY_TOOLS/heavy_docker:$PATH"
   HEAVY_WATCH="$(python3 "$HEAVY_TOOLS/heavy_watch.py" "$$" "$HEAVY_LOCK_DIR" "$HEAVY_JOB" "$1" < /dev/null)"
   echo "watch $HEAVY_WATCH" >> "$HEAVY_LOCK_DIR/owner"

@@ -20,6 +20,8 @@ every line of it is optional:
 | `JOBS` | threads of a big build, 5 when absent |
 | `NEIGHBOURS` | names of other heavy programs, a pattern; memory numbers beside them are marked as rough |
 | `CONSOLE_ENV` | shell file with `SWITCH_IP` and, if needed, `FTP_PORT`, `FTP_USER`, `FTP_PASS` |
+| `HEAVY_DISK_MIN_GB`, `HEAVY_DISK_WARN_GB`, `HEAVY_DISK_STOP_GB` | free disk space in GB, exported: below the first nothing heavy starts, below the second it starts with a warning, below the third what runs is stopped; not looked at when absent |
+| `PACK_DISK_MIN_GB` | the first of them for the packing of the shaders, which writes a whole set |
 | `FORWARDER_PYTHON` | Python that can run `tools/switch/build_forwarder.py` |
 
 ## 1. Files

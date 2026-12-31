@@ -262,8 +262,8 @@ a big build go beside each other, and one after another while the file `one_at_a
 A run with `SHORT=1` and `--seconds` up to 20 goes to the head of the queue of runs: it waits only for the run on the screen,
 then lets one big run pass before the next short one. A longer run with `SHORT=1` waits like the others.
 
-All of it has a low priority. When memory is short a script waits for it up to 20 minutes, without holding a place; a run wants
-30 % of it free. `JOBS` in `local.env` is the number of threads of a big build. Give any other heavy command to
+All of it has a low priority. When memory is short a script waits for it up to 20 minutes, without holding a place, then says why and
+ends; a run wants 30 % of it free. The disk is watched the same way when `local.env` says how much of it to leave free. `JOBS` in `local.env` is the number of threads of a big build. Give any other heavy command to
 `tools/mac/build_lane.sh <label> <command>`. A script that already holds a queue does not wait for another. The place is freed
 when the script ends or is killed.
 

@@ -7,7 +7,7 @@ export CCACHE_DIR="${CCACHE_DIR:-$ROOT/../ccache}" CCACHE_MAXSIZE=6G CCACHE_BASE
 source tools/mac/queues.sh
 source tools/shaders/library.sh
 
-build_queue "pack shaders $GAME"
+HEAVY_DISK_MIN_GB="${PACK_DISK_MIN_GB:-${HEAVY_DISK_MIN_GB:-0}}" build_queue "pack shaders $GAME"
 mkdir -p out
 build_library
 prepare out/tools -S tools/shaders -DSDK="$SDK" -DLZ4="${LZ4:-$(brew --prefix lz4)}" -DRECOMPILER="$ROOT/out/shader/libgcn_recompiler.a" -DGAME_SHADERS="$GAME_FOLDER/natives/shaders.c"

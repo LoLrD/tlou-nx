@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 STALL_SECONDS = float(os.environ.get("HEAVY_STALL_MIN", "15")) * 60
+DISK_LEAST = float(os.environ.get("HEAVY_DISK_STOP_GB", "0"))
 EVERY = 30
 CPU_SHARE = 0.01
 GRACE = 10
@@ -199,15 +200,17 @@ def last_output(files: dict[str, tuple[int, int]]) -> list[str]:
     return ["last output: none"]
 
 
-def report(label: str, root: int, lock: Path, idle: float, spent: float, pids: list[int], boxes: list[dict],
-           files: dict[str, tuple[int, int]]) -> str:
+def disk_free(folder: Path) -> float:
+    return shutil.disk_usage(folder).free / (1 << 30)
+
+
+def stalled(idle: float, spent: float) -> list[str]:
     minutes = idle / 60
-    lines = [
-        f"== heavy watchdog {datetime.now():%m-%d %H:%M:%S}: stopping \"{label}\" (pid {root}, {lock.name}),"
-        f" no progress for {minutes:.0f} min",
-        f"cpu {spent:.2f} s in {minutes:.0f} min ({100 * spent / idle:.2f} % of one core), written files unchanged",
-        "processes:",
-    ]
+    return [f"no progress for {minutes:.0f} min", f"cpu {spent:.2f} s in {minutes:.0f} min ({100 * spent / idle:.2f} % of one core), written files unchanged"]
+
+
+def report(label: str, root: int, lock: Path, why: list[str], pids: list[int], boxes: list[dict], files: dict[str, tuple[int, int]]) -> str:
+    lines = [f"== heavy watchdog {datetime.now():%m-%d %H:%M:%S}: stopping \"{label}\" (pid {root}, {lock.name}), {why[0]}", *why[1:], "processes:"]
     ps = run(["ps", "-o", "pid=,time=,command=", "-p", ",".join(map(str, pids))])
     lines += [f"  {line.strip()[:300]}" for line in ps.splitlines()[:40]]
     if boxes:
@@ -288,7 +291,7 @@ def watch(root: int, lock: Path, job: str, label: str, members: dict[int, int], 
     followed = set(members.items())
     previous: dict[str, float] = {}
     previous_files: dict[str, tuple[int, int]] = {}
-    last = idle_since = time.monotonic()
+    last = idle_since = looked = time.monotonic()
     spent_idle = 0.0
     while True:
         seen = events.control(None, 64, 1.0)
@@ -300,6 +303,13 @@ def watch(root: int, lock: Path, job: str, label: str, members: dict[int, int], 
             return True
         if owner_pid(lock) != root:
             return False
+        if time.monotonic() - looked >= EVERY:
+            looked = time.monotonic()
+            free = disk_free(lock.parent)
+            if free < DISK_LEAST:
+                pids, boxes = list(members), containers(job)
+                files, why = written_files(pids), [f"{free:.1f} GB of the disk free, the least is {DISK_LEAST:.0f}"]
+                break
         if STALL_SECONDS <= 0 or time.monotonic() - last < EVERY:
             time.sleep(0.05)
             continue
@@ -315,9 +325,10 @@ def watch(root: int, lock: Path, job: str, label: str, members: dict[int, int], 
             spent_idle += spent
         previous, previous_files, last = cpu, files, now
         if now - idle_since >= STALL_SECONDS:
+            why = stalled(now - idle_since, spent_idle)
             break
-    text = report(label, root, lock, now - idle_since, spent_idle, pids, boxes, files)
-    (lock / "stall").write_text(text)
+    text = report(label, root, lock, why, pids, boxes, files)
+    (lock.parent / f"stall.{root}").write_text(text)
     with open(lock.parent / "heavy.stalls.log", "a") as log:
         log.write(text)
     alive = stop(root, lock, job, members, session, spare_root=False)
