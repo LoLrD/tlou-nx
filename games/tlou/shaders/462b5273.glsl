@@ -11,6 +11,7 @@ layout(binding = 0) uniform writeonly image2D cs_img0;
 
 const float HALF_TURN = 3.14159274;
 const float CLOSE = 0.01;
+const uint FIRST_ROW = 3u;
 
 vec3 first_side, wall, slope;
 vec4 spread;
@@ -21,7 +22,7 @@ int count;
 
 vec4 row(uint at)
 {
-    return uintBitsToFloat(constants_1.data[at]);
+    return uintBitsToFloat(constants_1.data[at - FIRST_ROW]);
 }
 
 vec3 unit(vec3 v)
@@ -106,7 +107,7 @@ void add_side(int from, vec3 across)
 void main()
 {
     uint line = (gl_WorkGroupID.x * 512u) + gl_LocalInvocationID.x;
-    if (line >= constants_1.data[8u].x) return;
+    if (line >= constants_1.data[8u - FIRST_ROW].x) return;
     vec3 light = row(3u).xyz;
     float angle = row(6u).x * (float(line) + 0.5);
     vec3 edge = unit(cos(angle) * row(5u).xyz + sin(angle) * row(4u).xyz);
