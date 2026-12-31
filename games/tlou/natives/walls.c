@@ -38,10 +38,10 @@ static View views[VIEWS];
 static u32 people_lock, clock, scripted;
 static u64 spots[SPOTS], parts_asked, parts_covered;
 static struct {
-    const View *then, *now;
+    const View *then, *now, *steady;
     FarDepth far;
 } known;
-static u64 whys[WHYS], asked, covered, off_scene, off_listening, blind, ages;
+static u64 whys[WHYS], asked, covered, off_scene, off_listening, blind, ages, things_asked, things_covered;
 
 static float dot3(V a, V b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
@@ -216,6 +216,13 @@ static bool depth_found(FarDepth *out) {
     return true;
 }
 
+bool walls_thing(Box box, u32 *sure) {
+    bool hides = known.steady && is_covered(box, known.steady, known.now, &known.far);
+    *sure = hides ? *sure + 1 : 0;
+    ++things_asked, things_covered += *sure >= PART_SURE;
+    return *sure >= PART_SURE;
+}
+
 static const View *view_kept(u64 number, u32 frame) {
     const View *view = &views[number % VIEWS];
     return view->frame == (u32)number && frame - view->frame < VIEWS ? view : NULL;
@@ -242,6 +249,7 @@ static void report_depth(const View *view, const FarDepth *far) {
 
 static void report(u32 frame) {
     if (frame % REPORT_FRAMES || !(asked | parts_asked)) return;
+    if (things_asked) say("behind walls: %llu of %llu still things left out of the picture", things_covered, things_asked);
     if (parts_asked) say("behind walls: %llu of %llu parts of the world left out of the picture", parts_covered, parts_asked);
     say("behind walls: %llu of %llu passers-by left out of the picture, the depth is %.1f frames old, %llu frames without it, %llu frames off for a scene and %llu for listening", covered, asked, asked ? (double)ages / (double)asked : 0, blind, off_scene, off_listening);
     say("behind walls: of the others %llu stand in the open, %llu behind things too near to count, %llu at an edge of the picture, %llu outside it, %llu behind the camera or beside it", whys[OPEN], whys[CLOSE], whys[EDGE], whys[OUTSIDE], whys[BESIDE]);
@@ -250,12 +258,12 @@ static void report(u32 frame) {
 
 void walls_look(u64 shot, u32 frame) {
     __atomic_store_n(&clock, frame, __ATOMIC_RELAXED);
-    known.then = NULL;
+    known.then = known.steady = NULL;
     if (!option(SET_SKIP_COVERED)) return;
     FarDepth far = {0};
     views[frame % VIEWS] = view_of(shot, frame);
     const View *seen = depth_found(&far) ? view_kept(far.number, frame) : NULL, *then = walls_off() ? NULL : seen;
-    known.now = &views[frame % VIEWS], known.far = far, known.then = option(SET_SKIP_COVERED_WORLD) ? seen : NULL;
+    known.now = &views[frame % VIEWS], known.far = far, known.then = option(SET_SKIP_COVERED_WORLD) ? seen : NULL, known.steady = then;
     blind += !then;
     lock_take(&people_lock);
     for (u32 k = 0; k < PEOPLE; ++k) {

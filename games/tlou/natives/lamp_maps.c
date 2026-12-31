@@ -89,6 +89,11 @@ static bool mesh_still(u64 mesh, u64 *sum) {
     return still;
 }
 
+bool mesh_moves(u64 mesh) {
+    u64 sum;
+    return !mesh_still(mesh, &sum);
+}
+
 static u64 part_sum(u64 part, u64 mesh, u32 fade) {
     u64 sum = mix(mix(mix(part, mesh), LS64(part + PART_LOOK)), LS64(part + PART_INDICES)) + LS32(part + PART_POINTS);
     sum = mix(mix(sum, LS64(part + PART_MODEL)), (u64)fade << 1 | part_in_view(part, 0));

@@ -5,7 +5,7 @@
 #include <math.h>
 #include <string.h>
 
-enum { SLOT_BITS = 13, SLOTS = 1 << SLOT_BITS, KEEP = 4, KEEP_RAY = 16, KEEP_SHADOW = 32, OWED = 240, BORDERS_MOST = 16, AWAY = 2, WHOLE_EVERY = 8, FIGURES_MOST = 2048, NEWCOMERS = 512, REPORT_FRAMES = 600 };
+enum { SLOT_BITS = 13, SLOTS = 1 << SLOT_BITS, KEEP = 4, KEEP_RAY = 16, KEEP_SHADOW = 32, OWED = 240, BORDERS_MOST = 16, AWAY = 2, WHOLE_EVERY = 8, FIGURES_MOST = 2048, NEWCOMERS = 512, REPORT_FRAMES = 600, MOVER_WAITS = 30, JOINT_COUNT = 0x50, THING_JOINTS = 50 };
 enum { SCENE_VIEW = 0x40, FIGURES = 0x98, LIT_FIGURES = 0x40A0, VIEW_SHOT = 0x30, VIEW_BORDERS = 0x48, SHOT_EYE = 0x240, BORDER = 16 };
 enum { RAY_AXES = 0x10, WHOLE_BOX = 0x90, CLOTH = 0xD8, FACES = 0xE0, BONES = 0xE8, PARTS = 0x150, PART_ROW = 0x158 };
 enum { MIRROR_PASS = 14, SHOT_WIDTH = 0xC0, SHOT_HEIGHT = 0xD0 };
@@ -15,7 +15,7 @@ enum { NO_RAYS = 7, CHOOSY = 0x200, FOR_ALL = ~0, FOR_SPECIAL = 8, FOR_ARROWS = 
 
 typedef struct {
     u64 mesh;
-    u32 drawn, shown, shaded, chosen, rests, dark, prepared, owed, called, listed, covered;
+    u32 drawn, shown, shaded, chosen, rests, dark, prepared, owed, called, listed, covered, moved, sure, looked;
 } Slot;
 
 typedef struct {
@@ -52,7 +52,7 @@ static Slot *slot_at(u64 mesh) {
 
 static Slot *slot_make(u64 mesh) {
     Slot *slot = slot_at(mesh);
-    if (!slot->mesh) *slot = (Slot){.mesh = mesh, .drawn = frame, .shown = frame}, ++used;
+    if (!slot->mesh) *slot = (Slot){.mesh = mesh, .drawn = frame, .shown = frame, .moved = frame}, ++used;
     return slot;
 }
 
@@ -184,6 +184,22 @@ static void list_figures(u64 figures) {
     for (u32 k = 0; k < count_of(figures); ++k) slot_make(mesh_of(figures, k))->listed = frame;
 }
 
+static bool like_a_person(u64 mesh) {
+    u64 bones = LS64(mesh + BONES);
+    return bones && LS32(bones + JOINT_COUNT) > THING_JOINTS;
+}
+
+static void cover_things(u64 figures) {
+    for (u32 k = 0; option(SET_SKIP_COVERED_THINGS) && k < count_of(figures); ++k) {
+        Slot *slot = slot_at(mesh_of(figures, k));
+        if (!slot->mesh || frame - slot->moved < MOVER_WAITS) continue;
+        if (slot->looked + 1 != frame) slot->sure = 0;
+        slot->looked = frame;
+        if (like_a_person(slot->mesh) || mesh_moves(slot->mesh)) slot->moved = frame, slot->sure = 0;
+        else if (key_did(SET_SKIP_COVERED_THINGS, walls_thing(box_at(slot->mesh + AXES, slot->mesh + WHOLE_BOX), &slot->sure))) slot->covered = frame;
+    }
+}
+
 static void choose_figures(u64 figures) {
     memset(resting, 0, sizeof resting);
     for (u32 k = 0; k < count_of(figures); ++k)
@@ -230,6 +246,7 @@ GUEST Ret f_0b23b50(u64 rdi, u64 figures, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 
         newcomers_take();
         list_figures(scene + FIGURES);
         look();
+        cover_things(figures);
         choose_figures(scene + FIGURES);
         report();
     }
