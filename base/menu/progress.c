@@ -8,6 +8,7 @@
 enum { WIDTH = 1248, HEIGHT = 40, MARGIN = 16, SIZE = 28, EDGE = 12 };
 
 static u32 pixels[WIDTH * HEIGHT];
+static char note[96];
 static Panel panel = {MARGIN, MARGIN, WIDTH, HEIGHT, 0, pixels};
 
 const Panel *progress_panel(void) { return panel.version ? &panel : NULL; }
@@ -22,10 +23,12 @@ static void progress_draw(const char *text) {
     panel_drawn(&panel, began);
 }
 
+void progress_note(const char *text) { snprintf(note, sizeof note, "%s", text); }
+
 void progress_frame(void) {
     static char drawn[128];
-    if (!measure_chosen()) return;
-    const char *text = measure_progress();
+    if (!measure_chosen() && !*note) return;
+    const char *text = measure_chosen() ? measure_progress() : note;
     if (panel.version && !strcmp(drawn, text)) return;
     snprintf(drawn, sizeof drawn, "%s", text);
     progress_draw(drawn);

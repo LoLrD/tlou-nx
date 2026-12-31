@@ -16,6 +16,7 @@ typedef struct {
 } Panel;
 
 const Panel *panel_shown(uint32_t which);
+void progress_note(const char *text);
 bool picture_loaded(uint64_t address, uint32_t level, uint32_t width, uint32_t height, uint32_t bits, uint8_t *pixels, uint64_t row);
 
 #ifdef __cplusplus

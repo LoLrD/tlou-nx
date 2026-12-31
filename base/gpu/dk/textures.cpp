@@ -1085,6 +1085,8 @@ u32 image_view(const Place &place, const u32 *words, const gcn_image_binding &bi
     return last.id;
 }
 
+u32 image_layer(Image *image, u32 layer) { return view(loan.holder(image), {.format = image->format, .type = DkImageType_2D, .levels = 1, .layer = std::min(layer, image->surface.layers - 1), .layers = 1, .swizzle = PLAIN}); }
+
 u32 image_whole(Image *image) { return view(image, {.format = image->format, .type = DkImageType_2D, .levels = 1, .layers = 1, .swizzle = PLAIN}); }
 
 DkImageView target_view(const Place &place, DkImageFormat format, u32 layer) {
