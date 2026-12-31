@@ -99,6 +99,7 @@ extern "C" {
     X(SYSTEM, LATE_AWAY, SWITCH, "1", "Give the passers-by far outside the picture a new pose in every eighth frame only, with late_unseen") \
     X(SYSTEM, LATE_CLOTH, SWITCH, "1", "Move the cloth nobody sees in every fourth frame only and leave the meshes that wear it unbent until somebody draws them") \
     X(SYSTEM, LATE_WRITE_BACK, SWITCH, "1", "Return old pictures to the game's memory over the next frames instead of stopping the GPU") \
+    X(SYSTEM, KEEP_PAINTED, SWITCH, "1", "Keep the small pictures the GPU has painted however long nobody asks for them, for games that paint on in them later") \
     X(SYSTEM, ANSWER_PICTURES, SWITCH, "1", "Give the game what the GPU draws into a picture of one pixel, for games that read such a picture with the processor") \
     X(SYSTEM, KEEP_IMAGES, SWITCH, "1", "Remember the pictures and targets found until something at their address changes, instead of looking again") \
     X(SYSTEM, SHORT_LOOKS, SWITCH, "1", "Switch: read the pictures and buffers of a draw straight from its list and remember the views and samplers found for them") \

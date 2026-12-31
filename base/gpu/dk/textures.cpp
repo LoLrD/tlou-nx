@@ -37,7 +37,7 @@ u16 *pictured;
 
 constexpr u64 PAGES = 1ull << 20, BLOCK = 16, KEEP_FRAMES = 120, CLEAN_FRAMES = 30, LEFT_FRAMES = 3;
 constexpr u32 PLAIN = 0x7654, SHOWN = 8, LEAST_STENCIL = 4096, FACES = 6;
-constexpr u64 LEAST_SQUEEZED = 128 << 10, MOST_CHECKED = 4 << 20, MOST_SMALL = 64 << 10;
+constexpr u64 LEAST_SQUEEZED = 128 << 10, MOST_CHECKED = 4 << 20, MOST_SMALL = 64 << 10, MOST_PAINTED = 64 << 10;
 constexpr u32 BLUE_BLOCKS = 64, BLUE_TOLD = 32, BLUE_LEAST = 32;
 constexpr u32 TENANTS = 4096, TENANTS_SHOWN = 6, CHECKED_TOGETHER = 4, DIFFERENT_SHOWN = 60, DIFFERENT_KEPT = 8, SMALL = 64;
 enum Access { READ, WRITE, DRAW };
@@ -586,6 +586,13 @@ bool memory_older(const Image *image) {
 
 bool unsaved(const Image *image) { return image->stored != image->order && can_store(image) && memory_older(image); }
 
+bool paints_on(const Image *image) {
+    if (!image->on_gpu || image->is_depth || image->stale || image->bytes > MOST_PAINTED || !guest_present(image->address, image->bytes)) return false;
+    bool newest = true;
+    overlapping(image->address, image->bytes, [&](const Image *other) { newest &= other == image || !other->on_gpu || other->order < image->order; });
+    return key_did(SET_KEEP_PAINTED, option(SET_KEEP_PAINTED) && newest && (!image->print || fingerprint(image->address, image->bytes) == image->print));
+}
+
 u64 frames_kept(const Image *image) {
     bool left = image->on_gpu && image->used < scene_began && (can_store(image) || !memory_older(image));
     return left ? LEFT_FRAMES : KEEP_FRAMES;
@@ -601,7 +608,7 @@ void clean(void) {
     cleaned = frame_number;
     std::vector<Image *> old;
     for (auto &[at, image] : images)
-        if (image->used + frames_kept(image) < frame_number) old.push_back(image);
+        if (image->used + frames_kept(image) < frame_number && !paints_on(image)) old.push_back(image);
     for (Image *image : old) {
         if (unsaved(image)) {
             if (!late) store(image, " leaves");
@@ -1361,7 +1368,7 @@ void images_spare(void) {
     std::vector<Image *> idle;
     for (auto &[at, image] : images) {
         bool thrown_away = image->is_target && image->used < scene_began;
-        if ((!image->on_gpu || thrown_away) && image->used + 1 < frame_number) idle.push_back(image);
+        if ((!image->on_gpu || thrown_away) && image->used + 1 < frame_number && !paints_on(image)) idle.push_back(image);
     }
     auto kept = std::partition(idle.begin(), idle.end(), [](const Image *image) { return !unsaved(image); });
     std::for_each(idle.begin(), kept, retire);

@@ -25,7 +25,7 @@ id<MTLTexture> nothing[4];
 u64 loads, restarts, stores, made, depths_resized, bytes_total, longest, cleaned, cubes_torn, cube_torn, answers;
 u64 *touched;
 
-constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30;
+constexpr u64 PAGES = 1ull << 20, KEEP_FRAMES = 120, CLEAN_FRAMES = 30, MOST_PAINTED = 64 << 10;
 enum Access { READ, WRITE };
 
 constexpr u32 RECENT = 2048, ALTERED = 4096, FACES = 6;
@@ -205,6 +205,13 @@ bool memory_older(const Image *image) {
     return !image->print || fingerprint(image->address, image->bytes) == image->print;
 }
 
+bool paints_on(const Image *image) {
+    if (!image->on_gpu || image->is_depth || image->stale || image->bytes > MOST_PAINTED || !guest_present(image->address, image->bytes)) return false;
+    bool newest = true;
+    overlapping(image->address, image->bytes, [&](const Image *other) { newest &= other == image || !other->on_gpu || other->order < image->order; });
+    return key_did(SET_KEEP_PAINTED, option(SET_KEEP_PAINTED) && newest && (!image->print || fingerprint(image->address, image->bytes) == image->print));
+}
+
 void clean(void) {
     static const bool late = option(SET_LATE_WRITE_BACK);
     bool full = false;
@@ -214,7 +221,7 @@ void clean(void) {
     cleaned = frame_number;
     std::vector<Image *> old;
     for (auto &[at, image] : images)
-        if (image->used + KEEP_FRAMES < frame_number) old.push_back(image);
+        if (image->used + KEEP_FRAMES < frame_number && !paints_on(image)) old.push_back(image);
     for (Image *image : old) {
         if (image->stored != image->order && can_store(image) && memory_older(image)) {
             if (!late) store(image);
