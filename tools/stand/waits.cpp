@@ -235,7 +235,7 @@ void waits_fence(void) {
     for (const Read &read : reads) {
         if (*(const volatile u32 *)read.at == read.value) continue;
         u64 word = (u64)read.at;
-        if ((*memory[word >> PAGE])[word >> 2 & (WORDS - 1)].writer > read.call) continue;
+        if ((*memory[word >> PAGE])[word >> 2 & (WORDS - 1)].writer >> SLOT_BITS >= read.call >> SLOT_BITS) continue;
         const Call &call = calls[read.call >> SLOT_BITS];
         Changed &changed = changes[call.hash];
         ++changed.words;
