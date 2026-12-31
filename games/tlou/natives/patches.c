@@ -36,6 +36,7 @@ void game_patch(u8 *image) {
 }
 
 void game_report(void) {
+    if (!game) return;
     const u8 *jobs = *(const u8 *const *)(game + JOB_SYSTEM);
     if (!jobs) return;
     const u64 *small = *(const u64 *const *)(jobs + 0x4DC0), *large = *(const u64 *const *)(jobs + 0x4DC8);
