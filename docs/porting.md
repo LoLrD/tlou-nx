@@ -72,7 +72,7 @@ Archives are checked against the table in their own head, and movies of another 
 | `game_icons`, `game_icon_count` | the pictures where the game keeps the signs of the buttons: a print of the first level, cells, kind |
 | `shader_edits` | single words of the game's shaders to change by hash, for the Mac and for `tools/shaders/pack.sh` |
 | `gpu_shader_copies`, `gpu_shader_fills` | shaders that only copy a buffer or fill it with one value |
-| `gpu_shader_skin` | shaders that bend meshes, which can wait until somebody draws the mesh (`LATE_SKINNING`) |
+| `gpu_shader_skin` | shaders that bend meshes, which can wait until somebody draws the mesh (`LATE_SKINNING`, `LATE_CLOTH`) |
 | `gpu_memory_still` | the memory where the level lies: the game fills it once and only reads it while a frame is drawn (`CLEAN_ONCE`) |
 | `gpu_memory_uncached` | whether a piece of 2 MB lies whole in memory the game asked the PS4 to keep out of the cache and neither the game nor the port reads with the processor (`UNCACHED_MEMORY`); textures do not belong there |
 | `gpu_shader_cloth` | shaders that move cloth: the buffer the skinning reads and one that stays with the cloth, so that cloth nobody sees can wait (`LATE_CLOTH`) |

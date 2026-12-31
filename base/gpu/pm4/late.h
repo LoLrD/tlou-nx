@@ -310,7 +310,7 @@ class Late {
         low = low < out.at ? low : out.at;
         high = high > piece->end() ? high : piece->end();
         for (u32 k = 0; k < skin.moves && !waits; ++k) wear(ranges[skin.moving[k]].at, ranges[skin.moving[k]].size);
-        if (!key_did(SET_LATE_SKINNING, waits)) return false;
+        if (!key_did(ways.skins ? SET_LATE_SKINNING : SET_LATE_CLOTH, waits)) return false;
         ++left;
         piece->stage = stage;
         memcpy(piece->groups, groups, sizeof piece->groups);
@@ -353,6 +353,18 @@ class Late {
         return true;
     }
 
+    bool wears_cloth(const Stage &stage, const SkinShader &skin) const {
+        if (!cloth_high) return false;
+        u32 count = 0;
+        for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
+            if (stage.shader->buffers[k].type != GCN_BUFFER_GUEST) continue;
+            BufferRange about;
+            bool moves = std::find(skin.moving, skin.moving + skin.moves, count++) != skin.moving + skin.moves;
+            if (moves && buffer_range(stage, k, &about) && is_made({about.at, about.size})) return true;
+        }
+        return false;
+    }
+
     static bool range_of(const Stage &stage, u32 number, LateRange *range) {
         BufferRange about;
         if (number >= stage.shader->buffers.size() || !buffer_range(stage, number, &about)) return false;
@@ -365,10 +377,10 @@ public:
     u64 seen = 0, left = 0, made_alone = 0, made_together = 0, made_before = 0, together = 0, thrown = 0, closed = 0, cut = 0;
 
     bool put_off(const Stage &stage, const u32 *groups) {
-        const SkinShader *skin = ways.skins && groups ? gpu_shader_skin(stage.shader->info.pgm_hash) : nullptr;
-        const ClothShader *cloth = ways.skins && ways.cloth && groups && !skin ? gpu_shader_cloth(stage.shader->info.pgm_hash) : nullptr;
+        const SkinShader *skin = (ways.skins || ways.cloth) && groups ? gpu_shader_skin(stage.shader->info.pgm_hash) : nullptr;
+        const ClothShader *cloth = ways.cloth && groups && !skin ? gpu_shader_cloth(stage.shader->info.pgm_hash) : nullptr;
         if (cloth) return put_off_cloth(stage, groups, *cloth);
-        if (!skin) return false;
+        if (!skin || !(ways.skins || wears_cloth(stage, *skin))) return false;
         LateRange ranges[MOST_BUFFERS];
         u32 count = 0;
         for (size_t k = 0; k < stage.shader->buffers.size(); ++k) {
