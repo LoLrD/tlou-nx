@@ -1,0 +1,165 @@
+#version 450
+#extension GL_ARB_gpu_shader_int64 : require
+#extension GL_ARB_shader_ballot : require
+
+layout(local_size_x = 512, local_size_y = 1, local_size_z = 1) in;
+
+layout(binding = 0, std430) readonly buffer ssbo_1
+{
+    vec4 data[];
+} rows;
+
+layout(binding = 0) uniform writeonly image2D cs_img2;
+layout(binding = 1) uniform writeonly image2D cs_img4;
+layout(binding = 0) uniform sampler2D _2775;
+layout(binding = 1) uniform sampler2DArray _2777;
+layout(binding = 2) uniform sampler2D _2779;
+
+const uint SAMPLES = 64u, WAVE = 32u;
+const float LAST = 63.0, ENDLESS = 100000.0, NOWHERE = 1.0e20, UP = 0.9990234375, CLOSE = 0.01, HALF_TURN = 3.1415927410125732421875;
+
+shared vec4 given[7];
+shared float turns[64], reached[64];
+
+float split_at(int cascade)
+{
+    return rows.data[30 + (cascade >> 2)][cascade & 3];
+}
+
+int cascade_of(float depth, int last)
+{
+    int cascade = 0;
+    while (cascade < last && !(split_at(cascade) >= depth)) ++cascade;
+    return cascade;
+}
+
+float reach(uint plane, vec3 at, vec3 light)
+{
+    vec3 way = rows.data[plane].xyz;
+    float along = dot(way, light);
+    return along != 0.0 ? -dot(way, at) / along : NOWHERE;
+}
+
+ivec2 cascades(vec3 at, vec3 light, int last)
+{
+    return ivec2(cascade_of(light.z * reach(22u, at, light) + at.z, last), last);
+}
+
+float placed(uint row, vec3 at)
+{
+    vec4 way = rows.data[row];
+    return (at.z * way.z) + ((at.y * way.y) + ((at.x * way.x) + way.w));
+}
+
+float occluder(uint k, vec3 edge, vec4 place, vec3 light)
+{
+    vec3 at = edge * ((place.y * (0.5 + float(k))) + place.x);
+    int last = floatBitsToInt(rows.data[2].w) - 1;
+    ivec2 pair = last > 0 ? cascades(at, light, last) : ivec2(0);
+    bool ahead = light.z >= 0.0;
+    int cascade = ahead ? pair.x : pair.y, end = ahead ? pair.y : pair.x, way = ahead ? 1 : -1;
+    vec3 found;
+    uint first;
+    for (;;)
+    {
+        first = 32u + 5u * uint(cascade);
+        found.xy = vec2(placed(first, at), placed(first + 1u, at));
+        found.z = textureLod(_2777, vec3(found.xy, float(cascade)), 0.0).x;
+        if (cascade == end) break;
+        float depth = placed(first + 4u, found);
+        if (ahead ? depth < split_at(cascade) : depth > (cascade == 0 ? 0.0 : split_at(cascade - 1))) break;
+        cascade += way;
+    }
+    return (light.z * placed(first + 4u, found)) + ((light.y * placed(first + 3u, found)) + (light.x * placed(first + 2u, found)));
+}
+
+float turn_of(uint k, float value, vec4 place, vec2 over, vec2 along, float length_, float angle)
+{
+    float across = (place.x + place.y * float(k)) * length_;
+    vec2 sides = value * over - across * along;
+    float turn = atan(-sides.x / sides.y);
+    if (turn * angle < 0.0) turn += angle < 0.0 ? -HALF_TURN : HALF_TURN;
+    float at = abs(turn / angle) + 0.5;
+    return sides.x > 0.0 ? at : -at;
+}
+
+void prepare(uint k, int line)
+{
+    vec3 edge = texelFetch(_2775, ivec2(line, 0), 0).xyz, light = rows.data[3].xyz;
+    vec4 place = texelFetch(_2775, ivec2(line, 1), 0), from = texelFetch(_2775, ivec2(line, 2), 0);
+    vec3 to = texelFetch(_2775, ivec2(line, 3), 0).xyz, aside = edge - light * dot(edge, light);
+    vec2 over = vec2(dot(from.xyz, aside), dot(to, aside)), along = vec2(dot(from.xyz, light), dot(to, light));
+    float value = occluder(k, edge, place, light), length_ = dot(edge, aside);
+    reached[k] = value;
+    turns[k] = turn_of(k, value, place, over, along, length_, from.w);
+    imageStore(cs_img2, ivec2(floatBitsToUint(rows.data[2].z) * SAMPLES + k, line), vec4(0.0));
+    if (k > 0u) return;
+    vec4 sizes = rows.data[12], lens = rows.data[13], roof = rows.data[26], wide = rows.data[27], high = rows.data[28], low = rows.data[29];
+    given[0] = vec4(from.z, dot(lens.xz, from.xz), dot(lens.yw, from.yz), along.x);
+    given[1] = vec4(to.z, dot(lens.xz, to.xz), dot(lens.yw, to.yz), along.y);
+    given[2] = vec4(dot(roof.xyz, from.xyz), dot(wide.xyz, from.xyz), dot(high.xyz, from.xyz), over.x);
+    given[3] = vec4(dot(roof.xyz, to), dot(wide.xyz, to), dot(high.xyz, to), over.y);
+    given[4] = vec4(from.w, place.x * place.z, place.z / length_, rows.data[31].w);
+    given[5] = vec4(low.x, -wide.w, low.y, -high.w);
+    given[6] = vec4(-roof.w, sizes.w, sizes.z, place.z);
+}
+
+uvec2 between(int first, int last)
+{
+    uint low = first < 32 ? 0xFFFFFFFFu << uint(first & 31) : 0u, high = 0xFFFFFFFFu << uint(max(first - 32, 0));
+    return uvec2(low & (0xFFFFFFFFu >> uint(31 - min(last, 31))), last < 32 ? 0u : high & (0xFFFFFFFFu >> uint(63 - last)));
+}
+
+bool shines(float turn, float at)
+{
+    return (abs(turn) > at) != (turn < 0.0);
+}
+
+int count_of(uint own, uint from, float at)
+{
+    int count = 0;
+    while (own != 0u)
+    {
+        int k = findMSB(own);
+        own ^= 1u << uint(k);
+        if (shines(turns[from + uint(k)], at)) ++count;
+    }
+    return count;
+}
+
+void main()
+{
+    uint k = gl_WorkGroupID.x * 512u + gl_LocalInvocationID.x, lane = k & (WAVE - 1u);
+    int line = int(gl_WorkGroupID.y);
+    if (k < SAMPLES) prepare(k, line);
+    barrier();
+    float at = float(k) + 1.0, start = float(k - lane) + 1.0, end = float(k - lane) + float(WAVE);
+    float early = turns[lane], late = turns[lane + WAVE];
+    uvec2 lights = uvec2(unpackUint2x32(ballotARB(shines(early, at))).x, unpackUint2x32(ballotARB(shines(late, at))).x);
+    uvec2 mixed = uvec2(unpackUint2x32(ballotARB(abs(early) > start && abs(early) <= end)).x, unpackUint2x32(ballotARB(abs(late) > start && abs(late) <= end)).x);
+    vec4 sizes = given[4], limits = given[5], rest = given[6];
+    float angle = sizes.x * (0.5 + float(k)), c = cos(angle), s = sin(angle);
+    vec4 seen = given[0] * c + given[1] * s, planes = given[2] * c + given[3] * s;
+    float forward = 1.0 / seen.x, deep = rest.y / (textureLod(_2779, seen.yz * forward, 0.0).x - rest.z);
+    float over = 1.0 / planes.x, wall = rest.x * over;
+    vec2 sides = limits.xy * (1.0 / planes.y), ends = limits.zw * (1.0 / planes.z);
+    float most = abs(forward) * min(sizes.w, deep);
+    float far = min(most, max(0.0, min(max(ends.x, ends.y), min(over > 0.0 ? min(ENDLESS, wall) : ENDLESS, max(sides.x, sides.y)))));
+    float near = min(most, max(0.0, max(min(ends.x, ends.y), max(over > 0.0 ? -ENDLESS : max(-ENDLESS, wall), min(sides.x, sides.y)))));
+    float scale = planes.w * sizes.z, one = near * scale - sizes.y, two = far * scale - sizes.y, lowest = min(one, two), highest = max(one, two), lit = 0.0;
+    if (lowest <= LAST + 0.5 && highest >= 0.5 && rest.w != 0.0)
+    {
+        int first = int(clamp(lowest + UP, 0.0, LAST)), last = int(clamp(highest, 0.0, LAST));
+        if (first >= last && near < CLOSE) lit = float(-CLOSE < reached[first]);
+        else if (first <= last && near != far)
+        {
+            uvec2 all = between(first, last), own = all & mixed;
+            all &= lights & ~mixed;
+            int count = bitCount(all.x) + bitCount(all.y);
+            if ((own.x | own.y) != 0u) count += count_of(own.x, 0u, at) + count_of(own.y, WAVE, at);
+            int samples = last - first + 1;
+            lit = float(planes.w < 0.0 ? samples - count : count) / float(samples);
+        }
+    }
+    imageStore(cs_img4, ivec2(k, line), vec4(lit, deep, one, two));
+}

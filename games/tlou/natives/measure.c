@@ -2,8 +2,8 @@
 #include "cloth.h"
 #include "sizes.h"
 
-enum { ROOM = 1, MENU = 2, STREET = 4, SIZES = 8, ROAD = 16, CITY = 32, CITY_LIVE = 64, RIDE = 128, DARK = 256, WALLS = 512, RAIN = 1024, MOVING = ROOM | MENU, EVERYWHERE = MOVING | STREET, STILL = CITY | RIDE };
-enum { DARK_ROUNDS = 6, WALLS_ROUNDS = 6, RAIN_ROUNDS = 6, STILL_ROUNDS = 6, LIVE_ROUNDS = 18 };
+enum { ROOM = 1, MENU = 2, STREET = 4, SIZES = 8, ROAD = 16, CITY = 32, CITY_LIVE = 64, RIDE = 128, DARK = 256, WALLS = 512, RAIN = 1024, SHAFTS = 2048, MOVING = ROOM | MENU, EVERYWHERE = MOVING | STREET, STILL = CITY | RIDE };
+enum { DARK_ROUNDS = 6, WALLS_ROUNDS = 6, RAIN_ROUNDS = 6, SHAFTS_ROUNDS = 6, STILL_ROUNDS = 6, LIVE_ROUNDS = 18 };
 
 const MeasurePlace measure_places[] = {
     {"room", "nosave task home-hom-house-daughter-room", "", "scene", 20, .mark = ROOM, .before_seconds = 1},
@@ -19,13 +19,14 @@ const MeasurePlace measure_places[] = {
     {"light", "nosave task hunter-city-hun-hotel-basement-maze", "", "scene", 20, .mark = DARK, .rounds = DARK_ROUNDS, .steps_most = 96, .before_seconds = 1},
     {"walls", "nosave task military-city-mil-street-start-alley", "", "scene", 30, .mark = WALLS, .rounds = WALLS_ROUNDS, .before_seconds = 1},
     {"rain", "nosave task outskirts-out-wasteland-street", "", "scene", 20, .mark = RAIN, .rounds = RAIN_ROUNDS, .before_seconds = 1},
+    {"shafts", "nosave task suburbs-sub-sewer-old-camp-proper-trapdoor", "", "scene", 20, .mark = SHAFTS, .rounds = SHAFTS_ROUNDS, .before_seconds = 1},
 };
 const u32 measure_place_count = sizeof measure_places / sizeof *measure_places;
 
 const MeasuredSetting measured_settings[] = {
-    {SET_EXTRA_WORK, "0", {"3000"}, NULL, .places = EVERYWHERE | ROAD | STILL | CITY_LIVE | DARK | WALLS | RAIN | NO_PICTURE},
+    {SET_EXTRA_WORK, "0", {"3000"}, NULL, .places = EVERYWHERE | ROAD | STILL | CITY_LIVE | DARK | WALLS | RAIN | SHAFTS | NO_PICTURE},
     {SET_SKIP_FILLED_COPIES, "1", {"0"}, NULL, .places = DARK | NO_PICTURE},
-    {SET_SKIP_CLEARED_LOADS, "1", {"0"}, NULL, .places = DARK | RAIN | NO_PICTURE},
+    {SET_SKIP_CLEARED_LOADS, "1", {"0"}, NULL, .places = DARK | RAIN | SHAFTS | NO_PICTURE},
     {SET_SKIP_COVERED, "1", {"0"}, NULL, .places = WALLS | NO_PICTURE},
     {SET_SKIP_COVERED_WORLD, "1", {"0"}, NULL, .places = WALLS | NO_PICTURE},
     {SET_SKIP_COVERED_THINGS, "1", {"0"}, NULL, .places = WALLS | NO_PICTURE},
