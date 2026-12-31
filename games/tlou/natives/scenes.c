@@ -1,4 +1,3 @@
-#include "../../../base/runtime/worked.h"
 #include "passes.h"
 
 #include <string.h>
@@ -120,6 +119,6 @@ GUEST Ret f_09bdbe0(u64 count, u64 list, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 r
     u32 who = LS32(list);
     Ret phase = f_09bdbe0_original(count, list, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     bool of_the_last = phase.x0[0] >= 1 && __atomic_load_n(&overrun_at, __ATOMIC_RELAXED) == frame_now() && asked_new(who);
-    if (key_did(SET_WHOLE_SCENES, of_the_last && option(SET_WHOLE_SCENES))) phase.rax = ALMOST_WHOLE;
+    if (of_the_last) phase.rax = ALMOST_WHOLE;
     return phase;
 }

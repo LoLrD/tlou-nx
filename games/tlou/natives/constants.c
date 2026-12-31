@@ -1,5 +1,4 @@
 #include "runtime.h"
-#include "../../../base/runtime/worked.h"
 
 #include <string.h>
 
@@ -48,7 +47,7 @@ static bool roofs_lend(u64 to, u64 scene) {
     if (!scene) return false;
     lock_take(&roofs_lock);
     if (!blank) copy((u64)roofs, scene + LS32((u64)game_image() + ROOFS + SOURCE_FROM), sizeof roofs), roofs_known = true;
-    bool lends = key_did(SET_ROOFED_WEATHER, blank && roofs_known && option(SET_ROOFED_WEATHER));
+    bool lends = blank && roofs_known;
     if (lends) copy(to, (u64)roofs, sizeof roofs);
     lock_give(&roofs_lock);
     return lends;

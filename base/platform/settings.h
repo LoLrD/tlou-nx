@@ -64,8 +64,6 @@ extern "C" {
     X(SYSTEM, SKIP_COVERED, SWITCH, "1", "Leave the people, the parts of the world and the still things a wall covers out of the picture, with skip_unseen, for games that draw them behind walls") \
     X(SYSTEM, COVERED_RESTS, SWITCH, "1", "Let the search for what a wall covers rest while it finds little, until the camera goes elsewhere, with skip_covered") \
     X(SYSTEM, STEADY_CLOTH, SWITCH, "1", "Move cloth and hair by an even time so that they do not tremble while the length of a frame wavers, for games that split it into steps") \
-    X(SYSTEM, WHOLE_SCENES, SWITCH, "1", "Let a script that starts a new animation in a long frame not take the end of the old one for the end of the new, for games that take a frame for a sixtieth of a second") \
-    X(SYSTEM, ROOFED_WEATHER, SWITCH, "1", "Tell drifting snow and splashes of rain where the roofs are, with fast_constants, for games that forget to and let them come and go with a turn of the camera") \
     X(SYSTEM, LATE_WRITE_BACK, SWITCH, "1", "Return old pictures to the game's memory over the next frames instead of stopping the GPU") \
     X(SYSTEM, ANSWER_PICTURES, SWITCH, "1", "Give the game what the GPU draws into a picture of one pixel, for games that read such a picture with the processor") \
     X(SYSTEM, FAR_ROOFS, SWITCH, "1", "Let what is longer than 20 meters cast the shadow of the sun up to the distance of the PS4 when the rest ends near, off lets the sun shine through the roofs behind that end") \
