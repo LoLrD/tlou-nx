@@ -134,7 +134,7 @@ void load(Image *image) {
     image->stale = false;
     alter(image->address);
     image->blank_slices = 0;
-    image->filled = 0;
+    image->filled = image->crossed = 0;
     ++loads;
 }
 
@@ -257,6 +257,12 @@ void refresh(Image *image, Access access) {
     }
     if (image->checked == frame_number) return;
     image->checked = frame_number;
+    if (image->crossed) {
+        bool replaced = ways.cleared && (access != READ || image->order > image->crossed_after);
+        if (replaced && batch_done() < image->crossed) return;
+        image->crossed = 0;
+        if (replaced) return void(image->print = fingerprint(image->address, image->bytes));
+    }
     if (image->answered) {
         if (access != READ || batch_done() < image->answered) return;
         image->answered = 0;
@@ -811,6 +817,7 @@ void images_written(u64 at, u64 size) {
         image->filled = 0;
         u64 start = MAX(at, image->address), end = MIN(at + size, image->address + image->bytes);
         if (!image->on_gpu || (end - start) * 8 >= image->bytes) image->stale = true;
+        else image->crossed = batch_number, image->crossed_after = work_order;
     });
 }
 
