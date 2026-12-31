@@ -9,11 +9,15 @@ enum { LAYOUT_BYTES = 0x0C, LAYOUT_COUNT = 0x10, LAYOUT_FIELDS = 0x20 };
 enum { FIELD_SIZE = 0x30, FIELD_USUAL = 0x10, FIELD_AT = 0x1C, FIELD_BYTES = 0x20, FIELD_SOURCE = 0x28 };
 enum { SOURCE_SLOT = 0x0C, SOURCE_FROM = 0x10, SOURCE_BYTES = 0x14, SOURCE_TABLE = 0x1C };
 enum { OPEN = 0xE888, SHORT = 64, FRAME = 16 };
+enum { ROOFS = 0x1538F30, BLANK_SCENE = 0x1A79AD0, ROOF_ROWS = 3 };
 #define WRITER (1ull << 63)
 
 GuestFn f_0b436b0, f_0b437d0, f_0b63030_original;
 
 static const V none;
+static V roofs[ROOF_ROWS];
+static bool roofs_known;
+static u32 roofs_lock;
 
 static void reader_enter(u64 *readers, Thread *c) {
     u64 seen = __atomic_load_n(readers, __ATOMIC_RELAXED) & ~WRITER;
@@ -39,10 +43,22 @@ static u64 value_of(u64 source, const u64 tables[2]) {
     return LS64(tables[table] + 8ull * LS32(source + SOURCE_SLOT));
 }
 
+static bool roofs_lend(u64 to, u64 scene) {
+    bool blank = scene == (u64)game_image() + BLANK_SCENE;
+    if (!scene) return false;
+    lock_take(&roofs_lock);
+    if (!blank) copy((u64)roofs, scene + LS32((u64)game_image() + ROOFS + SOURCE_FROM), sizeof roofs), roofs_known = true;
+    bool lends = key_did(SET_ROOFED_WEATHER, blank && roofs_known && option(SET_ROOFED_WEATHER));
+    if (lends) copy(to, (u64)roofs, sizeof roofs);
+    lock_give(&roofs_lock);
+    return lends;
+}
+
 static void field_fill(u64 field, u64 memory, const u64 tables[2]) {
     u64 source = LS64(field + FIELD_SOURCE), value = value_of(source, tables), usual = LS64(field + FIELD_USUAL);
     u64 to = memory + (u64)(i64)(i32)LS32(field + FIELD_AT);
     u32 bytes = LS32(field + FIELD_BYTES);
+    if (source == (u64)game_image() + ROOFS && roofs_lend(to, value)) return;
     if (value) {
         u32 most = LS32(source + SOURCE_BYTES);
         copy(to, value + LS32(source + SOURCE_FROM), (i32)(bytes < most ? bytes : most));

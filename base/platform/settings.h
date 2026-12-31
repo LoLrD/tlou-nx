@@ -92,6 +92,7 @@ extern "C" {
     X(SYSTEM, COVERED_RESTS, SWITCH, "1", "Let the search for what a wall covers rest while it finds little, until the camera goes elsewhere, with skip_covered") \
     X(SYSTEM, FAST_JOINTS, SWITCH, "1", "Turn the joints of people into places with a function of our own, the numbers are the same") \
     X(SYSTEM, STEADY_CLOTH, SWITCH, "1", "Move cloth and hair by an even time so that they do not tremble while the length of a frame wavers, for games that split it into steps") \
+    X(SYSTEM, ROOFED_WEATHER, SWITCH, "1", "Tell drifting snow and splashes of rain where the roofs are, with fast_constants, for games that forget to and let them come and go with a turn of the camera") \
     X(SYSTEM, LATE_DUST, SWITCH, "1", "Move the smoke and sparks nobody sees in every fourth frame only") \
     X(SYSTEM, LATE_GROUND, SWITCH, "1", "Let a passer-by look for the ground under the feet in every third frame only, for games that ask in every one") \
     X(SYSTEM, QUIET_CROWD, SWITCH, "1", "Start no sound for the steps of passers-by further than 20 metres and for their clothes further than 10, for games that start all of them") \
