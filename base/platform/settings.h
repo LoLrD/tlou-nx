@@ -88,7 +88,6 @@ extern "C" {
     X(SYSTEM, SKIP_COVERED, SWITCH, "1", "Leave the passers-by a wall covers out of the picture, with skip_unseen, for games that draw them behind walls") \
     X(SYSTEM, SKIP_COVERED_WORLD, SWITCH, "1", "Leave the parts of the world a wall covers out of the picture, with skip_covered") \
     X(SYSTEM, SKIP_COVERED_THINGS, SWITCH, "1", "Leave the things that stand still behind a wall out of the picture, with skip_covered, a thing that moves is drawn") \
-    X(SYSTEM, FAR_STRAIGHT, SWITCH, "0", "Switch: paint the farthest depth, which skip_covered asks for, straight into the memory the processor reads instead of copying it there") \
     X(SYSTEM, COVERED_RESTS, SWITCH, "1", "Let the search for what a wall covers rest while it finds little, until the camera goes elsewhere, with skip_covered") \
     X(SYSTEM, FAST_JOINTS, SWITCH, "1", "Turn the joints of people into places with a function of our own, the numbers are the same") \
     X(SYSTEM, STEADY_CLOTH, SWITCH, "1", "Move cloth and hair by an even time so that they do not tremble while the length of a frame wavers, for games that split it into steps") \

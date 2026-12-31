@@ -29,7 +29,6 @@ const MeasuredSetting measured_settings[] = {
     {SET_SKIP_COVERED, "1", {"0"}, NULL, .places = WALLS | NO_PICTURE},
     {SET_SKIP_COVERED_WORLD, "1", {"0"}, NULL, .places = WALLS | NO_PICTURE},
     {SET_SKIP_COVERED_THINGS, "1", {"0"}, NULL, .places = WALLS | NO_PICTURE},
-    {SET_FAR_STRAIGHT, "0", {"1"}, NULL, .places = WALLS | NO_PICTURE},
     {SET_COVERED_RESTS, "1", {"0"}, NULL, .places = WALLS | CITY | NO_PICTURE, .warm_seconds = 4},
     {SET_SHADOWS, "1", {"2", "3"}, sizes_changed, .places = EVERYWHERE | ROAD},
     {SET_DENSITY, "1", {"2"}, NULL, .places = STREET | ROAD},

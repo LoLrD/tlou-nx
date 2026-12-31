@@ -21,7 +21,7 @@ void render_far_depth(u64 number) {
         start();
         u32 width = image->surface.width, height = image->surface.height;
         paint({.text = farthest_text, .name = "the farthest depth", .sizes = {{1 / (float)width, 1 / (float)height}, {(float)FAR_COLUMNS, (float)FAR_ROWS}, 0, 0, {}}, .from = @[target_view({image, 0}, image->format, 0)], .to = @[small]});
-        [blit_encoder() copyFromTexture:small sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(Farthest::cells(width), Farthest::cells(height), 1) toBuffer:room destinationOffset:farthest.place() destinationBytesPerRow:Farthest::LINE destinationBytesPerImage:0];
+        [blit_encoder() copyFromTexture:small sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(Farthest::cells(width), Farthest::cells(height), 1) toBuffer:room destinationOffset:farthest.place() destinationBytesPerRow:Farthest::cells(width) * sizeof(float) destinationBytesPerImage:0];
         farthest.add(number, batch_number, width, height);
     }
 }

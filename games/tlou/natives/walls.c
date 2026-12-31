@@ -220,7 +220,7 @@ bool walls_part(u64 part, u64 mesh) {
 static bool depth_found(FarDepth *out) {
     static float kept[FAR_ROWS * FAR_COLUMNS] __attribute__((aligned(16)));
     if (!render_far_found(out)) return false;
-    for (u32 y = 0; y < out->rows; ++y) memcpy(kept + y * out->columns, out->depth + y * FAR_COLUMNS, sizeof *kept * out->columns);
+    memcpy(kept, out->depth, sizeof *kept * out->columns * out->rows);
     out->depth = kept;
     return true;
 }
