@@ -114,21 +114,10 @@ void store_send(DkGpuAddr to, DkGpuAddr from) {
 }
 
 void textures_prepare(Stage &stage, Bound &bound) {
-    constexpr u32 NOTHING = ~0u, WRITTEN = ~1u;
-    struct Wanted {
-        u32 words[8], place;
-    } wanted[128];
-    u32 count = (u32)std::min<size_t>(stage.shader->images.size(), std::size(wanted));
-    for (u32 k = 0; k < count; ++k) {
-        bool found = image_words(stage, k, wanted[k].words);
-        wanted[k].place = !found ? NOTHING : stage.shader->images[k].is_storage ? WRITTEN : image_place(wanted[k].words);
-    }
-    for (u32 k = 0; k < count && ways.ahead; ++k)
-        if (wanted[k].place < WRITTEN) image_ahead(wanted[k].place);
-    for (u32 k = 0; k < count; ++k) {
+    for (u32 k = 0; k < stage.shader->images.size() && k < 128; ++k) {
         const gcn_image_binding &binding = stage.shader->images[k];
-        const u32 *words = wanted[k].words;
-        Place place = wanted[k].place == NOTHING ? Place{} : wanted[k].place == WRITTEN ? image_of(words, true) : image_kept(words, wanted[k].place);
+        u32 words[8];
+        Place place = image_words(stage, k, words) ? image_of(words, binding.is_storage) : Place{};
         for (u32 level = 0; level < binding.num_bindings && level < 16; ++level) bound.images[k][level] = place.image ? image_view(place, words, binding, level) : image_null(binding.view_type, binding.is_storage);
         if (!place.image) continue;
         if (binding.is_storage) bound.written.push_back(place.image);

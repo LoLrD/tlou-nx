@@ -347,22 +347,13 @@ static bool choose_similar(Program &program, const Runtime &runtime, u32 stage, 
     return true;
 }
 
-static void shader_ahead(const Built *shader) {
-    __builtin_prefetch(shader->pack);
-    __builtin_prefetch(shader->images.data());
-    __builtin_prefetch(shader->buffers.data());
-}
-
 bool shader_prepare(const GpuState *state, gcn_hw_stage stage, Stage *out) {
     out->shader = nullptr;
     if (!gcn_stage_from_regs(state->registers, REGISTERS, stage, &out->code, out->user)) return false;
     Program *program = program_of(out->code, stage);
     if (!program) return false;
     const Runtime &runtime = runtime_of(state, stage);
-    if (choose(*program, runtime, out)) {
-        if (key_did(SET_FETCH_AHEAD, ways.ahead)) shader_ahead(out->shader);
-        return out->shader->code;
-    }
+    if (choose(*program, runtime, out)) return out->shader->code;
     shader_export(state, stage, program->name, out->code, out->user);
     if (choose_similar(*program, runtime, stage, out)) return true;
     out->shader = nullptr;
