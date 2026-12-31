@@ -414,17 +414,9 @@ void image_drop(DkImage *image) {
 }
 
 static void barrier_emit(bool full) {
-    constexpr u32 ONE_VALUE = 4u << 29, SHADER_CACHES = 0x369, DATA = 1 << 4, CONSTANTS = 1 << 12;
     waits_full += full;
     calls_wait(full ? WAIT_FULL : WAIT_LIGHT);
-    u32 narrow = full ? 0 : ways.narrow;
-    key_did(SET_NARROW_WAITS, narrow);
-    Written dropped = narrow < 2 ? Written{true, true} : hazards.behind;
-    put([=](DkCmdBuf to) {
-        dkCmdBufBarrier(to, full ? DkBarrier_Full : DkBarrier_Primitives, (dropped.images ? DkInvalidateFlags_Image : 0) | (narrow ? 0 : DkInvalidateFlags_Shader) | (full ? DkInvalidateFlags_L2Cache : 0));
-        u32 word = ONE_VALUE | (DATA | CONSTANTS) << 16 | SHADER_CACHES;
-        if (narrow && dropped.data) dkCmdBufReplayCmds(to, &word, 1);
-    });
+    put([=](DkCmdBuf to) { dkCmdBufBarrier(to, full ? DkBarrier_Full : DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_Shader | (full ? DkInvalidateFlags_L2Cache : 0)); });
 }
 
 static void descriptors_ready(void) {
@@ -448,7 +440,7 @@ void hazards_place(bool commands_read) {
     batch_open();
     descriptors_ready();
     bool full = wants_barrier || commands_read;
-    if (hazards.take(wants_barrier, full, full || ways.narrow < 2)) barrier_emit(full);
+    if (hazards.take(wants_barrier, full)) barrier_emit(full);
     wants_barrier = 0;
 }
 
