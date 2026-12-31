@@ -37,7 +37,6 @@ const MeasuredSetting measured_settings[] = {
     {SET_ANTIALIASING, "1", {"2", "0"}, NULL, .places = EVERYWHERE | ROAD},
     {SET_BOUNCED_LIGHT, "1", {"0"}, NULL, .places = DARK},
     {SET_CROWD, "0", {"30"}, NULL, .places = WHOLE_STREET},
-    {SET_LATE_PEOPLE, "0", {"1"}, NULL, .places = WHOLE_STREET},
     {SET_IDLE_SLEEP, "1", {"0"}, NULL, .places = EVERYWHERE | ROAD | CITY_LIVE | NO_PICTURE, .group = "locks"},
     {SET_SKIP_UNREAD, "1", {"0"}, NULL, .places = EVERYWHERE | STILL | NO_PICTURE, .group = "passes"},
     {SET_JOINED_DEPTH, "1", {"0"}, NULL, .places = ROOM | STREET | ROAD | STILL | NO_PICTURE},

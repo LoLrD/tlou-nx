@@ -3,7 +3,7 @@
 
 #include <math.h>
 
-enum { FAR = 20, AWAY_RESTS = 7, REPORT_POSES = 20000 };
+enum { AWAY_RESTS = 7, REPORT_POSES = 20000 };
 enum { PASSER_BY = 0x14808C0, HERO = 0x14B95C0, ANIMATIONS = 0x172AD80, THINGS = 0x2000, THING_BITS = 9, THINGS_MOST = 4096, EARS = 0x1622210, EYE = 0xFE0 };
 enum { WORK_PHASE = 0x04, WORK_SECOND = 0x0A, WORK_THING = 0x18 };
 enum { FLAGS = 0x01, FADES = 8, FIRST_READS = 0x03, SECOND_READS = 0x04, FIRST_MAKES = 0x05, SECOND_MAKES = 0x06, OWNER = 0xA0, NUMBER = 0xA8, BONES = 0x108, INSTEAD = 0x160 };
@@ -12,7 +12,7 @@ enum { LINK_OWNER = 0x08, OWNER_NUMBER = 0x8C, OWNER_PLACE = 0x110, OWNER_FLAGS 
 GuestFn f_0a032d0_original, f_00f20e0;
 
 static u8 rested[THINGS_MOST];
-static u64 poses, left_far, left_unseen, left_away;
+static u64 poses, left_unseen, left_away;
 
 static u64 image(u64 at) { return (u64)game_image() + at; }
 
@@ -46,13 +46,12 @@ static bool seen(u64 owner) { return LS16(owner + OWNER_FLAGS) & SEEN; }
 static u64 *can_wait(u64 owner, u32 already) {
     if (already >= AWAY_RESTS) return NULL;
     if (already) return !seen(owner) && option(SET_LATE_UNSEEN) && option(SET_LATE_AWAY) && unseen_away(LSV(owner + OWNER_PLACE)) ? &left_away : NULL;
-    if (!seen(owner)) return option(SET_LATE_UNSEEN) ? &left_unseen : NULL;
-    return option(SET_LATE_PEOPLE) && away(owner) > FAR * FAR ? &left_far : NULL;
+    return !seen(owner) && option(SET_LATE_UNSEEN) ? &left_unseen : NULL;
 }
 
 static void report(void) {
-    if (__atomic_add_fetch(&poses, 1, __ATOMIC_RELAXED) % REPORT_POSES || !(left_far | left_unseen)) return;
-    say("late people: %llu poses of passers-by, left for the next frame %llu far away, %llu out of the picture and %llu more far outside it", poses, left_far, left_unseen, left_away);
+    if (__atomic_add_fetch(&poses, 1, __ATOMIC_RELAXED) % REPORT_POSES || !left_unseen) return;
+    say("late people: %llu poses of passers-by, left for the next frame %llu out of the picture and %llu more far outside it", poses, left_unseen, left_away);
 }
 
 static bool rests(u64 work, u64 thing) {
