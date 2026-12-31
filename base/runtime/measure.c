@@ -12,9 +12,9 @@
 #include "../gpu/pm4/render.h"
 
 enum { PARTS = 640, BLOCKS = 32, FRAMES = 1024, SETTINGS_KEPT = 96, ALL = -1, NOTHING = -2, NAMES = 48, LINE = 420, PATH = 1024, CODE_TURNS = 4, CODE_PARTS = 3, STEP_LINE = 8192 };
-enum { TESTS = 32, ROUND_SECONDS = 2, LEAST_ROUNDS = 4 };
+enum { TESTS = 32, ROUND_SECONDS = 2, ROUND_SKIPPED = 1, LEAST_ROUNDS = 4, CHOSEN_SECONDS = 270, PLACES = 4 };
 
-static const u64 SECOND = 1000000000, MILLION = 1000000, SKIPPED = 2 * SECOND, LOST = 300 * SECOND, STEP_SKIPPED = SECOND / 2, STEP_MEASURED = 2 * SECOND;
+static const u64 SECOND = 1000000000, MINUTE = 60 * SECOND, MILLION = 1000000, SKIPPED = 2 * SECOND, LOST = 300 * SECOND, STEP_SKIPPED = SECOND / 2, STEP_MEASURED = 2 * SECOND, TURN_TAKES = SECOND / 10;
 static const double SAME_SCENE = 1.05, AT_LIMIT = 17.5, SAME_START = 1.02, SURE_OF_FOUR = 2.5, SCENE_GONE = 0.6, SCENE_MOVED = 0.2;
 
 typedef enum { FRAME, GPU, COMMANDS, PROCESSOR, DRAWS, CLOCKS } Clock;
@@ -66,6 +66,7 @@ static u64 ended;
 static Turn turns[CODE_TURNS];
 static u32 turn_count;
 static const MeasurePlace *place;
+static u64 places_time[PLACES + 1];
 static Test tests[TESTS];
 static u32 test_count;
 static const char *own[SETTINGS_KEPT];
@@ -95,16 +96,6 @@ const char *measure_own(Setting setting) {
     for (u32 k = 0; k < measured_setting_count; ++k)
         if (measured_settings[k].setting == setting) return own[k];
     stop("the setting %s is not measured", setting_name(setting));
-}
-
-const char *measure_progress(void) {
-    static char text[128];
-    State now = state_now();
-    if (now == DONE && !broken) return remark ?: "done";
-    if (now == DONE) return snprintf(text, sizeof text, "measuring stopped: %s", broken), text;
-    if (by_rounds() || launch) snprintf(text, sizeof text, "%u%%", (100 * phase + 100 * part / part_count) / (phase || place->next ? 2 : 1));
-    else snprintf(text, sizeof text, "%u/%u", now == WAITING ? 0 : part + 1, part_count);
-    return text;
 }
 
 static u32 level_count(const MeasuredSetting *one) {
@@ -145,6 +136,26 @@ static bool asked_for(const char *name) {
     return false;
 }
 
+static bool chosen_in(const MeasurePlace *where) {
+    for (u32 k = 0; k < measured_setting_count; ++k) {
+        const MeasuredSetting *one = &measured_settings[k];
+        if (one->places & where->mark && (asked_for(setting_name(one->setting)) || (one->group && asked_for(one->group)))) return true;
+    }
+    return false;
+}
+
+static const MeasurePlace *place_of(const char *name) {
+    for (u32 k = 0; k < measure_place_count; ++k)
+        if (!strcmp(measure_places[k].name, name)) return &measure_places[k];
+    stop("measure: there is no place %s", name);
+}
+
+static const MeasurePlace *place_after(const MeasurePlace *where) {
+    if (!where->next || by_code || !(where->rounds || launch)) return NULL;
+    const MeasurePlace *next = place_of(where->next);
+    return !launch && option_text(SET_MEASURE_ONLY) && !chosen_in(next) ? NULL : next;
+}
+
 static void tests_plan(void) {
     test_count = 0;
     bool chosen = option_text(SET_MEASURE_ONLY);
@@ -157,11 +168,21 @@ static void tests_plan(void) {
     test_add(NOTHING, false);
 }
 
+static u32 warm_seconds(i32 setting, bool alone) { return alone ? measured_settings[setting].warm_seconds : 0; }
+
+static u32 round_seconds(void) {
+    u32 seconds = 0;
+    for (u32 k = 0; k < test_count; ++k) seconds += 2 * (ROUND_SKIPPED + ROUND_SECONDS) + warm_seconds(tests[k].setting, tests[k].alone);
+    return seconds;
+}
+
 static u32 rounds(void) {
-    if (option(SET_MEASURE_SECONDS) < ROUND_SECONDS) return 1;
-    u32 usual = 2;
+    bool chosen = option_text(SET_MEASURE_ONLY);
+    if (option(SET_MEASURE_SECONDS) < ROUND_SECONDS || (chosen && !chosen_in(place))) return 1;
+    u32 usual = 2, most = CHOSEN_SECONDS / round_seconds();
     for (i32 k = 0; k < (i32)measured_setting_count; ++k) usual += leads(k);
-    return place->rounds * usual / test_count;
+    u32 count = place->rounds * usual / test_count;
+    return !chosen || count < most ? count : most ? most : 1;
 }
 
 static void rounds_plan(void) {
@@ -515,12 +536,6 @@ static bool scene_stayed(void) {
     return most <= least * SAME_SCENE;
 }
 
-static const MeasurePlace *place_of(const char *name) {
-    for (u32 k = 0; k < measure_place_count; ++k)
-        if (!strcmp(measure_places[k].name, name)) return &measure_places[k];
-    stop("measure: there is no place %s", name);
-}
-
 static void place_end(void) {
     if (launch) return steps_end();
     FILE *file = table_open("", "w");
@@ -531,18 +546,25 @@ static void place_end(void) {
 static void steps_continue(void) {
     opened = false;
     part = written = steps_found();
-    if (part) say("MEASURE %s: %u of %u steps of table %s are there already", place->name, part, part_count, launch);
     u32 end = place->steps_most ? (part / place->steps_most + 1) * place->steps_most : part_count;
     if (end < part_count) part_count = end;
 }
 
-static void place_next(void) {
-    place_end();
-    place = place_of(place->next);
-    ++phase;
-    if (launch) keys_choose(phase);
+static void place_plan(u32 which) {
+    if (launch) keys_choose(which);
     parts_plan();
     if (launch) steps_continue();
+}
+
+static void steps_tell(void) {
+    if (launch && part) say("MEASURE %s: %u of %u steps of table %s are there already", place->name, part, keys_steps(), launch);
+}
+
+static void place_next(void) {
+    place_end();
+    place = place_after(place);
+    place_plan(++phase);
+    steps_tell();
     came = since = host_now(), came_played = measure_game_time();
     ended = 0;
     stance_ask();
@@ -602,10 +624,40 @@ static u64 measured_time(void) {
     return (by_rounds() && seconds > ROUND_SECONDS ? ROUND_SECONDS : seconds) * SECOND;
 }
 
-static u64 skipped_time(void) {
+static u64 skipped_time(u32 at) {
     if (launch) return STEP_SKIPPED;
     if (!by_rounds()) return SKIPPED;
-    return SECOND * (1 + (parts[part].alone ? measured_settings[parts[part].setting].warm_seconds : 0));
+    return SECOND * (ROUND_SKIPPED + warm_seconds(parts[at].setting, parts[at].alone));
+}
+
+static u64 parts_time(void) {
+    u64 time = 0;
+    for (u32 k = part; k < part_count; ++k) time += skipped_time(k) + measured_time() + TURN_TAKES;
+    return time;
+}
+
+static u64 wait_time(void) { return (place->before_seconds + place->settle_seconds) * SECOND; }
+
+static void places_plan(void) {
+    const MeasurePlace *first = place;
+    u32 count = 0;
+    for (; place; place = place_after(place), ++count) {
+        if (count == PLACES) stop("more than %d places to measure one after another", PLACES);
+        place_plan(count);
+        places_time[count] = wait_time() + parts_time();
+    }
+    for (u32 k = count - 1; k; --k) places_time[k - 1] += places_time[k];
+    place = first;
+}
+
+const char *measure_progress(void) {
+    static char text[128];
+    State now = state_now();
+    if (now == DONE && !broken) return remark ?: "done";
+    if (now == DONE) return snprintf(text, sizeof text, "measuring stopped: %s", broken), text;
+    u64 left = parts_time() + places_time[phase + 1] + (now == WAITING ? wait_time() : 0);
+    snprintf(text, sizeof text, "%llu%%, %llu min left", 100 - 100 * left / places_time[0], (left + MINUTE - 1) / MINUTE);
+    return text;
 }
 
 static void part_begin(u64 now) {
@@ -627,7 +679,7 @@ static void frame_add(u64 now) {
 static void frame_skip(u64 now) {
     if (now - frame_since >= SECOND) since = now;
     frame_since = now;
-    if (now - since >= skipped_time()) part_begin(now);
+    if (now - since >= skipped_time(part)) part_begin(now);
 }
 
 bool measure_event(const char *name) {
@@ -655,7 +707,7 @@ static void place_ready(void) {
     if (launch) stopwatch_start();
     docked = host_docked();
     stops = host_stops();
-    say("MEASURE %s: %u parts, %llu seconds, %s", place->name, part_count, part_count * (skipped_time() + measured_time()) / SECOND, docked ? "docked" : "in hands");
+    say("MEASURE %s: %u parts, %llu seconds, %s", place->name, part_count, parts_time() / SECOND, docked ? "docked" : "in hands");
     state_set(CHANGING);
 }
 
@@ -690,7 +742,7 @@ void measure_turn(void) {
     if (!broken && host_docked() != docked) broken = docked ? "the console was taken from the dock" : "the console was put into the dock";
     if (!broken && stance_lost(place->stance)) broken = place->stance == WORLD_STANDS ? "the pause closed by itself" : "the game stands still";
     if (!broken && host_stops() != stops) broken = "the game was left for the HOME menu or the console slept";
-    if (!broken && part == part_count && (by_rounds() || launch) && place->next) return place_next();
+    if (!broken && part == part_count && place_after(place)) return place_next();
     if (broken || part == part_count) return finish();
     if (launch) keys_apply(part);
     else part_apply(&parts[part]);
@@ -721,14 +773,23 @@ static void code_try(void) {
 static bool table_start(void) {
     const MeasurePlace *first = place;
     bool whole = true;
-    for (u32 k = 0; place; place = place->next ? place_of(place->next) : NULL, ++k) {
+    for (u32 k = 0; place; place = place_after(place), ++k) {
         keys_read(k, place->name, launch);
         whole &= steps_found() >= keys_steps();
     }
     if (whole) return say("MEASURE %s: table %s is measured, take measure and measure_table out of the settings", first->name, launch), false;
     place = first;
-    keys_choose(0);
     return true;
+}
+
+static bool chosen_anywhere(void) {
+    const char *only = option_text(SET_MEASURE_ONLY);
+    if (!only || !by_rounds()) return true;
+    for (const MeasurePlace *where = place; where; where = where->next ? place_of(where->next) : NULL)
+        if (chosen_in(where)) return true;
+    say("MEASURE %s: nothing of \"%s\" is measured here, look at the names in measure_only", place->name, only);
+    place = NULL;
+    return false;
 }
 
 void measure_start(void) {
@@ -737,7 +798,7 @@ void measure_start(void) {
     place = place_of(name);
     if (option_text(SET_MEASURE_CODE) && !code_start(option_text(SET_MEASURE_CODE))) return;
     launch = by_code ? NULL : option_text(SET_MEASURE_TABLE);
-    if (launch && !table_start()) return;
+    if ((launch && !table_start()) || !chosen_anywhere()) return;
     if (measured_setting_count > SETTINGS_KEPT) stop("more than %d settings to measure", SETTINGS_KEPT);
     for (i32 k = 0; k < (i32)measured_setting_count; ++k) {
         own[k] = option_text(measured_settings[k].setting);
@@ -750,9 +811,10 @@ void measure_start(void) {
         own_quiet[k] = option_text(quiet[k].setting);
         setting_try(quiet[k].setting, quiet[k].value);
     }
-    parts_plan();
-    if (launch) steps_continue();
-    say("MEASURE %s: waiting for the place", place->name);
+    places_plan();
+    place_plan(0);
+    steps_tell();
+    say("MEASURE %s: waiting for the place, %llu minutes in all", place->name, (places_time[0] + MINUTE - 1) / MINUTE);
     asked = host_now();
     state_set(WAITING);
     measure_event("boot");
