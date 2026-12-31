@@ -88,7 +88,7 @@ extern "C" {
     X(SYSTEM, SKIP_COVERED_THINGS, SWITCH, "1", "Leave the things that stand still behind a wall out of the picture, with skip_covered, a thing that moves is drawn") \
     X(SYSTEM, FAST_JOINTS, SWITCH, "1", "Turn the joints of people into places with a function of our own, the numbers are the same") \
     X(SYSTEM, STEADY_CLOTH, SWITCH, "1", "Move cloth and hair by an even time so that they do not tremble while the length of a frame wavers, for games that split it into steps") \
-    X(SYSTEM, WHOLE_SCENES, SWITCH, "0", "Let the scripts end a scene one frame early at 30 frames and below as they do at 60, for games that take a frame for a sixtieth of a second and lose what comes after the scene") \
+    X(SYSTEM, WHOLE_SCENES, SWITCH, "1", "Let a script that starts a new animation in a long frame not take the end of the old one for the end of the new, for games that take a frame for a sixtieth of a second") \
     X(SYSTEM, ROOFED_WEATHER, SWITCH, "1", "Tell drifting snow and splashes of rain where the roofs are, with fast_constants, for games that forget to and let them come and go with a turn of the camera") \
     X(SYSTEM, LATE_DUST, SWITCH, "1", "Move the smoke and sparks nobody sees in every fourth frame only") \
     X(SYSTEM, LATE_GROUND, SWITCH, "1", "Let a passer-by look for the ground under the feet in every third frame only, for games that ask in every one") \
