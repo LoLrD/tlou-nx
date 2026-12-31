@@ -14,13 +14,20 @@ GuestFn f_0774510, f_0817220, f_075daa0, f_075db90_original, f_075fea0_original,
 
 static const V none;
 static u64 asked[ASKED];
-static u32 told;
+static u32 told, told_of[TOLD];
 
 static u64 state(void) { return LS64((u64)game_image() + GAME_STATE); }
 
 static u64 asked_now(u32 who) { return (u64)who << 32 | LS32(state() + GAME_FRAME); }
 
-static bool tells(void) { return __atomic_fetch_add(&told, 1, __ATOMIC_RELAXED) < TOLD; }
+static bool tells(u32 what) {
+    u32 count = __atomic_load_n(&told, __ATOMIC_RELAXED);
+    for (u32 k = 0; k < count && k < TOLD; ++k)
+        if (__atomic_load_n(&told_of[k], __ATOMIC_RELAXED) == what) return false;
+    u32 at = __atomic_fetch_add(&told, 1, __ATOMIC_RELAXED);
+    if (at < TOLD) __atomic_store_n(&told_of[at], what, __ATOMIC_RELAXED);
+    return at < TOLD;
+}
 
 static double frame_ms(void) { return (double)*(const float *)(state() + FRAME_TOOK) * 1000; }
 
@@ -59,21 +66,21 @@ GUEST Ret f_075db90(u64 scene, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rs
     }
     Ret goes_on = f_075db90_original(scene, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     if (near) *near = usual;
-    if (!(u8)goes_on.rax && owner && LS32(scene + SCENE_ASKED) && phase_of(scene, owner, rsp, c) == GONE && tells())
+    if (!(u8)goes_on.rax && owner && LS32(scene + SCENE_ASKED) && phase_of(scene, owner, rsp, c) == GONE && tells(LS32(scene + SCENE_ASKED)))
         say("scene lost: %s has no animation %08x any more, a frame of %.0f ms", name_of(owner, rsp, c), LS32(scene + SCENE_ASKED), frame_ms());
     return goes_on;
 }
 
 GUEST Ret f_075fea0(u64 scene, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     u64 owner = held(scene + SCENE_OWNER);
-    if (owner && (u8)f_075daa0(scene, 0, 0, 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none).rax && tells())
+    if (owner && (u8)f_075daa0(scene, 0, 0, 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none).rax && tells(LS32(scene + SCENE_ASKED)))
         say("scene lost: %s left the animation %08x at %.3f of it, a frame of %.0f ms", name_of(owner, rsp, c), LS32(scene + SCENE_ASKED), (double)phase_of(scene, owner, rsp, c), frame_ms());
     return f_075fea0_original(scene, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }
 
 GUEST Ret f_0817e10(u64 count, u64 list, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     Ret made = f_0817e10_original(count, list, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
-    if (!made.rax && !there(list, rsp, c) && tells()) say("scene lost: %08x was not made, a frame of %.0f ms, script %s", LS32(list), frame_ms(), script_of(rsp, c));
+    if (!made.rax && !there(list, rsp, c) && tells(LS32(list))) say("scene lost: %08x was not made, a frame of %.0f ms, script %s", LS32(list), frame_ms(), script_of(rsp, c));
     return made;
 }
 
@@ -82,7 +89,7 @@ GUEST Ret f_09bb970(u64 count, u64 list, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 r
     __atomic_store_n(&asked[who % ASKED], asked_now(who), __ATOMIC_RELAXED);
     Ret plays = f_09bb970_original(count, list, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     bool found = there(list, rsp, c);
-    if ((!(u32)plays.rax || !found) && tells()) say("scene lost: the animation %08x of %08x did not start, %s, a frame of %.0f ms, script %s", what, who, found ? "the game refused" : "there is no such one", frame_ms(), script_of(rsp, c));
+    if ((!(u32)plays.rax || !found) && tells(what)) say("scene lost: the animation %08x of %08x did not start, %s, a frame of %.0f ms, script %s", what, who, found ? "the game refused" : "there is no such one", frame_ms(), script_of(rsp, c));
     return plays;
 }
 
