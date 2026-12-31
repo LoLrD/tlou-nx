@@ -34,6 +34,7 @@ struct Counted {
 struct Slot {
     DkFence ready, done;
     Job job;
+    u32 width, height;
     std::array<DkCmdList, SWAPS> shows_made, shows_whole;
 };
 
@@ -164,8 +165,9 @@ void worker(void *unused) {
         u64 since = host_now();
         if (slot.job.made) {
             show(slot.shows_made);
-            u64 now = host_now(), until = now + slot.job.step - std::min(slot.job.step, EARLY_NS);
-            if (until > now) host_sleep(until - now);
+            u64 until = host_now() + slot.job.step - std::min(slot.job.step, EARLY_NS);
+            switch_monitor_frame(slot.width, slot.height);
+            if (u64 now = host_now(); until > now) host_sleep(until - now);
         }
         show(slot.shows_whole);
         dkQueueSignalFence(queue, &slot.done, false);
@@ -173,8 +175,10 @@ void worker(void *unused) {
         health_check();
         const volatile Counted *count = counts[turn % SLOTS];
         tell(slot.job.made, slot.job.made ? count[1].pixels - count[0].pixels : 0, since);
+        u32 width = slot.width, height = slot.height;
         __atomic_store_n(&shown, turn + 1, __ATOMIC_SEQ_CST);
         host_wake(&shown, true);
+        switch_monitor_frame(width, height);
     }
 }
 
@@ -277,11 +281,10 @@ void between_make(void) {
 void between_hand(u32 width, u32 height) {
     put([job = next, width, height](DkCmdBuf) {
         Slot &slot = slots[handed % SLOTS];
-        slot.job = job;
+        slot.job = job, slot.width = width, slot.height = height;
         dkQueueSignalFence(queue_main(), &slot.ready, true);
         dkQueueFlush(queue_main());
         __atomic_store_n(&handed, handed + 1, __ATOMIC_SEQ_CST);
         host_wake(&handed, false);
-        switch_monitor_frame(width, height);
     });
 }
