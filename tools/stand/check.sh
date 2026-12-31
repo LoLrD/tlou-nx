@@ -17,8 +17,8 @@ done
 for elf in "$BUILD"/*.elf; do
   [ ! -f "$elf" ] || python3 tools/stand/same_translator.py "$elf" "$BUILD/shaders.bin" "$BUILD/all.bin" || { echo "NO: do not put this build on the console"; exit 1; }
 done
-NEEDED="continue slow town movie stop whole boston" REST="turn long sizes own-sizes small plain scale measure"
-BATCH="stay turn long ride sizes own-sizes flips city town measure movie slow whole small plain boston stop"
+NEEDED="continue slow town movie stop whole boston" REST="turn rain snow long sizes own-sizes small plain scale measure"
+BATCH="stay turn rain snow long ride sizes own-sizes flips city town measure movie slow whole small plain boston stop"
 case "$PART" in
   batch) RUNS="$BATCH" ;;
   all) RUNS="$NEEDED $REST" ;;
@@ -50,6 +50,7 @@ asked() {
     flips) echo "town 200 $BUILD/all.bin flips" ;;
     own-sizes) echo "sizes 200 $BUILD/all.bin sizes-own" ;;
     turn) echo "turn 330 $BUILD/all.bin turn" ;;
+    rain | snow) echo "$1 140 $BUILD/all.bin $1" ;;
     boston) echo "boston 120 $BUILD/all.bin boston" ;;
     stop) echo "stop 60 $BUILD/all.bin stop" ;;
     whole) echo "$SCENARIO 150 $BUILD/all.bin $SCENARIO" ;;

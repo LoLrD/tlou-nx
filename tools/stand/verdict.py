@@ -33,6 +33,8 @@ RUNS = {
     "town": ("a crowded street on a slow GPU that stands still for 4 s", r"the job hangs on purpose", 100),
     "turn": ("a crowded street while the camera turns sharply to both sides", r"input script: scene", 250),
     "boston": ("the tunnel in Boston where batch 10 ran out of memory", r"of images in .*short 0 times", 60),
+    "rain": ("a street in the rain while the camera turns", r"input script: scene", 60),
+    "snow": ("a town in a snowstorm while the camera turns", r"input script: scene", 60),
     "flips": ("eleven faster ways going off and on in a crowded street", r"settings were changed [1-9]\d{2,} times on the way", 100),
     "stop": ("a screen that keeps its pictures, on purpose", r"STAND: after \d+ pictures the screen keeps every picture", 0),
     "scale": ("the port measuring every size of the scene", r"MEASURE the saves are as they were", 20),
@@ -41,7 +43,7 @@ RUNS = {
 }
 WHOLE, PRINTED_EVERY = {"sizes", "own-sizes", "measure", "scale", "city", "ride"}, 12
 MEASURES, MEASURES_END = {"measure", "scale", "city", "ride"}, "the settings of the player are back"
-ORDER = ("continue", "stay", "slow", "town", "movie", "stop", "whole", "boston", "turn", "long", "sizes", "own-sizes", "small", "plain", "scale", "measure", "city", "ride", "flips")
+ORDER = ("continue", "stay", "slow", "town", "movie", "stop", "whole", "boston", "turn", "rain", "snow", "long", "sizes", "own-sizes", "small", "plain", "scale", "measure", "city", "ride", "flips")
 PAUSED, UNKNOWN = {*MEASURES, "flips"}, {"town"}
 LOOKED_AT = re.compile(r"^(base|games|tools/shaders|tools/stand)/")
 NOT_SEEN = re.compile(r"\.md$|/LICENSE|^base/gpu/(metal|none)/|^base/platform/mac/|^base/platform/switch/(?!video)\w+\.[cS]$|third_party/uam/|^base/recomp/kept\.py$"
@@ -56,6 +58,7 @@ CHANGED = (
     (r"^base/gpu/dk/library\.|^tools/shaders/pack\.(sh|cpp)$", {"small"}),
     (r"video|movies|decoder|/avc|/sound|atrac9|minimp3", {"movie"}),
     (r"settings\.[ch]$|scenarios/switches", {"plain"}),
+    (r"natives/(constants|particles|dust)", {"rain", "snow"}),
     (r"natives/(unseen|depth|shade|passes|skeleton|people|joints)|natives/.*late", {"turn"}),
     (r"measure", {"scale", "measure", "city", "ride"}),
     (r"pm4/(ways|late|far|filled)\.h$", {"flips"}),

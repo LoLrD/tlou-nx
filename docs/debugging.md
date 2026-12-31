@@ -43,7 +43,7 @@ packing, the stand refuses texts of another pack.
 The command first makes sure that the code here is the code of that build and that its translator is the one that made the shaders:
 otherwise the port stops at the first shader. Then it builds this folder for the Mac with the renderer of the Switch and deko3d, and puts
 a program in the place of the GPU. Folders are read as on the Switch, where files have no numbers, and movies go through the code of the
-Switch with the video unit of the Mac behind it, when there is an ffmpeg. Twelve runs follow, their settings and buttons lie in
+Switch with the video unit of the Mac behind it, when there is an ffmpeg. Runs follow, their settings and buttons lie in
 `games/<game>/scenarios`:
 
 | Run | What it is for |
@@ -55,6 +55,7 @@ Switch with the video unit of the Mac behind it, when there is an ffmpeg. Twelve
 | `slow` | the same as `continue` on a slow GPU that stands still for four seconds in the first big batches |
 | `town` | a crowded street on a slow GPU that stands still too |
 | `turn` | a crowded street while the camera turns sharply to both sides, for what is left out beyond the edge of the picture |
+| `rain`, `snow` | a street in the rain and a town in a snowstorm while the camera turns |
 | `boston` | the tunnel where an early build ran out of memory: large pictures come one after another |
 | `stop` | the screen keeps its pictures on purpose: the journal has to say so and to show where every thread stands |
 | `measure`, `scale` | the port measuring by itself the settings and every size of the scene |
