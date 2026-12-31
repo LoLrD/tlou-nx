@@ -76,6 +76,7 @@ Archives are checked against the table in their own head, and movies of another 
 | `gpu_memory_still` | the memory where the level lies: the game fills it once and only reads it while a frame is drawn (`CLEAN_ONCE`) |
 | `gpu_memory_uncached` | whether a piece of 2 MB lies whole in memory the game asked the PS4 to keep out of the cache and neither the game nor the port reads with the processor (`UNCACHED_MEMORY`); textures do not belong there |
 | `gpu_shader_cloth` | shaders that move cloth: the buffer the skinning reads and one that stays with the cloth, so that cloth nobody sees can wait (`LATE_CLOTH`) |
+| `gpu_shader_apart` | buffers that shaders of one kind write in parts of their own, so that they need not wait for each other (`EXACT_WAITS`) |
 | `gpu_shader_lone` | shaders with barriers that were checked for one group at a time; the journal says when the game asks for more |
 | `gpu_shader_far` | shaders of depth quads that may turn out to change nothing (`SKIP_FAR`) |
 | `gpu_effect_step`, `gpu_effect_empty` | the shaders of an effect, and whether its constants say it changes nothing (`SKIP_EMPTY_EFFECTS`) |

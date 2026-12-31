@@ -15,42 +15,51 @@ struct Written {
 };
 
 class Hazards {
-    static constexpr u32 PAGE = 16, PAGES = 1u << 20, MOST = 96;
+    static constexpr u32 PAGE = 16, PAGES = 1u << 20, MOST = 96, READS_MOST = 4096, GAP = 16;
 
     struct Range {
         u64 start, end;
+        u32 kin;
     };
 
-    std::vector<Range> writes, unfetched, fresh_writes, fresh_reads;
+    std::vector<Range> writes, unfetched, exact_reads, fresh_writes, fresh_reads;
     std::vector<u32 *> fresh_marks, fresh_changes;
     std::vector<u32> reads = std::vector<u32>(PAGES);
     u32 epoch = 1, drops = 1;
     bool needed = false, loads = false, reads_all = false, writes_all = false, fresh_all = false, fresh_all_written = false, unfetched_all = false;
     Written written_now = {}, written_before = {};
 
-    static bool meets(const std::vector<Range> &ranges, u64 start, u64 end) {
+    static bool meets(const std::vector<Range> &ranges, u64 start, u64 end, u32 kin = 0) {
         for (const Range &range : ranges)
-            if (start < range.end && end > range.start) return true;
+            if (start < range.end && end > range.start && !(kin && range.kin == kin)) return true;
         return false;
     }
 
-    bool written(u64 start, u64 end) const { return writes_all || meets(writes, start, end); }
+    bool written(u64 start, u64 end, u32 kin) const { return writes_all || meets(writes, start, end, kin); }
 
-    bool read(u64 start, u64 end) const {
+    bool read(u64 start, u64 end, u32 kin) const {
         if (reads_all) return true;
         for (u64 page = start >> PAGE; page <= (end - 1) >> PAGE; ++page)
-            if (reads[page % PAGES] == epoch) return true;
+            if (reads[page % PAGES] == epoch) return !exact || exact_reads.size() > READS_MOST || meets(exact_reads, start, end, kin);
         return false;
+    }
+
+    void write_add(const Range &range) {
+        Range *last = exact && !writes.empty() ? &writes.back() : nullptr;
+        if (last && last->kin == range.kin && range.start >= last->start && range.start <= last->end + GAP) last->end = last->end > range.end ? last->end : range.end;
+        else writes.push_back(range);
     }
 
 public:
+    bool exact = true;
     u64 asked = 0, placed = 0;
     Written behind = {};
 
-    void range(u64 at, u64 size, bool write) {
+    void range(u64 at, u64 size, bool write, u32 kin = 0) {
         if (!size) return;
-        needed = needed || written(at, at + size) || (write && read(at, at + size));
-        (write ? fresh_writes : fresh_reads).push_back({at, at + size});
+        if (!exact) kin = 0;
+        needed = needed || written(at, at + size, kin) || (write && read(at, at + size, kin));
+        (write ? fresh_writes : fresh_reads).push_back({at, at + size, kin});
         written_now.data |= write;
     }
 
@@ -90,6 +99,7 @@ public:
         else unfetched.insert(unfetched.end(), writes.begin(), writes.end());
         unfetched_all = !whole && (unfetched_all || writes_all);
         writes.clear();
+        exact_reads.clear();
         reads_all = writes_all = false;
         behind = {written_before.data || loads, written_before.images};
         written_before = {};
@@ -104,7 +114,8 @@ public:
         if (now) passed(whole, dropped);
         for (const Range &range : fresh_reads)
             for (u64 page = range.start >> PAGE; page <= (range.end - 1) >> PAGE; ++page) reads[page % PAGES] = epoch;
-        writes.insert(writes.end(), fresh_writes.begin(), fresh_writes.end());
+        if (exact_reads.size() <= READS_MOST) exact_reads.insert(exact_reads.end(), fresh_reads.begin(), fresh_reads.end());
+        for (const Range &range : fresh_writes) write_add(range);
         for (u32 *mark : fresh_marks) *mark = epoch;
         for (u32 *mark : fresh_changes) *mark = drops;
         reads_all |= fresh_all;

@@ -8,7 +8,7 @@
 constexpr u32 ROOMY_STEP = 32, ROOMY_STEPS = 4;
 
 struct Ways {
-    bool far, fills, shadows, waits, cache, images, compute, pixels, skins, sooner, cloth, direct, ahead, swaps, filled, cleared, lends, looks, same;
+    bool far, fills, shadows, waits, cache, images, compute, pixels, skins, sooner, cloth, direct, ahead, swaps, filled, cleared, lends, looks, same, exact;
     u32 narrow, roomy;
 };
 
@@ -35,6 +35,7 @@ inline void ways_read(void) {
         .lends = option(SET_LEND_DEPTH) != 0,
         .looks = option(SET_SHORT_LOOKS) != 0,
         .same = option(SET_SAME_STATE) != 0,
+        .exact = option(SET_EXACT_WAITS) != 0,
         .narrow = (u32)option(SET_NARROW_WAITS),
         .roomy = std::min((u32)option(SET_FETCH_REGISTERS) / ROOMY_STEP, ROOMY_STEPS),
     };

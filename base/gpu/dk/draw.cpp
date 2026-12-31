@@ -326,6 +326,7 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
 void render_present(const Screen *screen) {
     ++frame_number;
     ways_read();
+    hazards.exact = key_did(SET_EXACT_WAITS, ways.exact);
     late.frame();
     shaders_frame();
     frame_end(screen);

@@ -72,8 +72,9 @@ void buffers_bind(const GpuState *state, Stage &stage, id<MTLCommandEncoder> whe
             span = found;
             u32 size = about.size_bytes < found.room ? about.size_bytes : (u32)found.room;
             if (binding.buffer_slot < GCN_MAX_BUFFERS) push.buf_sizes[binding.buffer_slot] = size;
-            if (binding.is_written) guest_written(about.base_address, size), hazards.range(about.base_address, size, true);
-            if (binding.is_read || !binding.is_written) hazards.range(about.base_address, size, false);
+            u32 kin = compute && gpu_shader_apart(shader->info.pgm_hash, binding.buffer_slot);
+            if (binding.is_written) guest_written(about.base_address, size), hazards.range(about.base_address, size, true, kin);
+            if (binding.is_read || !binding.is_written) hazards.range(about.base_address, size, false, kin);
             break;
         }
         case GCN_BUFFER_FLATBUF: span = upload(stage.flat.data(), stage.flat.size() * 4); break;
@@ -497,6 +498,7 @@ void render_present(const Screen *screen) {
         static u64 second = option(SET_WATCH_SECOND), began = host_now();
         ++frame_number;
         ways_read();
+        hazards.exact = key_did(SET_EXACT_WAITS, ways.exact);
         late.frame();
         if (frame_number % 600 == 0) late.print();
         static u64 dispatches_before;

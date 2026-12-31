@@ -209,8 +209,9 @@ bool stage_bind(const GpuState *state, Stage &stage, const Bound &bound, DkStage
             extents[slot] = {gpu & ~3ull, (u32)(size + (gpu & 3))};
             if (binding.buffer_slot < GCN_MAX_BUFFERS) push.sizes[binding.buffer_slot] = (u32)(size + (gpu & 3));
             parts.add(about.at, size, binding.is_written);
-            if (binding.is_written) bends ? guest_bent(about.at, size) : guest_written(about.at, size), hazards.range(about.at, size, true);
-            if (binding.is_read || !binding.is_written) hazards.range(about.at, size, false);
+            u32 kin = where == DkStage_Compute && gpu_shader_apart(shader->info.pgm_hash, binding.buffer_slot);
+            if (binding.is_written) bends ? guest_bent(about.at, size) : guest_written(about.at, size), hazards.range(about.at, size, true, kin);
+            if (binding.is_read || !binding.is_written) hazards.range(about.at, size, false, kin);
             break;
         }
         case GCN_BUFFER_GDS: extents[slot] = {global_store.gpu, GLOBAL_STORE}, hazards.image(global_marks, Use::Store); break;

@@ -59,6 +59,7 @@ extern "C" {
     X(SYSTEM, SHADERS_IDLE, NUMBER, "1800", "Switch: how many frames a shader is unused before it may leave memory") \
     X(SYSTEM, LIGHT_CACHE, SWITCH, "1", "Switch: write the processor cache back without dropping it, and only the first megabyte of a buffer without an end") \
     X(SYSTEM, LIGHT_WAITS, SWITCH, "1", "Switch: stop the whole GPU only for the arguments of indirect calls") \
+    X(SYSTEM, EXACT_WAITS, SWITCH, "1", "Let a call of the GPU wait only for the bytes it shares with those before it, not for their neighbours, and run the cloth of one body side by side as the PS4 does") \
     X(SYSTEM, SCREEN_LEADS, SWITCH, "1", "Switch: change the picture when the screen refreshes, not by a clock of our own, and hold it for two refreshes under a limit of 30") \
     X(SYSTEM, SKIP_FAR, SWITCH, "1", "Leave out depth quads at the far end, which cannot change anything") \
     X(SYSTEM, STORE_COUNTERS, SWITCH, "1", "Carry the counters the GPU of the PS4 keeps in its own memory to and from the memory of the game") \

@@ -106,6 +106,7 @@ bool gpu_memory_uncached(u64 at, u64 size);
 const ClothShader *gpu_shader_cloth(u64 hash);
 const FarShader *gpu_shader_far(u64 hash);
 bool gpu_shader_lone(u64 hash);
+bool gpu_shader_apart(u64 hash, u32 buffer);
 bool gpu_shader_stretches(u64 hash);
 bool gpu_shader_smooths(u64 hash);
 bool gpu_shader_last(u64 hash);

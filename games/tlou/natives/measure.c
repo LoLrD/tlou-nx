@@ -77,6 +77,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_SAME_STATE, "1", {"0"}, NULL, .places = STREET | ROAD | STILL | NO_PICTURE},
     {SET_SHORT_COPIES, "1", {"0"}, NULL, .places = STREET | STILL | NO_PICTURE},
     {SET_LIGHT_WAITS, "1", {"0"}, NULL, .places = STILL | NO_PICTURE},
+    {SET_EXACT_WAITS, "1", {"0"}, NULL, .places = STREET | ROAD | STILL | CITY_LIVE | WALLS | DARK | NO_PICTURE, .group = "waits"},
     {SET_NARROW_WAITS, "2", {"1", "0"}, NULL, .places = STREET | ROAD | STILL | CITY_LIVE | NO_PICTURE, .group = "waits"},
     {SET_SKIP_FAR, "1", {"0"}, NULL, .places = STILL | NO_PICTURE, .group = "passes"},
     {SET_SKIP_FILLS, "1", {"0"}, NULL, .places = STILL | NO_PICTURE, .group = "passes"},
