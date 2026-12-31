@@ -65,7 +65,7 @@ const MeasuredSetting measured_settings[] = {
     {SET_FAST_JOINTS, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "people"},
     {SET_LATE_GROUND, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "people"},
     {SET_LATE_DUST, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "meshes and dust"},
-    {SET_LATE_SKINNING, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "meshes and dust"},
+    {SET_LATE_SKINNING, "0", {"1"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "meshes and dust"},
     {SET_LATE_SOONER, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "meshes and dust", .warm_seconds = 4},
     {SET_LATE_CLOTH, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "meshes and dust"},
     {SET_BATCH_MS, "1", {"4", "8"}, NULL, .places = STREET | ROAD | NO_PICTURE},

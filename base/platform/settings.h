@@ -77,7 +77,7 @@ extern "C" {
     X(SYSTEM, STILL_LAMPS, SWITCH, "1", "Keep what stands still in the shadow maps of lamps from frame to frame and draw only what moves") \
     X(SYSTEM, SHARP_SIGNS, SWITCH, "1", "Draw signs and menus in 720 lines over the scene, off draws them into the scene and stretches both, for games that can change it") \
     X(SYSTEM, PLAIN_SHADOWS, SWITCH, "1", "Read textures without anisotropic filtering while drawing shadow maps") \
-    X(SYSTEM, LATE_SKINNING, SWITCH, "1", "Leave every mesh nobody draws unbent until somebody draws it, not only the ones that wear cloth") \
+    X(SYSTEM, LATE_SKINNING, SWITCH, "0", "Leave every mesh nobody draws unbent until somebody draws it, not only the ones that wear cloth") \
     X(SYSTEM, LATE_SOONER, SWITCH, "1", "Leave a mesh unbent after four frames without a draw instead of sixty") \
     X(SYSTEM, JOINED_DEPTH, SWITCH, "1", "Draw the depth of solid things together with their normals instead of in a pass before them, for games that draw them three times") \
     X(SYSTEM, JOINED_PEOPLE, SWITCH, "1", "Do the same with people and things that move, with joined_depth") \
