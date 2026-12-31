@@ -1,5 +1,4 @@
 #include "passes.h"
-#include "../../../base/runtime/worked.h"
 #include "../../../base/gpu/pm4/render.h"
 
 #include <string.h>
@@ -191,7 +190,7 @@ static Ret layer_fill(const Pass *pass, Layer *layer) {
 Ret lamp_draw(u64 commands, u64 rdx, u64 lens, u64 rsp, Thread *c, V x1) {
     Pass pass = {commands, rdx, lens, rsp, c, x1};
     u32 code = carried_of(c)->layer;
-    Layer *layer = option(SET_STILL_LAMPS) ? layer_now(code) : NULL;
+    Layer *layer = layer_now(code);
     if (!layer || layer->drawn == frame) return half_draw(&pass, NULL);
     layer->drawn = frame;
     u64 lamp = mix_all(mix(mix(layer->address, code), layer->size), LS64(rsp + ARGUMENT_SHOT) + LAMP_MATRIX, MATRIX);
@@ -199,6 +198,6 @@ Ret lamp_draw(u64 commands, u64 rdx, u64 lens, u64 rsp, Thread *c, V x1) {
     layer->lamp = lamp;
     count(&passes, 1);
     if (!same) layer->sum = 0, layer->wasted = 0, layer->waits = 0;
-    if (key_did(SET_STILL_LAMPS, layer->sum && gpu_layer_saved(key_of(layer)))) return layer_take(&pass, layer);
+    if (layer->sum && gpu_layer_saved(key_of(layer))) return layer_take(&pass, layer);
     return same && layer->waits <= frame ? layer_fill(&pass, layer) : half_draw(&pass, NULL);
 }

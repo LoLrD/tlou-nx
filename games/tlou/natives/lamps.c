@@ -1,5 +1,4 @@
 #include "runtime.h"
-#include "../../../base/runtime/stopwatch.h"
 
 #include <string.h>
 
@@ -15,7 +14,6 @@ typedef struct {
     u32 count;
 } Sum;
 
-GuestFn f_0c26ef0_original;
 
 static V turn_lanes(V v) { return __builtin_shufflevector(v, v, 1, 2, 0, 0); }
 
@@ -107,17 +105,7 @@ static u32 blend(u64 lights, u64 shade, V at, u32 trees, u64 tree, u64 weights, 
     return sum.count;
 }
 
-static bool wanted(void) {
-    static u32 calls;
-    static bool fast;
-    if (!(__atomic_fetch_add(&calls, 1, __ATOMIC_RELAXED) % 64)) fast = option(SET_FAST_LIGHT) != 0;
-    return fast;
-}
-
 GUEST Ret f_0c26ef0(u64 lights, u64 shade, u64 at, u64 trees, u64 tree, u64 weights, u64 rsp, Thread *c, V reach, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    WATCH(SET_FAST_LIGHT);
-    if (!wanted()) return f_0c26ef0_original(lights, shade, at, trees, tree, weights, rsp, c, reach, x1, x2, x3, x4, x5, x6, x7);
-    key_worked(SET_FAST_LIGHT);
     SS32(LS64(rsp + ARGUMENT_COUNT), blend(lights, shade, LSV(at), (u32)trees, tree, weights, LS32(rsp + ARGUMENT_WEIGHTS), reach[0]));
     return (Ret){0};
 }

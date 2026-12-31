@@ -1,5 +1,4 @@
 #include "runtime.h"
-#include "../../../base/runtime/stopwatch.h"
 
 #include <arm_neon.h>
 
@@ -86,11 +85,9 @@ static void count(const Thread *c, u32 joints) {
 }
 
 GUEST Ret f_0a1e290(u64 answer, u64 rsi, u64 rdx, u64 rig, u64 task, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    WATCH(SET_FAST_JOINTS);
     u64 skeleton = LS64(rig + RIG_SKELETON);
     u32 joints = LS16(skeleton + JOINTS);
-    if (!option(SET_FAST_JOINTS) || joints < 4) return f_0a1e290_original(answer, rsi, rdx, rig, task, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
-    key_worked(SET_FAST_JOINTS);
+    if (joints < 4) return f_0a1e290_original(answer, rsi, rdx, rig, task, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     u64 from = LS64(task + TASK_OBJECT), joint = LS64(task + TASK_JOINTS), place = LS64(task + TASK_PLACES) + LS16(skeleton + PLACES_FROM) * (u64)PLACE_SIZE;
     const float32x4_t object[4] = {vector(from), vector(from + 16), vector(from + 32), vector(from + 48)};
     for (u32 done = 0; done < joints; done += 4) {

@@ -1,5 +1,4 @@
 #include "runtime.h"
-#include "../../../base/runtime/stopwatch.h"
 
 #include <math.h>
 
@@ -31,7 +30,6 @@ static bool looks_now(u64 person, u64 rsp, Thread *c) {
 
 static bool rests(u64 person, u64 rsp, Thread *c) {
     static u64 looks, left_out;
-    if (!option(SET_LATE_GROUND)) return false;
     bool rest = stands(person) && near_the_ground(person) && !looks_now(person, rsp, c);
     u64 left = __atomic_add_fetch(&left_out, rest, __ATOMIC_RELAXED), all = __atomic_add_fetch(&looks, 1, __ATOMIC_RELAXED);
     if (all % REPORT_LOOKS == 0) say("late ground: %llu of %llu looks for the ground under passers-by left out", left, all);
@@ -46,15 +44,12 @@ static void ground_follow(u64 person) {
 }
 
 GUEST Ret f_00f4750(u64 person, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    WATCH(SET_LATE_GROUND);
     if (!rests(person, rsp, c)) return f_00f4750_original(person, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
-    key_worked(SET_LATE_GROUND);
     *ray_flags(person) &= (u8)~ASK;
     return (Ret){0};
 }
 
 GUEST Ret f_00f4dc0(u64 person, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    WATCH(SET_LATE_GROUND);
     if (!held(person)) return f_00f4dc0_original(person, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     ground_follow(person);
     return (Ret){0};

@@ -1,5 +1,4 @@
 #include "passes.h"
-#include "../../../base/runtime/worked.h"
 #include "sizes.h"
 
 #include <math.h>
@@ -136,7 +135,7 @@ bool sun_part_aside(u64 part, u64 mesh, Thread *c) {
         out = apart(slice, at, sides, way, least, most);
     }
     count(&looked);
-    if (key_did(SET_SKIP_ASIDE, out)) count(&aside);
+    if (out) count(&aside);
     return out;
 }
 
@@ -144,7 +143,7 @@ Ret sun_draw(u64 camera, u64 commands, u64 rdx, u64 view, u64 lens, u64 rsp, Thr
     Slice slice;
     Carried *carried = carried_of(c);
     slice.roofs = *(const float *)(lens + NEAREST) >= roofs_from * 0.99f;
-    slice.narrow = option(SET_SKIP_ASIDE) && slice_make(&slice, camera, LS64(rsp + ARGUMENT_SHOT), lens);
+    slice.narrow = slice_make(&slice, camera, LS64(rsp + ARGUMENT_SHOT), lens);
     if (slice.roofs || slice.narrow) carried->pass = &slice;
     Ret done = f_0ab33a0_original(0, commands, rdx, SUN_PASS, view, lens, rsp, c, (V){0}, x1, (V){0}, (V){0}, (V){0}, (V){0}, (V){0}, (V){0});
     carried->pass = NULL;

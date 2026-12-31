@@ -1,5 +1,4 @@
 #include "passes.h"
-#include "../../../base/runtime/worked.h"
 
 enum { KIND = 0x04, SOUND = 0x10, SOUND_NUMBER = 0x18, FOOT = 0x6EA107C4, STEPS_HEARD = 20, CLOTHES_HEARD = 10, REPORT_SOUNDS = 5000 };
 
@@ -18,7 +17,7 @@ static bool too_far(u32 kind, u64 owner) {
     u64 all = __atomic_add_fetch(&asked[which], 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&left_out[which], far, __ATOMIC_RELAXED);
     if (!which && all % REPORT_SOUNDS == 0) say("quiet crowd: %llu of %llu steps and %llu of %llu sounds of clothes were too far to hear", left_out[0], asked[0], left_out[1], asked[1]);
-    return key_did(SET_QUIET_CROWD, far && option(SET_QUIET_CROWD));
+    return far;
 }
 
 GUEST Ret f_0058750(u64 rdi, u64 rsi, u64 effect, u64 owner, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {

@@ -61,38 +61,22 @@ extern "C" {
     X(SYSTEM, UNCACHED_MEMORY, SWITCH, "1", "Switch: keep the meshes of the level and what the GPU makes out of the processor cache, as the PS4 does, instead of writing the cache back before every use; needs a restart") \
     X(SYSTEM, SKIP_CLEARED_LOADS, SWITCH, "1", "Do not wait for the GPU to load the old contents of a target the game clears whole before drawing, or what it wrote itself to the memory of a target") \
     X(SYSTEM, SKIP_FILLED_COPIES, SWITCH, "1", "Switch: leave a picture on the GPU instead of copying it to the memory of the game for a reader the game has filled whole since") \
-    X(SYSTEM, STILL_LAMPS, SWITCH, "1", "Keep what stands still in the shadow maps of lamps from frame to frame and draw only what moves") \
     X(SYSTEM, SHARP_SIGNS, SWITCH, "1", "Draw signs and menus in 720 lines over the scene, off draws them into the scene and stretches both, for games that can change it") \
     X(SYSTEM, LATE_SKINNING, SWITCH, "0", "Leave every mesh nobody draws unbent until somebody draws it, not only the ones that wear cloth") \
     X(SYSTEM, LATE_SOONER, SWITCH, "1", "Leave a mesh unbent after four frames without a draw instead of sixty") \
-    X(SYSTEM, JOINED_DEPTH, SWITCH, "1", "Draw the depth of solid things together with their normals instead of in a pass before them, for games that draw them three times") \
-    X(SYSTEM, JOINED_PEOPLE, SWITCH, "1", "Do the same with people and things that move, with joined_depth") \
-    X(SYSTEM, FAST_LIGHT, SWITCH, "1", "Look for the lamps around a person four at a time, for games that try them one by one") \
-    X(SYSTEM, FAST_CONSTANTS, SWITCH, "1", "Fill the constants of the draws with plain copies, for games that copy them word by word") \
     X(SYSTEM, SKIP_UNSEEN, SWITCH, "1", "Leave the people and things nobody draws unprepared, for games that prepare them all") \
-    X(SYSTEM, SHORT_LISTS, SWITCH, "1", "Let the passes of the camera go only through the people and things that are prepared, with skip_unseen") \
     X(SYSTEM, SKIP_COVERED, SWITCH, "1", "Leave the passers-by a wall covers out of the picture, with skip_unseen, for games that draw them behind walls") \
     X(SYSTEM, SKIP_COVERED_WORLD, SWITCH, "1", "Leave the parts of the world a wall covers out of the picture, with skip_covered") \
     X(SYSTEM, SKIP_COVERED_THINGS, SWITCH, "1", "Leave the things that stand still behind a wall out of the picture, with skip_covered, a thing that moves is drawn") \
     X(SYSTEM, COVERED_RESTS, SWITCH, "1", "Let the search for what a wall covers rest while it finds little, until the camera goes elsewhere, with skip_covered") \
-    X(SYSTEM, FAST_JOINTS, SWITCH, "1", "Turn the joints of people into places with a function of our own, the numbers are the same") \
     X(SYSTEM, STEADY_CLOTH, SWITCH, "1", "Move cloth and hair by an even time so that they do not tremble while the length of a frame wavers, for games that split it into steps") \
     X(SYSTEM, WHOLE_SCENES, SWITCH, "1", "Let a script that starts a new animation in a long frame not take the end of the old one for the end of the new, for games that take a frame for a sixtieth of a second") \
     X(SYSTEM, ROOFED_WEATHER, SWITCH, "1", "Tell drifting snow and splashes of rain where the roofs are, with fast_constants, for games that forget to and let them come and go with a turn of the camera") \
-    X(SYSTEM, LATE_DUST, SWITCH, "1", "Move the smoke and sparks nobody sees in every fourth frame only") \
-    X(SYSTEM, LATE_GROUND, SWITCH, "1", "Let a passer-by look for the ground under the feet in every third frame only, for games that ask in every one") \
-    X(SYSTEM, QUIET_CROWD, SWITCH, "1", "Start no sound for the steps of passers-by further than 20 metres and for their clothes further than 10, for games that start all of them") \
     X(SYSTEM, LATE_MUFFLING, SWITCH, "1", "Ask in every second frame only which walls muffle the sounds, for games that ask in every one") \
-    X(SYSTEM, LATE_UNSEEN, SWITCH, "1", "Give the passers-by nobody sees a new pose in every second frame only, for games that can wait") \
     X(SYSTEM, LIGHT_GATE, SWITCH, "1", "Ask who holds the lock of the processes without taking it and let others run while it is busy, for games that spin at it") \
-    X(SYSTEM, LATE_AWAY, SWITCH, "1", "Give the passers-by far outside the picture a new pose in every eighth frame only, with late_unseen") \
     X(SYSTEM, LATE_WRITE_BACK, SWITCH, "1", "Return old pictures to the game's memory over the next frames instead of stopping the GPU") \
     X(SYSTEM, ANSWER_PICTURES, SWITCH, "1", "Give the game what the GPU draws into a picture of one pixel, for games that read such a picture with the processor") \
-    X(SYSTEM, SKIP_EMPTY_EFFECTS, SWITCH, "1", "Copy the picture past an effect the game runs at zero strength") \
-    X(SYSTEM, SKIP_UNREAD, SWITCH, "1", "Leave out pictures the game draws for effects that are not there") \
-    X(SYSTEM, SKIP_ASIDE, SWITCH, "1", "Leave out of a shadow map of the sun what casts no shadow into the part of the picture the map is for") \
     X(SYSTEM, FAR_ROOFS, SWITCH, "1", "Let what is longer than 20 meters cast the shadow of the sun up to the distance of the PS4 when the rest ends near, off lets the sun shine through the roofs behind that end") \
-    X(SYSTEM, SKIP_MIRROR, SWITCH, "1", "Leave out a mirror that is outside the picture, for games that draw into it all the same") \
     X(SYSTEM, CONTROLLER_SPEAKER, SWITCH, "0", "Tell the game that the controller has a speaker, off brings the sounds meant for it to the main output") \
     X(SYSTEM, FAST_PITCH, SWITCH, "1", "Change the pitch of a sound with vector instructions and copy the sounds that keep their own, the samples are the same") \
     X(SYSTEM, CHANGED_VOICES, SWITCH, "1", "Look only at the voices something changed in, not at every voice the game may have") \

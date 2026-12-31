@@ -208,7 +208,7 @@ static void choose_figures(u64 figures) {
 }
 
 static void choose_showing(u64 figures) {
-    bool whole = !option(SET_SHORT_LISTS) || frame % WHOLE_EVERY == 0;
+    bool whole = frame % WHOLE_EVERY == 0;
     memset(dark, 0, sizeof dark);
     showing.count = left_out = 0;
     for (u32 k = 0; k < count_of(figures); ++k) {
@@ -222,7 +222,7 @@ static void choose_showing(u64 figures) {
 }
 
 static u64 list_showing(void) {
-    if (key_did(SET_SHORT_LISTS, left_out)) count(&short_passes);
+    if (left_out) count(&short_passes);
     __atomic_fetch_add(&passed_over, left_out, __ATOMIC_RELAXED);
     return (u64)&showing;
 }
@@ -304,9 +304,8 @@ GUEST Ret f_0b77d60(u64 mesh, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp
 
 static bool mirror_outside(u64 shot) {
     ++mirrors;
-    if (!option(SET_SKIP_MIRROR) || (isfinite(LSV(shot + SHOT_WIDTH)[0]) && isfinite(LSV(shot + SHOT_HEIGHT)[1]))) return false;
+    if (isfinite(LSV(shot + SHOT_WIDTH)[0]) && isfinite(LSV(shot + SHOT_HEIGHT)[1])) return false;
     ++mirrors_left_out;
-    key_worked(SET_SKIP_MIRROR);
     return true;
 }
 

@@ -79,4 +79,4 @@ void render_layer(const GpuState *state, const LayerCall *call) {
     spares.save(call->address, call->slice, call->key, shape_of(image), frame_number, picture_make, [&](const Picture &spare) { layer_copy(image, call->slice, spare, true); });
 }
 
-bool gpu_layer_saved(u64 key) { return option(SET_STILL_LAMPS) && spares.saved(key); }
+bool gpu_layer_saved(u64 key) { return spares.saved(key); }

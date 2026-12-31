@@ -27,7 +27,7 @@ static const V none;
 
 static State states[STATES];
 static u32 states_used, states_lock;
-static bool merges, people;
+static bool merges;
 
 static u64 image(u64 at) { return (u64)game_image() + at; }
 
@@ -60,15 +60,14 @@ void early_depth_frame(void) {
     check();
     report();
     frame = frame % FRAMES + 1;
-    merges = option(SET_JOINED_DEPTH) && LS8(image(OPTIONS) + ASYNC_DEPTH) && !LS8(image(OPTIONS) + READ_BEFORE_NORMALS);
-    people = merges && option(SET_JOINED_PEOPLE);
+    merges = LS8(image(OPTIONS) + ASYNC_DEPTH) && !LS8(image(OPTIONS) + READ_BEFORE_NORMALS);
 }
 
-bool early_depth_people(void) { return people; }
+bool early_depth_people(void) { return merges; }
 
 void early_depth_pass(u32 pass, u32 view, bool scene, Thread *c) {
     bool ours = scene && merges && ((pass == DEPTH_PASS && view == DEPTH_VIEW) || ((pass == NORMAL_PASS || pass == COLOR_PASS) && view == MAIN_VIEW));
-    bool checked = main_camera(view) && !(scene && people);
+    bool checked = main_camera(view) && !(scene && merges);
     carried_of(c)->drawing = (u8)(FIGURE | (ours ? MERGED : 0) | (checked ? CHECKED : 0));
 }
 
@@ -104,7 +103,7 @@ static bool joins(u64 part, u64 mesh, u32 fade, u64 mark) {
     if (!choice || !(__atomic_load_n(choice, __ATOMIC_RELAXED) & JOINS)) return false;
     u64 before = __atomic_fetch_or(choice, mark, __ATOMIC_RELAXED);
     if (before & mark || mark == SHADED) return true;
-    if (key_did(SET_JOINED_DEPTH, mark == LEFT)) __atomic_fetch_add(&joined, 1, __ATOMIC_RELAXED);
+    if (mark == LEFT) __atomic_fetch_add(&joined, 1, __ATOMIC_RELAXED);
     if (before & (LEFT | WROTE)) __atomic_fetch_sub(mark == LEFT ? &wrote_alone : &left_alone, 1, __ATOMIC_RELAXED);
     else __atomic_fetch_add(mark == LEFT ? &left_alone : &wrote_alone, 1, __ATOMIC_RELAXED);
     return true;
@@ -115,7 +114,7 @@ static u8 mark_of(u64 mesh, u8 thing) {
     return thing == SCENERY ? 0 : flags & 0x20 ? 0x40 : (u8)((flags >> 8 & 0x40) ^ 0xC0);
 }
 
-static bool may_join(u8 drawing) { return drawing & MERGED && ((drawing & THING) == SCENERY || ((drawing & THING) == FIGURE && people)); }
+static bool may_join(u8 drawing) { return drawing & MERGED && ((drawing & THING) == SCENERY || (drawing & THING) == FIGURE); }
 
 static u64 trace_of(u32 pass) { return pass == DEPTH_PASS ? LEFT : pass == NORMAL_PASS ? WROTE : SHADED; }
 

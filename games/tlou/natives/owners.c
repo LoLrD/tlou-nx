@@ -12,7 +12,7 @@ typedef struct {
 
 _Static_assert(sizeof(Owner[2]) == sizeof((Thread){0}.kept), "a thread keeps an owner for each table");
 
-GuestFn f_0c68c90, f_0a76640, f_0a7d160_original, f_0a7d230_original, f_0a7d330_original, f_0a7e280_original;
+GuestFn f_0c68c90, f_0a76640, f_0a7d160_original, f_0a7d230_original, f_0a7d330_original;
 
 static bool crowded;
 static const V none;

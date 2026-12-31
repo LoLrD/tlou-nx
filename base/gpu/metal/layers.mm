@@ -56,4 +56,4 @@ void render_layer(const GpuState *state, const LayerCall *call) {
     }
 }
 
-bool gpu_layer_saved(u64 key) { return option(SET_STILL_LAMPS) && spares.saved(key); }
+bool gpu_layer_saved(u64 key) { return spares.saved(key); }

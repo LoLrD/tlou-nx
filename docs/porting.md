@@ -79,7 +79,7 @@ Archives are checked against the table in their own head, and movies of another 
 | `gpu_shader_apart` | buffers that shaders of one kind write in parts of their own, so that they need not wait for each other (`EXACT_WAITS`) |
 | `gpu_shader_lone` | shaders with barriers that were checked for one group at a time; the journal says when the game asks for more |
 | `gpu_shader_far` | shaders of depth quads that may turn out to change nothing |
-| `gpu_effect_step`, `gpu_effect_empty` | the shaders of an effect, and whether its constants say it changes nothing (`SKIP_EMPTY_EFFECTS`) |
+| `gpu_effect_step`, `gpu_effect_empty` | the shaders of an effect, and whether its constants say it changes nothing |
 
 A replaced function is `GUEST Ret f_<7 digits>(…)`.
 
