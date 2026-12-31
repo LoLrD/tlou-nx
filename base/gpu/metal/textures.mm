@@ -125,7 +125,6 @@ void load(Image *image) {
             [blit_encoder() copyFromBuffer:span.buffer sourceOffset:span.offset + slice * s sourceBytesPerRow:row sourceBytesPerImage:slice sourceSize:MTLSizeMake(width, height, surface.volume ? level.slices : 1)
                                  toTexture:image->texture destinationSlice:s destinationLevel:k destinationOrigin:MTLOriginMake(0, 0, 0) options:how];
     }
-    movie_picture_loaded(image->address);
     image->painted.all();
     image->print = image->filled ? 0 : fingerprint(image->address, image->bytes);
     image->order = ++work_order;

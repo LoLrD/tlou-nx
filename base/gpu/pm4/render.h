@@ -30,7 +30,6 @@ typedef struct {
 } Screen;
 
 u32 memory_writes(u64 at);
-void movie_picture_loaded(u64 address);
 
 enum { SKIN_MOVES = 3 };
 

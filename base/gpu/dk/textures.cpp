@@ -349,7 +349,6 @@ void load(Image *image) {
             }
         }
         barrier_wanted();
-        movie_picture_loaded(image->address);
     }
     if (!zero && !image->filled) blue_look(image);
     image->painted.all();
