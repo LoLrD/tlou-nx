@@ -8,7 +8,6 @@
 #include "../shader/effect.h"
 #include "../smooth/smooth.h"
 #include "between.h"
-#include "shafts.h"
 #include "smooth.h"
 #include "stretch.h"
 
@@ -226,7 +225,6 @@ void render_draw(const GpuState *state, const Draw *draw) {
     }
     moved_settle(registers, pass, stages[1]);
     for (const Bound &bound : bounds) layers_settle(bound);
-    shaft_before_draw(stages[1], bounds[1]);
     bool continues = pass_continues(pass, bounds);
     if (!continues) pass_begin(pass);
     bool sharp = !key_did(SET_PLAIN_SHADOWS, ways.shadows && pass.shadow());
@@ -278,11 +276,6 @@ void render_draw(const GpuState *state, const Draw *draw) {
     if (pass.depth.image && (pass.depth_write || pass.depth.clear || registers.depth_control.stencil_enable)) image_touch(pass.depth.image);
     for (const Bound &bound : bounds)
         for (Image *image : bound.written) image_touch(image);
-    if (const ShaftAgain *shaft = shaft_after_draw()) {
-        Stage stage = shaft->stage;
-        dispatch_send(state, stage, shaft->bound, shaft->groups, 0, 0);
-        shaft_counted_again();
-    }
 }
 
 void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
@@ -325,7 +318,6 @@ void render_dispatch(const GpuState *state, const u32 *groups, u64 arguments) {
     if (!groups && (indirect = guest_gpu(arguments, 12, false)) == DK_GPU_ADDR_INVALID) return void(++skipped[SKIP_KIND]);
     if (copy.size) guest_copying(copy.to, copy.from, copy.size);
     dispatch_send(state, stage, bound, groups, arguments, indirect);
-    shaft_counted(stage, bound, groups);
     if (tables) filled.add(fill.at, fill.size, fill.value);
     for (Image *image : bound.written) image_touch(image);
     if (gpu_shader_smooths(stage.shader->info.pgm_hash)) std::for_each(bound.written.begin(), bound.written.end(), scene_finished);
@@ -338,7 +330,6 @@ void render_present(const Screen *screen) {
     late.frame();
     shaders_frame();
     frame_end(screen);
-    shaft_frame();
     gpu_watch();
     calls_frame();
     static u64 every = option(SET_PRINT_EVERY);

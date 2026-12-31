@@ -205,7 +205,6 @@ Image *image_depth(const AmdGpu::Regs &registers, u32 width, u32 height);
 Shown image_screen(const Screen *screen);
 bool image_shows(Image *screen, const u32 *words, DkImageFormat format);
 u32 image_whole(Image *image);
-u32 image_layer(Image *image, u32 layer);
 DkImageView target_view(const Place &place, DkImageFormat format, u32 layer);
 void meta_register(u64 at);
 bool meta_clear(u64 at, u64 size, u32 value);

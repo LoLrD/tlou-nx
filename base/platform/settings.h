@@ -132,7 +132,6 @@ extern "C" {
     X(DEBUG, CROWD, NUMBER, "0", "Most passers-by at once, for games that can change it: 0 as many as the game wants, 45, 30") \
     X(DEBUG, FAR_DETAILS, NUMBER, "100", "How far small things are drawn in percent of the distance on the PS4, but nothing nearer than HIDE_BEYOND is hidden, for games that can change it: 100, 75, 50") \
     X(DEBUG, LATE_PEOPLE, SWITCH, "0", "Give passers-by further than 20 m a new pose in every second frame only, for games that can wait") \
-    X(DEBUG, SHAFT_DUMPS, NUMBER, "0", "Switch: how many bad shafts of light to keep in files beside this one, one good comes with them; the port finds them itself while the camera turns in such a shaft, 10 more take any shaft") \
     X(DEBUG, STOP_ON_INT, SWITCH, "1", "Stop after a failed check of the game") \
     X(DEBUG, HEARTBEAT_SECONDS, NUMBER, "5", "Seconds between reports on memory and threads") \
     X(DEBUG, PRINT_EVERY, NUMBER, "300", "Switch: frames between reports on the renderer") \
