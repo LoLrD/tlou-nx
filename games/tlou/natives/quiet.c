@@ -1,5 +1,4 @@
 #include "runtime.h"
-#include "../../../base/runtime/stopwatch.h"
 
 #include <arm_neon.h>
 #include <math.h>
@@ -60,11 +59,10 @@ static bool may_rest(const Rest *rest, u64 state) { return rest->quiet >= QUIET_
 
 static Ret run_or_rest(GuestFn *original, u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c) {
     V none = {0};
-    Rest *rest = option(SET_QUIET_EFFECTS) && *(const u32p *)rsi <= LONGEST ? rest_of(*(const u64p *)(rdi + EFFECT)) : NULL;
+    Rest *rest = *(const u32p *)rsi <= LONGEST ? rest_of(*(const u64p *)(rdi + EFFECT)) : NULL;
     if (rest && !bus_is_silent(rsi)) rest->quiet = 0, rest = NULL;
     if (!rest) return original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, none, none, none, none, none, none, none, none);
     if (!may_rest(rest, rdx)) return run_listening(rest, original, rdi, rsi, rdx, rcx, r8, r9, rsp, c);
-    key_worked(SET_QUIET_EFFECTS);
     u32 off = *(const u32p *)(rdx + LEFT_OUT);
     *(u32p *)(rdx + LEFT_OUT) = off | 1;
     Ret done = original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, none, none, none, none, none, none, none, none);
@@ -73,11 +71,9 @@ static Ret run_or_rest(GuestFn *original, u64 rdi, u64 rsi, u64 rdx, u64 rcx, u6
 }
 
 GUEST Ret f_0d8df80(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    WATCH(SET_QUIET_EFFECTS);
     return run_or_rest(f_0d8df80_original, rdi, rsi, rdx, rcx, r8, r9, rsp, c);
 }
 
 GUEST Ret f_0d8e750(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    WATCH(SET_QUIET_EFFECTS);
     return run_or_rest(f_0d8e750_original, rdi, rsi, rdx, rcx, r8, r9, rsp, c);
 }

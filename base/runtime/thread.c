@@ -1,12 +1,11 @@
 #include "long_frame.h"
 #include "stacks.h"
-#include "stopwatch.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 enum { DEFAULT_STACK = 1 << 20, SMALLEST_STACK = 64 << 10, TLS_AFTER = 256, DEFAULT_PRIORITY = 700 };
-enum { IDLE_LOOKS = 16, IDLE_NS = 1000000 };
+enum { IDLE_LOOKS = 16, IDLE_NS = 1000000, LOOK_NS = 3000 };
 enum { KIND_ERRORCHECK = 1, KIND_RECURSIVE = 2, KIND_NORMAL = 3, KIND_ADAPTIVE = 4 };
 
 typedef struct {
@@ -311,11 +310,10 @@ static bool take_for(u32 *word, u64 ns) {
     return true;
 }
 
-static bool taken_while_looking(u32 *word, u64 ns) {
-    if (!ns) return false;
-    for (u64 end = host_now() + ns; host_now() < end;) {
+static bool taken_while_looking(u32 *word) {
+    for (u64 end = host_now() + LOOK_NS; host_now() < end;) {
         u32 seen = 0;
-        if (!__atomic_load_n(word, __ATOMIC_RELAXED) && __atomic_compare_exchange_n(word, &seen, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return key_worked(SET_LOCK_LOOKS_NS), true;
+        if (!__atomic_load_n(word, __ATOMIC_RELAXED) && __atomic_compare_exchange_n(word, &seen, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return true;
         __asm__ volatile("yield");
     }
     return false;
@@ -324,7 +322,7 @@ static bool taken_while_looking(u32 *word, u64 ns) {
 static void lock_take_looking(u32 *word) {
     u32 seen = 0;
     if (__atomic_compare_exchange_n(word, &seen, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) return;
-    if (!taken_while_looking(word, option(SET_LOCK_LOOKS_NS))) lock_take(word);
+    if (!taken_while_looking(word)) lock_take(word);
 }
 
 static i32 mutex_lock(Mutex **slot, u64 ns, bool try) {

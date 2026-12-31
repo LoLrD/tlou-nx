@@ -1,11 +1,9 @@
 #include "runtime.h"
-#include "../../../base/runtime/stopwatch.h"
 
 enum { EFFECTS = 0x1BC6C20, EFFECT_COUNT = 5, GROUPS = 0x1BC6BC0, GROUP_COUNT = 0x1BC6C14, GROUP_SIZE = 0x28 };
 enum { VOICES = 0x1BC6E48, VOICE_COUNT = 0x1BC6E40, VOICE_SIZE = 0xB0, CHANGED = 0x98, PLAYER = 0xA0 };
 enum { DEGREE = 0x11B24C8, PLACE_ROUND = 0x1000, ROUND = 0x168, SPEAKER = 0x80000000, LOW_SPEAKER = 0x80000006 };
 
-GuestFn f_0d32c60_original;
 GuestFn f_0d2fa00, f_0d2fa70, f_0d695d0, f_0d2fae0, f_0d24160, f_0d2fb10, f_0d31d20, f_0d31850;
 
 static void place_voice(u64 voice, u64 rsp, Thread *c) {
@@ -44,9 +42,6 @@ static void groups_serve(u64 image, u64 rsp, Thread *c) {
 }
 
 GUEST Ret f_0d32c60(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    WATCH(SET_CHANGED_VOICES);
-    if (!option(SET_CHANGED_VOICES)) return f_0d32c60_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
-    key_worked(SET_CHANGED_VOICES);
     u64 image = (u64)game_image(), stack = rsp - 0x90;
     for (u32 k = 0; k < *(const u32p *)(image + VOICE_COUNT); ++k) *(u8 *)(*(const u64p *)(image + VOICES) + (u64)k * VOICE_SIZE + CHANGED) = 0;
     groups_serve(image, stack, c);

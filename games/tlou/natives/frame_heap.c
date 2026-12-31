@@ -1,5 +1,4 @@
 #include "runtime.h"
-#include "../../../base/runtime/stopwatch.h"
 
 enum { OWNERS = 7, SHARED = 6, PATIENCE = 10000, PAGE_SIZE = 0x28 };
 
@@ -101,14 +100,13 @@ GUEST Ret f_0c7aec0(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp,
 }
 
 GUEST Ret f_0c7b280(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    WATCH(SET_QUICK_HEAP);
     u64 worker = f_0c69540(0, 0, 0, 0, 0, 0, rsp - 16, c, x0, x1, x2, x3, x4, x5, x6, x7).rax;
     if (worker >= SHARED) return f_0c7b280_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     FrameHeap *heap = (FrameHeap *)rdi;
     Owner *owner = &heap->owners[worker];
     u64 page = *(const u64 *)(heap->core + PAGE_SIZE);
-    u64 piece = option(SET_QUICK_HEAP) ? owner_cut_piece(owner, page, (u32)rsi, (u32)rdx) : 0;
-    if (piece) return key_worked(SET_QUICK_HEAP), (Ret){.rax = piece};
+    u64 piece = owner_cut_piece(owner, page, (u32)rsi, (u32)rdx);
+    if (piece) return (Ret){.rax = piece};
     owner_take(owner, c);
     Ret done = {.rax = owner_give_piece(owner, page, (u32)rsi, (u32)rdx)};
     if (!done.rax) done = f_0c7b280_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);

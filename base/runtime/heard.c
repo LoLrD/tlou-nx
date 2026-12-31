@@ -1,10 +1,9 @@
 #include "heard.h"
-#include "worked.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-enum { ROWS = 4096, PRINTED = 32, LAPS = 3 };
+enum { ROWS = 4096, PRINTED = 32, LAPS = 3, ROOM = 32 << 20 };
 
 static Heard *rows[ROWS];
 static u8 *rooms;
@@ -47,11 +46,10 @@ static Heard *empty_at(u64 at, u64 room) {
 }
 
 static void rooms_open(void) {
-    u64 size = option(SET_SOUND_KEPT_MB) << 20;
-    rooms = malloc(size);
+    rooms = malloc(ROOM);
     if (!rooms) return;
-    rooms_size = size;
-    empty_at(0, size);
+    rooms_size = ROOM;
+    empty_at(0, ROOM);
 }
 
 static bool stays(Heard *heard) {
@@ -87,11 +85,9 @@ static Heard *room_take(u64 room) {
 }
 
 Heard *heard_find(const HeardKey *key) {
-    if (!option(SET_SOUND_KEPT_MB)) return NULL;
     u64 print = print_of(key);
     for (Heard *heard = *row_of(print); heard; heard = heard->next) {
         if (heard->print != print || !same(heard, key)) continue;
-        key_worked(SET_SOUND_KEPT_MB);
         heard->again = true;
         ++heard->users;
         ++pieces_found;
@@ -102,7 +98,6 @@ Heard *heard_find(const HeardKey *key) {
 }
 
 Heard *heard_new(const HeardKey *key, u32 sound_size) {
-    if (!option(SET_SOUND_KEPT_MB)) return NULL;
     ++pieces_missed;
     missed_work += sound_size;
     Heard *heard = room_take(room_of(key->size, sound_size));

@@ -45,12 +45,8 @@ extern "C" {
     X(SYSTEM, FAST_COMPUTE, SWITCH, "1", "Switch: read the buffers of compute shaders sixteen bytes at a time and split their groups") \
     X(SYSTEM, SHADERS_KEPT, NUMBER, "3000", "Switch: with more shaders than this in memory those unused for shaders_idle frames leave it, the oldest first, 0 keeps them all") \
     X(SYSTEM, FAST_SOUND, SWITCH, "1", "Decode the sound of the game with vector instructions, one sample in ten thousand differs by one") \
-    X(SYSTEM, LOCK_LOOKS_NS, NUMBER, "3000", "How long a thread looks at a busy lock before it sleeps, for the locks the game asks to look first, 0 sleeps at once") \
     X(SYSTEM, IDLE_SLEEP, SWITCH, "1", "Let the threads of the game sleep until there is work instead of looking for it again and again, for games that say when it comes") \
-    X(SYSTEM, SOUND_KEPT_MB, NUMBER, "32", "Decoded sound kept for the next time the game plays the same, 0 decodes everything again") \
     X(SYSTEM, READY_SOUNDS, SWITCH, "1", "Take the background of a place already decoded from ready-sounds.bin in the folder of the game, when it is there") \
-    X(SYSTEM, KEEP_OWNERS, SWITCH, "1", "Keep whom a job works for beside the job instead of in a table all threads lock, for games that keep such a table") \
-    X(SYSTEM, QUICK_HEAP, SWITCH, "1", "Take memory that lives for one frame without a lock, for games where every worker has a block of its own") \
     X(SYSTEM, FAST_MOVIES, SWITCH, "1", "Switch: the video unit plays the movies, off leaves them to the processor") \
     X(SYSTEM, SMOOTH_MOVIES, SWITCH, "1", "Keep the step of a movie even and catch up with its sound where little moves, for games that choose its pictures by the sound") \
     X(SYSTEM, SHADERS_IDLE, NUMBER, "1800", "Switch: how many frames a shader is unused before it may leave memory") \
@@ -72,15 +68,10 @@ extern "C" {
     X(SYSTEM, STEADY_CLOTH, SWITCH, "1", "Move cloth and hair by an even time so that they do not tremble while the length of a frame wavers, for games that split it into steps") \
     X(SYSTEM, WHOLE_SCENES, SWITCH, "1", "Let a script that starts a new animation in a long frame not take the end of the old one for the end of the new, for games that take a frame for a sixtieth of a second") \
     X(SYSTEM, ROOFED_WEATHER, SWITCH, "1", "Tell drifting snow and splashes of rain where the roofs are, with fast_constants, for games that forget to and let them come and go with a turn of the camera") \
-    X(SYSTEM, LATE_MUFFLING, SWITCH, "1", "Ask in every second frame only which walls muffle the sounds, for games that ask in every one") \
-    X(SYSTEM, LIGHT_GATE, SWITCH, "1", "Ask who holds the lock of the processes without taking it and let others run while it is busy, for games that spin at it") \
     X(SYSTEM, LATE_WRITE_BACK, SWITCH, "1", "Return old pictures to the game's memory over the next frames instead of stopping the GPU") \
     X(SYSTEM, ANSWER_PICTURES, SWITCH, "1", "Give the game what the GPU draws into a picture of one pixel, for games that read such a picture with the processor") \
     X(SYSTEM, FAR_ROOFS, SWITCH, "1", "Let what is longer than 20 meters cast the shadow of the sun up to the distance of the PS4 when the rest ends near, off lets the sun shine through the roofs behind that end") \
     X(SYSTEM, CONTROLLER_SPEAKER, SWITCH, "0", "Tell the game that the controller has a speaker, off brings the sounds meant for it to the main output") \
-    X(SYSTEM, FAST_PITCH, SWITCH, "1", "Change the pitch of a sound with vector instructions and copy the sounds that keep their own, the samples are the same") \
-    X(SYSTEM, CHANGED_VOICES, SWITCH, "1", "Look only at the voices something changed in, not at every voice the game may have") \
-    X(SYSTEM, QUIET_EFFECTS, SWITCH, "1", "Let a sound effect rest while it hears silence and its own echo has faded") \
     X(SYSTEM, LONG_BLOCKS, SWITCH, "1", "Mix the sound 512 samples at a time instead of 256, half as many rounds with the same delay, for games that can change it; needs a restart") \
     X(SYSTEM, LAZY_PICTURES, SWITCH, "1", "Switch: leave the memory below a picture alone until the game or the GPU writes to it") \
     X(SYSTEM, SQUEEZE_TARGETS, SWITCH, "1", "Switch: let the GPU keep the colour pictures the game draws into compressed, turn it off if the picture has spots or squares") \

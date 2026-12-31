@@ -1,5 +1,4 @@
 #include "runtime.h"
-#include "../../../base/runtime/stopwatch.h"
 
 enum { OWNER = 0x10, INSIDE = 0x20, FRAME = 16, ROWS = 16, REPORT_ASKED = 1 << 17 };
 
@@ -24,28 +23,24 @@ static void count(const Thread *c) {
 
 static void wait_empty(u64 lock, Thread *c) {
     const u64 *inside = (const u64 *)(lock + INSIDE);
-    if (!option(SET_LIGHT_GATE) || !__atomic_load_n(inside, __ATOMIC_RELAXED)) return;
+    if (!__atomic_load_n(inside, __ATOMIC_RELAXED)) return;
     __atomic_fetch_add(&waited, 1, __ATOMIC_RELAXED);
     while (__atomic_load_n(inside, __ATOMIC_RELAXED)) guest_pause(c);
 }
 
 GUEST Ret f_0c6d4b0(u64 lock, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    WATCH(SET_LIGHT_GATE);
-    u64 job = option(SET_LIGHT_GATE) ? job_now(rsp, c) : ~0ull;
+    u64 job = job_now(rsp, c);
     if ((i64)job < 0) return f_0c6d4b0_original(lock, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     count(c);
-    key_worked(SET_LIGHT_GATE);
     return (Ret){.rax = __atomic_load_n((const u64 *)(lock + OWNER), __ATOMIC_ACQUIRE) == job};
 }
 
 GUEST Ret f_0c6d220(u64 lock, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    WATCH(SET_LIGHT_GATE);
     wait_empty(lock, c);
     return f_0c6d220_original(lock, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }
 
 GUEST Ret f_0c6d1b0(u64 lock, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    WATCH(SET_LIGHT_GATE);
     wait_empty(lock, c);
     return f_0c6d1b0_original(lock, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }
