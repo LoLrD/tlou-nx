@@ -9,7 +9,6 @@ enum { PEOPLE = 256, FIGURES_KEPT = 48, FORGOTTEN = 16, VIEWS = 8, SURE = 3, SCE
 enum { SPOTS = 32768, PART_SURE = 12, SURE_BITS = 15, FRAME_AT = 4, FRAMES = 0xFFFFF, NAME_AT = 24 };
 enum { DRAWS = 0x148, LOOKS = 0x20, LOOK_ROWS = 0x18, LOOK_SIZE = 0x210, LOOK_FIGURES = 0x205, FIGURE_ROW = 0x20, FIGURE_THERE = 0x10 };
 enum { GRID_WIDE = 8, GRID_TALL = 5 };
-enum { PERSON_PARTS = 5, WORTH_STAYING = 12, WORTH_GOING_ON = 8, WARM = 20, FIRST_WINDOW = 8, WINDOW = 32, REST_LEAST = 30, REST_MOST = 240 };
 enum { STATES = 0x90, STATE_KIND = 0x10, KIND_NAME = 0x18 };
 enum { SHOT_LENS = 0xC0, SHOT_DEPTH = 0xE0, SHOT_TO_PICTURE = 0x100, SHOT_EYE = 0x240, LISTENING = 0x178C858 };
 
@@ -43,14 +42,6 @@ static struct {
     FarDepth far;
 } known;
 static u64 whys[WHYS], asked, covered, off_scene, off_listening, blind, ages, things_asked, things_covered;
-
-static struct {
-    V eye, ahead;
-    u64 saved, slept;
-    u32 from, until, least, settings;
-    bool asleep;
-} rest;
-static const float WENT = 3, TURNED = 0.87f;
 
 static float dot3(V a, V b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
@@ -237,39 +228,6 @@ static const View *view_kept(u64 number, u32 frame) {
     return view->frame == (u32)number && frame - view->frame < VIEWS ? view : NULL;
 }
 
-bool walls_awake(void) { return !rest.asleep; }
-
-static u64 saved_parts(void) { return parts_covered + PERSON_PARTS * covered + things_covered; }
-
-static void rest_wake(u32 frame) { rest.asleep = false, rest.from = frame + WARM, rest.until = rest.from + FIRST_WINDOW, rest.least = WORTH_STAYING; }
-
-static void rest_sleep(const View *now, u32 frame) { rest.asleep = true, rest.from = frame, rest.eye = now->eye, rest.ahead = now->rows[3]; }
-
-static bool view_changed(const View *now) {
-    V way = now->eye - rest.eye;
-    return dot3(way, way) > WENT * WENT || dot3(now->rows[3], rest.ahead) < TURNED;
-}
-
-static bool settings_changed(void) {
-    u32 before = rest.settings;
-    rest.settings = 1 | (u32)option(SET_COVERED_RESTS) << 1 | (u32)option(SET_SKIP_COVERED_WORLD) << 2 | (u32)option(SET_SKIP_COVERED_THINGS) << 3;
-    return rest.settings != before;
-}
-
-static void rest_step(const View *now, u32 frame) {
-    u32 slept = frame - rest.from;
-    rest.slept += rest.asleep;
-    if (settings_changed()) return rest_wake(frame);
-    if (rest.asleep) {
-        if (slept >= REST_MOST || (slept >= REST_LEAST && view_changed(now))) rest_wake(frame);
-        return;
-    }
-    if (frame == rest.from) rest.saved = saved_parts();
-    if (frame < rest.until || !option(SET_COVERED_RESTS)) return;
-    if (saved_parts() - rest.saved < (u64)rest.least * (rest.until - rest.from)) return rest_sleep(now, frame);
-    rest.from = frame, rest.until = frame + WINDOW, rest.least = WORTH_GOING_ON, rest.saved = saved_parts();
-}
-
 static bool walls_off(void) {
     bool scene = scripted && clock - __atomic_load_n(&scripted, __ATOMIC_RELAXED) <= SCENE_LASTS, listening = LS8((u64)game_image() + LISTENING);
     off_scene += scene, off_listening += listening;
@@ -291,7 +249,6 @@ static void report_depth(const View *view, const FarDepth *far) {
 
 static void report(u32 frame) {
     if (frame % REPORT_FRAMES || !(asked | parts_asked)) return;
-    if (rest.slept) say("behind walls: the search rested in %llu of %u frames", rest.slept, frame);
     if (things_asked) say("behind walls: %llu of %llu still things left out of the picture", things_covered, things_asked);
     if (parts_asked) say("behind walls: %llu of %llu parts of the world left out of the picture", parts_covered, parts_asked);
     say("behind walls: %llu of %llu passers-by left out of the picture, the depth is %.1f frames old, %llu frames without it, %llu frames off for a scene and %llu for listening", covered, asked, asked ? (double)ages / (double)asked : 0, blind, off_scene, off_listening);
@@ -302,16 +259,12 @@ static void report(u32 frame) {
 void walls_look(u64 shot, u32 frame) {
     __atomic_store_n(&clock, frame, __ATOMIC_RELAXED);
     known.then = known.steady = NULL;
-    if (!option(SET_SKIP_COVERED)) {
-        rest.settings = 0;
-        return;
-    }
+    if (!option(SET_SKIP_COVERED)) return;
     FarDepth far = {0};
     views[frame % VIEWS] = view_of(shot, frame);
-    rest_step(&views[frame % VIEWS], frame);
-    const View *seen = walls_awake() && depth_found(&far) ? view_kept(far.number, frame) : NULL, *then = walls_off() ? NULL : seen;
+    const View *seen = depth_found(&far) ? view_kept(far.number, frame) : NULL, *then = walls_off() ? NULL : seen;
     known.now = &views[frame % VIEWS], known.far = far, known.then = option(SET_SKIP_COVERED_WORLD) ? seen : NULL, known.steady = then;
-    blind += !then && walls_awake();
+    blind += !then;
     lock_take(&people_lock);
     for (u32 k = 0; k < PEOPLE; ++k) {
         Person *person = &people[k];

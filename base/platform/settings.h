@@ -86,7 +86,6 @@ extern "C" {
     X(SYSTEM, SKIP_COVERED, SWITCH, "1", "Leave the passers-by a wall covers out of the picture, with skip_unseen, for games that draw them behind walls") \
     X(SYSTEM, SKIP_COVERED_WORLD, SWITCH, "1", "Leave the parts of the world a wall covers out of the picture, with skip_covered") \
     X(SYSTEM, SKIP_COVERED_THINGS, SWITCH, "1", "Leave the things that stand still behind a wall out of the picture, with skip_covered, a thing that moves is drawn") \
-    X(SYSTEM, COVERED_RESTS, SWITCH, "1", "Let the search for what a wall covers rest while it finds little, until the camera goes elsewhere, with skip_covered") \
     X(SYSTEM, FAST_JOINTS, SWITCH, "1", "Turn the joints of people into places with a function of our own, the numbers are the same") \
     X(SYSTEM, STEADY_CLOTH, SWITCH, "1", "Move cloth and hair by an even time so that they do not tremble while the length of a frame wavers, for games that split it into steps") \
     X(SYSTEM, WHOLE_SCENES, SWITCH, "0", "Let the scripts end a scene one frame early at 30 frames and below as they do at 60, for games that take a frame for a sixtieth of a second and lose what comes after the scene") \

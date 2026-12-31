@@ -195,8 +195,7 @@ static void cover_things(u64 figures) {
         if (!slot->mesh || frame - slot->moved < MOVER_WAITS) continue;
         if (slot->looked + 1 != frame) slot->sure = 0;
         slot->looked = frame;
-        if (!walls_awake()) slot->sure = 0;
-        else if (like_a_person(slot->mesh) || mesh_moves(slot->mesh)) slot->moved = frame, slot->sure = 0;
+        if (like_a_person(slot->mesh) || mesh_moves(slot->mesh)) slot->moved = frame, slot->sure = 0;
         else if (key_did(SET_SKIP_COVERED_THINGS, walls_thing(box_at(slot->mesh + AXES, slot->mesh + WHOLE_BOX), &slot->sure))) slot->covered = frame;
     }
 }

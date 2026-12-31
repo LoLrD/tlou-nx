@@ -198,7 +198,7 @@ GUEST Ret f_0b311a0(u64 commands, u64 label, u64 value, u64 rcx, u64 r8, u64 r9,
 }
 
 static void far_mark(u64 commands, u64 rsp, Thread *c) {
-    if (option(SET_SKIP_COVERED) && option(SET_SKIP_UNSEEN) && walls_awake()) f_0b311a0_original(commands, (u64)&gpu_far_mark, unseen_frame(), 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none);
+    if (option(SET_SKIP_COVERED) && option(SET_SKIP_UNSEEN)) f_0b311a0_original(commands, (u64)&gpu_far_mark, unseen_frame(), 0, 0, 0, rsp, c, none, none, none, none, none, none, none, none);
 }
 
 GUEST Ret f_0b2ecb0(u64 commands, u64 label, u64 value, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
