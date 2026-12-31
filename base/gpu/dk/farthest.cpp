@@ -34,6 +34,7 @@ bool ready(void) {
 
 void copy_out(u32 columns, u32 rows) {
     DkGpuAddr to = room.gpu + farthest.place();
+    gpu_stamp(PAINT_FARTHEST_COPY, 0, columns, rows);
     put([=](DkCmdBuf list) {
         DkImageView view;
         dkImageViewDefaults(&view, &small);
