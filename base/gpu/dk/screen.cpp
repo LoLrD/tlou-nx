@@ -134,7 +134,7 @@ bool stretches(const Image *image, const Screen *screen) {
 
 u32 refreshes_held(void) {
     u32 limit = (u32)option(SET_FRAME_LIMIT);
-    return option(SET_SCREEN_LEADS) && limit && limit < REFRESH_RATE ? std::min(REFRESH_RATE / limit, HELD_MOST) : 1;
+    return limit && limit < REFRESH_RATE ? std::min(REFRESH_RATE / limit, HELD_MOST) : 1;
 }
 
 void present(u32 width, u32 height) {

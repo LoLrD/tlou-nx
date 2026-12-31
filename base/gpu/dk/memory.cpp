@@ -26,7 +26,7 @@ namespace {
 constexpr u32 COMMAND_ROOM = 512 << 10, ARENA = 4 << 20, IMAGE_BLOCK = 32 << 20, EMPTY_BLOCKS = 2, DESCRIPTORS = 1 << 16, SAMPLERS = 2048;
 constexpr u8 MAPPED = 1, MAPPED_UNCACHED = 2;
 constexpr u32 PUT_WORDS = 36, PAUSE = 7, QUEUE_ROOM = 2 << 20, QUEUE_JOBS = 2048;
-constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, STILL = 1u << 31, LEAST_ROOM = 16, AGAIN_AREA = 64 << 20, AGAIN_SHOWN = 6, BOUNDLESS = 1 << 20;
+constexpr u64 WINDOW = 8ull << 30, REACH = 8ull << 30, CACHE_PAGE = 4096, STILL = 1u << 31, LEAST_ROOM = 16, BATCH_NS = 1000000, BATCHES_AHEAD = 3, AGAIN_AREA = 64 << 20, AGAIN_SHOWN = 6, BOUNDLESS = 1 << 20;
 
 struct Label {
     u64 at, value, event;
@@ -493,9 +493,8 @@ void render_submit(void) {
 
 void render_job(void) { ++flush_round; }
 void render_pace(void) {
-    static const u64 ahead = option(SET_BATCHES_AHEAD);
-    if (!current || host_now() - batch_began <= option(SET_BATCH_MS) * 1000000) return;
-    if (!ahead || batch_number - 1 - batch_done() < ahead) render_submit();
+    if (!current || host_now() - batch_began <= BATCH_NS) return;
+    if (batch_number - 1 - batch_done() < BATCHES_AHEAD) render_submit();
 }
 
 void render_drain(void) {
@@ -862,7 +861,7 @@ bool render_start(void) {
     ways_read();
     lists_known = lists_check();
     say(lists_known ? "deko3d: command lists reuse their memory" : "deko3d: command lists have another layout and lose their memory");
-    stream_start(option(SET_RENDER_THREADS) > 1, calls_start());
+    stream_start(calls_start());
     SwitchSpace space = switch_game_space();
     space_base = space.base;
     if (u32 problem = system_window_reserve(device, WINDOW + REACH, &space_gpu)) stop("no GPU addresses for the game's memory: %#x", problem);

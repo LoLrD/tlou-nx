@@ -49,7 +49,7 @@ static float steady(u64 cloth, float took) {
 GUEST Ret f_08f15f0(u64 cloth, u64 time, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     float took = LV(time)[0];
     V same = LV(time);
-    if (option(SET_STEADY_CLOTH) && took > 0.001f) {
+    if (took > 0.001f) {
         float now = steady(cloth, took);
         same = (V){now, now, now, now};
         time = (u64)&same;

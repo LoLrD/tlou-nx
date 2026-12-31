@@ -639,7 +639,7 @@ void refresh(Image *image, Access access) {
         image->seen = work_order;
         if (newest && (!image->on_gpu || whole)) {
             if (newest->order > image->filled) image->filled = 0;
-            if (key_did(SET_SKIP_FILLED_COPIES, ways.filled && image->filled && newest->stale)) leave_out(newest, image);
+            if (image->filled && newest->stale) leave_out(newest, image);
             else store(newest, " is read as " + look_of(image));
             return load(image);
         }
@@ -651,7 +651,7 @@ void refresh(Image *image, Access access) {
     if (image->checked == frame_number) return;
     image->checked = frame_number;
     if (image->crossed) {
-        bool replaced = ways.cleared && (access != READ || image->order > image->crossed_after);
+        bool replaced = access != READ || image->order > image->crossed_after;
         if (replaced && batch_done() < image->crossed) return;
         image->crossed = 0;
         if (replaced) return void(image->print = fingerprint(image->address, image->bytes));
@@ -1131,7 +1131,7 @@ Place image_color(const AmdGpu::ColorBuffer &target, u32 width, u32 height) {
     if (!place.image) return place;
     bool clean = starts_clean(target, place.image);
     if (clean) place.image->owed = 0;
-    if (clean && ways.cleared && place.image->stale && place.image->surface.width <= width && place.image->surface.height <= height) image_restart(place.image);
+    if (clean && place.image->stale && place.image->surface.width <= width && place.image->surface.height <= height) image_restart(place.image);
     else refresh(place.image, WRITE);
     return place;
 }
@@ -1227,7 +1227,7 @@ void image_touch(Image *image) {
 
 void image_answer(Image *image) {
     const Surface &surface = image->surface;
-    if (!option(SET_ANSWER_PICTURES) || !surface_is_point(&surface) || !can_store(image)) return;
+    if (!surface_is_point(&surface) || !can_store(image)) return;
     DkGpuAddr to = guest_gpu(image->address, surface.bits / 8, true);
     if (to == DK_GPU_ADDR_INVALID) return;
     image_read(image);

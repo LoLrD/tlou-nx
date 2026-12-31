@@ -20,10 +20,7 @@ typedef struct {
 GuestFn f_0a87010_original, f_0abcc40_original, f_0ac4390_original, f_0b32df0_original;
 GuestFn f_09b1f00, f_0abc160, f_0abc2a0, f_0b28560, f_0b30340, f_0b305b0, f_0b30710, f_0b309c0, f_0b31ad0, f_0b327b0, f_0b43be0, f_0b8b730, f_0b8b920, f_0c81270, f_0e08d30;
 
-static struct {
-    u32 height;
-    bool sharp;
-} shown;
+static u32 shown_height;
 static u64 post_commands;
 static bool movie, again;
 
@@ -35,14 +32,13 @@ static u32 scene_height(void) {
     return heights[k];
 }
 
-static u32 screen_height(void) { return shown.sharp ? SHARP_HEIGHT : shown.height; }
 static u32 width_of(u32 height) { return height * 16 / 9; }
 
 void scene_again(void) { again = true; }
 
 void scene_screen(u64 *width, u64 *height) {
-    *height = screen_height();
-    *width = width_of(screen_height());
+    *height = SHARP_HEIGHT;
+    *width = width_of(SHARP_HEIGHT);
 }
 
 static Ret call(Caller at, GuestFn *function, u64 a, u64 b, u64 c, u64 d, u64 e) {
@@ -57,8 +53,7 @@ GUEST Ret f_0ab0600(u64 screen, u64 mode, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 
     u64 whole_width, whole_height;
     u32 height = scene_height(), width = width_of(height);
     blur_return();
-    shown.height = height;
-    shown.sharp = option(SET_SHARP_SIGNS);
+    shown_height = height;
     scene_screen(&whole_width, &whole_height);
     *(u32p *)(screen + SCREEN_SIZE) = (u32)whole_width;
     *(u32p *)(screen + SCREEN_SIZE + 4) = (u32)whole_height;
@@ -78,7 +73,7 @@ static void last_frame_wait(Caller at) {
 }
 
 GUEST Ret f_0a87010(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
-    if (again || scene_height() != shown.height || option(SET_SHARP_SIGNS) != shown.sharp) {
+    if (again || scene_height() != shown_height) {
         again = false;
         last_frame_wait((Caller){rsp, c});
         *(u32p *)((u64)game_image() + MODE_SEEN) = ~0u;
@@ -152,9 +147,9 @@ static void stretch(Caller at, u64 commands, u32 from) {
 
 GUEST Ret f_08d01b0(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     Caller at = {rsp, c};
-    bool same = shown.height == SHARP_HEIGHT, smooths = option(SET_ANTIALIASING);
-    *((u8 *)game_image() + OPTIONS + SMOOTH_AT_THE_END) = smooths && !shown.sharp;
-    if (movie || !shown.sharp || (same && !smooths)) {
+    bool same = shown_height == SHARP_HEIGHT, smooths = option(SET_ANTIALIASING);
+    *((u8 *)game_image() + OPTIONS + SMOOTH_AT_THE_END) = false;
+    if (movie || (same && !smooths)) {
         last_pass(at, f_0b8b920, post_commands, movie ? MOVIE : SCENE, SCREEN_SURFACES, *(const u64p *)part_of(WHOLE, SURFACES));
     } else {
         if (smooths) last_pass(at, f_0b8b730, post_commands, SCENE, SCREEN_WRITABLE, part_of(same ? WHOLE : SMOOTH, WRITABLE));

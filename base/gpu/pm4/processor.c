@@ -180,7 +180,7 @@ static bool satisfied(u32 function, u32 value, u32 reference) {
 
 static bool store_copy(u32 source, u32 target, const u32 *body) {
     u32 place = body[target == 1 ? 3 : 1], size = body[5] & 0x1FFFFF;
-    if (!rendering || size != 4 || place > GLOBAL_STORE - 4 || !option(SET_STORE_COUNTERS)) return false;
+    if (!rendering || size != 4 || place > GLOBAL_STORE - 4) return false;
     if (target == 1 && source == 2) render_store_set(place, body[1]);
     else if (source == 1 && target == 0) render_store_get(pair(body + 3), place);
     else return false;
@@ -189,7 +189,7 @@ static bool store_copy(u32 source, u32 target, const u32 *body) {
 
 static bool samples_count(u32 event, const u32 *body) {
     if (event == EVENT_SAMPLES_CONTROL) return true;
-    if (event != EVENT_SAMPLES_DUMP || !rendering || !option(SET_COUNT_PIXELS)) return false;
+    if (event != EVENT_SAMPLES_DUMP || !rendering) return false;
     u64 at = pair(body + 1) & 0xFFFFFFFFFFF8;
     promise(at, LABEL_SAMPLES, 0);
     render_samples(at);

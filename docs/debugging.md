@@ -244,8 +244,8 @@ image layout, waits and memory are different, so an error there shows only on th
   and a table that is whole is never measured again. The settings of the player are changed in memory only, the file of settings stays as it was. `KEY=ms/calls/worked` at the end of a step tells
   how long the functions of a switch took in a frame, how often they were called and how often the faster way was taken. The table is not judged by
   the port. In a function `WATCH(SET_KEY)` puts the stopwatch on it, `key_worked(SET_KEY)` counts, both cost nothing while no table is measured.
-- `measure_code = "fast_sound"` beside `measure` compares a switch that is read only at the start. Start the game four times, the port
-  turns the switch off and on by turns, keeps the starts in `measure-<place>-FAST_SOUND.txt` and writes the answer after the fourth.
+- `measure_code = "uncached_memory"` beside `measure` compares a switch that is read only at the start. Start the game four times, the port
+  turns the switch off and on by turns, keeps the starts in `measure-<place>-UNCACHED_MEMORY.txt` and writes the answer after the fourth.
   Delete this file to measure again.
 - On the Mac: `tools/mac/profile.sh gpu_main 2 30` while the game runs.
 

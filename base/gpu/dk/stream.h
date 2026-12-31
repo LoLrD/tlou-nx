@@ -19,7 +19,7 @@ struct StreamCounts {
 void *stream_room(u32 size);
 void stream_publish(void);
 void stream_flush(void);
-void stream_start(bool second_thread, void (*after_call)(DkCmdBuf commands, u32 number));
+void stream_start(void (*after_call)(DkCmdBuf commands, u32 number));
 void stream_target(DkCmdBuf commands);
 StreamCounts stream_counts(void);
 

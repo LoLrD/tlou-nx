@@ -76,7 +76,7 @@ GUEST Ret f_083dfd0(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp,
     u32p *wanted = (u32p *)(rdi + WANTED);
     i32 shown = (i32)*(const u32p *)(rdi + SHOWN), behind = (i32)*wanted - shown;
     float rate = *(const float *)(rdi + RATE);
-    if (shown && option(SET_SMOOTH_MOVIES)) step_hold(shown, wanted, rate);
+    if (shown) step_hold(shown, wanted, rate);
     Ret done = f_083dfd0_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     if (!shown && told.pictures) steps_print();
     if (!shown) return latest = earliest = 0, done;

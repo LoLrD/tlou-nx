@@ -60,7 +60,6 @@ void host_start(void) {
     svcGetInfo(&mask, InfoType_CoreMask, CUR_PROCESS_HANDLE, 0);
     svcGetInfo(&program, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0);
     core_count = (uint32_t)__builtin_popcountll(mask);
-    if (option(SET_CORES)) core_count = (uint32_t)option(SET_CORES);
     char text[640];
     int length = snprintf(text, sizeof text, "process memory %llu MB, used %llu MB, cores %#llx, %u for the game, program %016llx\n", (unsigned long long)total >> 20, (unsigned long long)used >> 20, (unsigned long long)mask, core_count, (unsigned long long)program);
     switch_memory_describe(text + length, sizeof text - (size_t)length - 1);

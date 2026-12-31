@@ -67,12 +67,12 @@ static void rate_tell(u64 now) {
 }
 
 static u64 refresh_next(u64 before) {
-    if (option(SET_SCREEN_LEADS) && host_refresh_wait()) {
+    if (host_refresh_wait()) {
         u64 now = host_now();
         rate_tell(now);
         return now;
     }
-    u64 next = before + (option(SET_SCREEN_LEADS) ? host_refresh_length() : REFRESH_NS), now = host_now();
+    u64 next = before + host_refresh_length(), now = host_now();
     if (next <= now) return now;
     host_sleep(next - now);
     return next;

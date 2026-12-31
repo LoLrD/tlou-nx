@@ -25,8 +25,6 @@ const u32 measure_place_count = sizeof measure_places / sizeof *measure_places;
 
 const MeasuredSetting measured_settings[] = {
     {SET_EXTRA_WORK, "0", {"3000"}, NULL, .places = EVERYWHERE | ROAD | STILL | CITY_LIVE | DARK | WALLS | RAIN | SHAFTS | NO_PICTURE},
-    {SET_SKIP_FILLED_COPIES, "1", {"0"}, NULL, .places = DARK | NO_PICTURE},
-    {SET_SKIP_CLEARED_LOADS, "1", {"0"}, NULL, .places = DARK | RAIN | SHAFTS | NO_PICTURE},
     {SET_SKIP_COVERED, "1", {"0"}, NULL, .places = WALLS | NO_PICTURE},
     {SET_COVERED_RESTS, "1", {"0"}, NULL, .places = WALLS | CITY | NO_PICTURE, .warm_seconds = 4},
     {SET_SHADOWS, "1", {"2", "3"}, sizes_changed, .places = EVERYWHERE | ROAD},
@@ -35,11 +33,8 @@ const MeasuredSetting measured_settings[] = {
     {SET_ANTIALIASING, "1", {"2", "0"}, NULL, .places = EVERYWHERE | ROAD},
     {SET_BOUNCED_LIGHT, "1", {"0"}, NULL, .places = DARK},
     {SET_CROWD, "0", {"30"}, NULL, .places = WHOLE_STREET},
-    {SET_IDLE_SLEEP, "1", {"0"}, NULL, .places = EVERYWHERE | ROAD | CITY_LIVE | NO_PICTURE, .group = "locks"},
-    {SET_SKIP_UNSEEN, "1", {"0"}, NULL, .places = EVERYWHERE | ROAD | RIDE | CITY_LIVE | NO_PICTURE, .group = "unseen"},
     {SET_LATE_SKINNING, "0", {"1"}, NULL, .places = STILL | CITY_LIVE | WALLS | NO_PICTURE, .group = "meshes and dust"},
     {SET_LATE_SOONER, "1", {"0"}, NULL, .places = CITY_LIVE | NO_PICTURE, .group = "meshes and dust", .warm_seconds = 4},
-    {SET_BATCH_MS, "1", {"4", "8"}, NULL, .places = STREET | ROAD | NO_PICTURE},
     {SET_MEND_PICTURES, "0", {"1"}, NULL, .places = STREET | ROAD | STILL | NO_PICTURE},
     {SET_EXACT_WAITS, "1", {"0"}, NULL, .places = STREET | ROAD | STILL | CITY_LIVE | WALLS | DARK | NO_PICTURE, .group = "waits"},
     {SET_FAST_COMPUTE, "1", {"0"}, NULL, .places = STILL | NO_PICTURE},

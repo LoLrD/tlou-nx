@@ -69,15 +69,6 @@ typedef struct {
 } Job;
 
 typedef struct {
-    void *(*open)(void);
-    void (*close)(void *);
-    int (*start)(void *, u8 *);
-    int (*about)(void *, Atrac9CodecInfo *);
-    int (*decode)(void *, const u8 *, i16 *, int *);
-    int (*noise)(void *);
-} At9;
-
-typedef struct {
     Part *parts;
     u32 count, at, offset;
 } Output;
@@ -148,14 +139,6 @@ static bool mp3_header(const u8 *data, u32 size, bool tags, Mp3Frame *out) {
 static void gapless_restart(Decoder *d) { d->gapless = (Gapless){d->wanted.total, d->wanted.skip, 0}; }
 static bool gapless_over(const Decoder *d) { return d->wanted.total && !d->gapless.total; }
 
-static const At9 *at9(void) {
-    static const At9 plain = {Atrac9GetHandle, Atrac9ReleaseHandle, Atrac9InitDecoder, Atrac9GetCodecInfo, Atrac9Decode, Atrac9AddsNoise};
-    static const At9 fast = {Atrac9FastGetHandle, Atrac9FastReleaseHandle, Atrac9FastInitDecoder, Atrac9FastGetCodecInfo, Atrac9FastDecode, Atrac9FastAddsNoise};
-    static const At9 *chosen;
-    if (!chosen) chosen = option(SET_FAST_SOUND) ? &fast : &plain;
-    return chosen;
-}
-
 static void heard_forget(Decoder *d) {
     if (d->heard) heard_leave(d->heard);
     if (d->hearing) heard_drop(d->hearing);
@@ -167,9 +150,9 @@ static bool at9_start(Decoder *d, const u8 *config) {
     heard_forget(d);
     ready_leave(&d->ahead);
     memcpy(d->config, config, sizeof d->config);
-    at9()->close(d->atrac);
-    d->atrac = at9()->open();
-    if (at9()->start(d->atrac, d->config) || at9()->about(d->atrac, &about)) return d->ready = false;
+    Atrac9FastReleaseHandle(d->atrac);
+    d->atrac = Atrac9FastGetHandle();
+    if (Atrac9FastInitDecoder(d->atrac, d->config) || Atrac9FastGetCodecInfo(d->atrac, &about)) return d->ready = false;
     d->rate = (u32)about.samplingRate;
     d->channels = (u32)about.channels;
     d->frame_samples = (u32)about.frameSamples;
@@ -227,7 +210,7 @@ static void decode_unheard(Decoder *d, const u8 *input, u32 frames) {
     static i16 unheard[FRAME * CHANNELS];
     for (u32 k = 0; k < frames; ++k) {
         int bytes;
-        if (at9()->decode(d->atrac, input, unheard, &bytes)) stop("a sound heard before is not decoded again");
+        if (Atrac9FastDecode(d->atrac, input, unheard, &bytes)) stop("a sound heard before is not decoded again");
         input += bytes;
     }
 }
@@ -268,13 +251,13 @@ static const i16 *at9_frame(Decoder *d, const u8 *input, i16 *samples, int *byte
     u32 count = d->frame_samples * d->channels;
     if (d->heard) return *bytes = (int)d->heard->used[d->frame], heard_sound(d->heard) + d->frame * count;
     i16 *to = d->hearing ? heard_sound(d->hearing) + d->frame * count : samples;
-    if (at9()->decode(d->atrac, input, to, bytes)) {
+    if (Atrac9FastDecode(d->atrac, input, to, bytes)) {
         heard_forget(d);
         d->whole = false;
         d->past = PAST_LOST;
         return NULL;
     }
-    if (at9()->noise(d->atrac)) d->whole = false;
+    if (Atrac9FastAddsNoise(d->atrac)) d->whole = false;
     if (d->hearing) d->hearing->used[d->frame] = (u32)*bytes;
     return to;
 }
@@ -538,7 +521,7 @@ i32 IMPORT(sceAjmInstanceDestroy)(u32 context, u32 id) {
     lock_take(&guard);
     Decoder *d = &decoders[(id & 0x3FFF) % INSTANCES];
     i32 answer = d->used ? 0 : (i32)ERROR_INSTANCE;
-    if (d->used) heard_forget(d), ready_leave(&d->ahead), at9()->close(d->atrac), free(d->before), free(d->mp3);
+    if (d->used) heard_forget(d), ready_leave(&d->ahead), Atrac9FastReleaseHandle(d->atrac), free(d->before), free(d->mp3);
     d->used = false;
     lock_give(&guard);
     return answer;

@@ -53,7 +53,7 @@ void sun_steps(u64 settings, float part) {
     float *end = (float *)(settings + SHADOWS_END), *bounds = (float *)(settings + STEP_BOUNDS), ends[STEPS];
     u32p *steps = (u32p *)(settings + STEP_COUNT), *bounded = (u32p *)(settings + STEPS_BOUNDED);
     u32 many = *steps < STEPS ? *steps : STEPS, nearest = many > 1;
-    if (!many || !option(SET_FAR_ROOFS) || !shadows_end_near()) {
+    if (!many || !shadows_end_near()) {
         *end *= part, bounds[0] *= part, bounds[1] *= part;
         roofs_from = INFINITY;
         return;

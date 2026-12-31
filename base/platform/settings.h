@@ -52,39 +52,17 @@ extern "C" {
     X(SYSTEM, THREAD_STACK_KB, NUMBER, "256", "Second stack of every thread of the game, for the translated code itself") \
     X(SYSTEM, FIBER_STACK_KB, NUMBER, "128", "The same stack of every fiber") \
     X(SYSTEM, LARGE_PAGES, SWITCH, "1", "Switch: move the program itself to pages of 2 MB when it starts") \
-    X(SYSTEM, CORES, NUMBER, "0", "Switch: cores for the game, 0 takes every core the process has") \
-    X(SYSTEM, BATCH_MS, NUMBER, "1", "Switch: how many milliseconds of commands gather before they leave for the GPU") \
-    X(SYSTEM, BATCHES_AHEAD, NUMBER, "3", "Switch: commands leave before the end of a frame only while the GPU has fewer batches than this, 0 always") \
-    X(SYSTEM, RENDER_THREADS, NUMBER, "2", "Switch: 1 records GPU commands on the thread that decodes them") \
-    X(SYSTEM, RECORDER_KB, NUMBER, "4096", "Switch: room for the commands on their way to the thread that records them, a power of two") \
-    X(SYSTEM, RECORDER_WAKE_KB, NUMBER, "64", "Switch: how many commands gather before that thread is woken for them") \
     X(SYSTEM, FAST_COMPUTE, SWITCH, "1", "Switch: read the buffers of compute shaders sixteen bytes at a time and split their groups") \
     X(SYSTEM, SHADERS_KEPT, NUMBER, "3000", "Switch: with more shaders than this in memory those unused for shaders_idle frames leave it, the oldest first, 0 keeps them all") \
-    X(SYSTEM, FAST_SOUND, SWITCH, "1", "Decode the sound of the game with vector instructions, one sample in ten thousand differs by one") \
-    X(SYSTEM, IDLE_SLEEP, SWITCH, "1", "Let the threads of the game sleep until there is work instead of looking for it again and again, for games that say when it comes") \
-    X(SYSTEM, READY_SOUNDS, SWITCH, "1", "Take the background of a place already decoded from ready-sounds.bin in the folder of the game, when it is there") \
     X(SYSTEM, FAST_MOVIES, SWITCH, "1", "Switch: the video unit plays the movies, off leaves them to the processor") \
-    X(SYSTEM, SMOOTH_MOVIES, SWITCH, "1", "Keep the step of a movie even and catch up with its sound where little moves, for games that choose its pictures by the sound") \
     X(SYSTEM, SHADERS_IDLE, NUMBER, "1800", "Switch: how many frames a shader is unused before it may leave memory") \
     X(SYSTEM, EXACT_WAITS, SWITCH, "1", "Let a call of the GPU wait only for the bytes it shares with those before it, not for their neighbours, and run the cloth of one body side by side as the PS4 does") \
-    X(SYSTEM, SCREEN_LEADS, SWITCH, "1", "Switch: change the picture when the screen refreshes, not by a clock of our own, and hold it for two refreshes under a limit of 30") \
-    X(SYSTEM, STORE_COUNTERS, SWITCH, "1", "Carry the counters the GPU of the PS4 keeps in its own memory to and from the memory of the game") \
-    X(SYSTEM, COUNT_PIXELS, SWITCH, "1", "Tell the game how many pixels passed the depth test when it asks") \
     X(SYSTEM, UNCACHED_MEMORY, SWITCH, "1", "Switch: keep the meshes of the level and what the GPU makes out of the processor cache, as the PS4 does, instead of writing the cache back before every use; needs a restart") \
-    X(SYSTEM, SKIP_CLEARED_LOADS, SWITCH, "1", "Do not wait for the GPU to load the old contents of a target the game clears whole before drawing, or what it wrote itself to the memory of a target") \
-    X(SYSTEM, SKIP_FILLED_COPIES, SWITCH, "1", "Switch: leave a picture on the GPU instead of copying it to the memory of the game for a reader the game has filled whole since") \
-    X(SYSTEM, SHARP_SIGNS, SWITCH, "1", "Draw signs and menus in 720 lines over the scene, off draws them into the scene and stretches both, for games that can change it") \
     X(SYSTEM, LATE_SKINNING, SWITCH, "0", "Leave every mesh nobody draws unbent until somebody draws it, not only the ones that wear cloth") \
     X(SYSTEM, LATE_SOONER, SWITCH, "1", "Leave a mesh unbent after four frames without a draw instead of sixty") \
-    X(SYSTEM, SKIP_UNSEEN, SWITCH, "1", "Leave the people and things nobody draws unprepared, for games that prepare them all") \
     X(SYSTEM, SKIP_COVERED, SWITCH, "1", "Leave the people, the parts of the world and the still things a wall covers out of the picture, with skip_unseen, for games that draw them behind walls") \
     X(SYSTEM, COVERED_RESTS, SWITCH, "1", "Let the search for what a wall covers rest while it finds little, until the camera goes elsewhere, with skip_covered") \
-    X(SYSTEM, STEADY_CLOTH, SWITCH, "1", "Move cloth and hair by an even time so that they do not tremble while the length of a frame wavers, for games that split it into steps") \
     X(SYSTEM, LATE_WRITE_BACK, SWITCH, "1", "Return old pictures to the game's memory over the next frames instead of stopping the GPU") \
-    X(SYSTEM, ANSWER_PICTURES, SWITCH, "1", "Give the game what the GPU draws into a picture of one pixel, for games that read such a picture with the processor") \
-    X(SYSTEM, FAR_ROOFS, SWITCH, "1", "Let what is longer than 20 meters cast the shadow of the sun up to the distance of the PS4 when the rest ends near, off lets the sun shine through the roofs behind that end") \
-    X(SYSTEM, CONTROLLER_SPEAKER, SWITCH, "0", "Tell the game that the controller has a speaker, off brings the sounds meant for it to the main output") \
-    X(SYSTEM, LONG_BLOCKS, SWITCH, "1", "Mix the sound 512 samples at a time instead of 256, half as many rounds with the same delay, for games that can change it; needs a restart") \
     X(SYSTEM, LAZY_PICTURES, SWITCH, "1", "Switch: leave the memory below a picture alone until the game or the GPU writes to it") \
     X(SYSTEM, SQUEEZE_TARGETS, SWITCH, "1", "Switch: let the GPU keep the colour pictures the game draws into compressed, turn it off if the picture has spots or squares") \
     X(SYSTEM, SKIP_LEVEL_FROM, NUMBER, "512", "Switch: compressed textures of this size and larger lose their top level, 0 keeps it") \

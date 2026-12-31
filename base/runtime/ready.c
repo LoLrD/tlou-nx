@@ -115,7 +115,6 @@ static bool opened(void) {
     static bool tried, there;
     if (tried) return there;
     tried = true;
-    if (!option(SET_READY_SOUNDS)) return false;
     char path[1024];
     snprintf(path, sizeof path, "%s/" READY_NAME, host_data_folder());
     const char *problem = file_problem(path);
