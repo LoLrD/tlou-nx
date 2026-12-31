@@ -24,6 +24,7 @@ void walls_hero(u64 owner);
 void walls_look(u64 shot, u32 frame);
 bool walls_part(u64 part, u64 mesh);
 bool walls_thing(Box box, u32 *sure);
+bool walls_awake(void);
 bool mesh_moves(u64 mesh);
 void lamp_maps_frame(void);
 bool lamp_part_waits(u64 part, u64 mesh, u32 fade, bool known, Thread *c);
