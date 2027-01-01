@@ -49,6 +49,7 @@ void host_start(void) {
     mkdir(FOLDER "/user", 0777);
     remove(FOLDER "/log-before.txt");
     switch_journal_start();
+    switch_memory_check();
     settings_start();
     static const char old_file[] = "settings.txt is not read any more, the settings are in " GAME_NAME ".toml\n";
     if (!access(FOLDER "/settings.txt", F_OK)) host_log(old_file, sizeof old_file - 1);

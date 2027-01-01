@@ -25,6 +25,7 @@ void switch_journal_start(void);
 void switch_journal_background(void);
 void switch_journal_write(void);
 void switch_journal_finish(void);
+void switch_memory_check(void);
 void switch_memory_start(void);
 void switch_memory_thread(void);
 SwitchSpace switch_game_space(void);
