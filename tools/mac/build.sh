@@ -8,6 +8,7 @@ cd "$ROOT"
 export CCACHE_DIR="${CCACHE_DIR:-$ROOT/../ccache}" CCACHE_MAXSIZE=6G CCACHE_BASEDIR="$ROOT" CCACHE_NOHASHDIR=1
 source tools/mac/queues.sh
 SMALL=40
+built_as "$TARGET"
 start="$(date +%s)"
 translate() {
   nice -n 10 ../venv/bin/python base/recomp/generate.py "$DISC_DATA/eboot.bin" generated \
@@ -21,8 +22,8 @@ elif [ -n "${GENERATE:-}" ] && ! translate $KEPT --only-kept; then
   build_queue "translate and build $GAME $TARGET"
   translate $KEPT
 fi
-python3 tools/configure.py "$TARGET" ${CONFIGURE_ARGS:-}
-steps="$(ninja -C "out/$TARGET" -n "$@" | grep -c '^\[' || true)"
+python3 tools/configure.py "$TARGET" --way "$BUILT_WAY" --lto "$BUILT_LTO" --folder "$BUILT" ${CONFIGURE_ARGS:-}
+steps="$(ninja -C "$BUILT" -n "$@" | grep -c '^\[' || true)"
 source tools/shaders/library.sh
 library_is_new || steps="$((steps + SMALL + 1))"
 if [ "$steps" -gt "$SMALL" ]; then
@@ -34,7 +35,7 @@ else
 fi
 begun="$(date +%s)"
 library_is_new || JOBS="$jobs" build_library
-nice -n 10 ninja -C "out/$TARGET" -j "$jobs" "$@"
+nice -n 10 ninja -C "$BUILT" -j "$jobs" "$@"
 spent=$(($(date +%s) - begun))
 echo "build $TARGET: $steps steps, $spent s, $((begun - start)) s before it"
 python3 tools/build_times.py "$TARGET" "$steps" "$jobs" "$spent"

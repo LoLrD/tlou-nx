@@ -35,6 +35,6 @@ PY
 
 in_switch_image "$SOURCE" make -j4 > /dev/null
 "${FORWARDER_PYTHON:-$ROOT/../venv/bin/python}" "$ROOT/tools/switch/build_forwarder.py" \
-  --loader "$SOURCE/hbl.nso" --nro "$ROOT/out/switch/$APP.nro" --output "$ROOT/out/nsp/$APP.nsp" \
+  --loader "$SOURCE/hbl.nso" --nro "$OUT_SWITCH/$APP.nro" --output "$ROOT/out/nsp/$APP.nsp" \
   --process-name "$APP" --title-id "$PROGRAM" \
   --disc "$DISC_DATA"

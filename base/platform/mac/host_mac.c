@@ -290,3 +290,9 @@ void host_install_crash_report(void (*report)(uint64_t, uint64_t, const uint64_t
     struct sigaction action = {.sa_sigaction = on_signal, .sa_flags = SA_SIGINFO | SA_ONSTACK};
     for (int k = 0; k < 5; ++k) sigaction((int[]){SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE}[k], &action, NULL);
 }
+
+#if WITH_COUNTS
+void host_exit_hold(void) {}
+bool host_exit_asked(void) { return false; }
+void host_exit_let(void) {}
+#endif

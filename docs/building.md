@@ -232,7 +232,7 @@ You need the command line tools of Xcode, [Homebrew](https://brew.sh), [Docker](
 and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#mac) in its usual folder, `~/VulkanSDK`. Then:
 
 ```bash
-brew install ninja cmake ccache lz4 ffmpeg python
+brew install ninja cmake ccache lz4 ffmpeg python llvm lld
 ```
 
 ```bash
@@ -301,6 +301,40 @@ tools/switch/link.sh
 ```
 
 The result is `out/switch/tlou-nx.nro`.
+
+### By a profile
+
+The usual build of the Switch takes two things from LLVM 23. The compiler knows from `games/<GAME>/config/game.proftext` how often
+every part of the game and of the port ran on a console, and keeps what runs often together. The linker then joins the code of the
+game into one piece (LTO). The profile holds names of functions and numbers, no code and no text of the game.
+
+`LLVM` names the folder with `clang`, `LLD` the one with `ld.lld`, those of Homebrew are found without it. Other builds are for
+comparing. Each has a folder of its own in `out`, and every step of one build takes the same words.
+
+| Words | Folder | What it is |
+|---|---|---|
+| none, or `WAY=guided LTO=all` | `out/switch` | the usual build: the profile and LTO |
+| `WAY=guided LTO=none` | `out/switch-guided` | the profile without LTO, takes less memory to build |
+| `WAY=counts` | `out/switch-counts` | counts how often every part of the game and of the port runs, slower |
+| `WAY=even` | `out/switch-even` | neither the profile nor LTO, by the same compiler |
+| `WAY=plain` | `out/switch-plain` | the same by the compiler that `clang` names |
+| `WAY=commands` | `out/switch-commands` | only the threads that read and record commands by the profile |
+| `LTO=commands` | `out/switch-guided-lto-commands` | LTO only for these threads |
+
+A build for the Mac has neither unless you ask: `WAY=guided LTO=all tools/mac/build.sh mac` goes to `out/mac-guided-lto-all`.
+
+```sh
+WAY=counts tools/mac/build.sh switch && WAY=counts tools/switch/link.sh
+```
+
+The build that counts writes to `/switch/tlou-nx/user/counts/session-NNN` once a minute of play, at the HOME menu and at
+exit, without the loading screens, and keeps the last three files. `tools/switch/console.sh counts` asks the open game to
+write at once and takes the last file of every session, `console.sh counts closed` takes them from a game that is closed.
+A file fits only the ELF it was counted with: keep `out/switch-counts/tlou-nx.elf`. A change of the translation or of a
+function throws its counts away.
+
+`ORDER_TURN=200 tools/switch/link.sh` starts the functions of `order.txt` from the 201st: the same program at other
+addresses. Compare two builds in two such places each, the addresses alone may be worth some percent.
 
 ### 7. The icon on the HOME menu
 

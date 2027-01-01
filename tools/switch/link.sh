@@ -9,11 +9,11 @@ source tools/switch/image.sh
 build_queue "link $GAME"
 library_is_new || { echo "the shader translator changed, run tools/mac/build.sh switch and tools/shaders/pack.sh" >&2; exit 1; }
 python3 tools/switch/check_shaders.py
-mkdir -p "$ROOT/out/switch/inside"
-rm -f "$ROOT/out/switch/inside/edits.bin"
-clone "$ROOT/generated/image.bin" "$ROOT/out/shaders/shaders.bin" "$ROOT/out/switch/inside/"
+mkdir -p "$OUT_SWITCH/inside"
+rm -f "$OUT_SWITCH/inside/edits.bin"
+clone "$ROOT/generated/image.bin" "$ROOT/out/shaders/shaders.bin" "$OUT_SWITCH/inside/"
 if [ -f "$ROOT/generated/edits.bin" ]; then
-  clone "$ROOT/generated/edits.bin" "$ROOT/out/switch/inside/"
+  clone "$ROOT/generated/edits.bin" "$OUT_SWITCH/inside/"
 else
   echo "no generated/edits.bin: the game will read its archives as they are. The scripts in $GAME_FOLDER/scripts make it, see docs/porting.md" >&2
 fi
@@ -22,12 +22,12 @@ if [ -f "$GAME_FOLDER/config/order.txt" ]; then
   {
     echo ".text : {"
     echo "KEEP(*(.crt0))"
-    sed 's/.*/*(.text.& .text.hot.& .text.unlikely.&)/' "$GAME_FOLDER/config/order.txt"
+    { tail -n "+$((${ORDER_TURN:-0} + 1))" "$GAME_FOLDER/config/order.txt"; awk -v turn="${ORDER_TURN:-0}" 'NR <= turn' "$GAME_FOLDER/config/order.txt"; } | sed 's/.*/*(.text.& .text.hot.& .text.unlikely.&)/'
     echo "}"
-  } > "$ROOT/out/switch/order.ld"
+  } > "$OUT_SWITCH/order.ld"
   ORDER="-Wl,--section-ordering-file=order.ld"
 fi
-cd "$ROOT/out/switch"
+cd "$OUT_SWITCH"
 case "$(uname)" in
   Darwin) sips -s format jpeg -s formatOptions 90 -z 256 256 "$DISC_DATA/sce_sys/$ICON" --out icon.jpg > /dev/null ;;
   *) ffmpeg -nostdin -v error -y -i "$DISC_DATA/sce_sys/$ICON" -vf scale=256:256 -pix_fmt yuvj420p -q:v 2 -frames:v 1 icon.jpg ;;

@@ -30,12 +30,29 @@ case "${1:-}" in
     [ -z "$last" ] || ftp --max-time 60 "$CARD/atmosphere/crash_reports/$last" -o "$TO/$last"
     ls -la "$TO"
     ;;
-  deploy) send "$ROOT/out/switch/$APP.nro" "$APP.nro" ;;
+  deploy) send "$OUT_SWITCH/$APP.nro" "$APP.nro" ;;
   library) send "$ROOT/out/shaders/all.bin" "$APP-shaders.bin" ;;
   shaders)
     TO="$USER_DATA/export"
     for name in $(names "$HOME_FOLDER/user/export" 2> /dev/null | grep "\.rec$" || true); do
       [ -e "$TO/$name" ] || { ftp --max-time 30 "$CARD$HOME_FOLDER/user/export/$name" -o "$TO/$name" && echo "$name"; }
+    done
+    ;;
+  counts)
+    COUNTS="$HOME_FOLDER/user/counts" TO="$ROOT/out/counts"
+    if [ "${2:-}" != closed ]; then
+      ftp --max-time 20 -T /dev/null "$CARD$COUNTS/ask"
+      for ((waited = 0; ; waited += 3)); do
+        sleep 3
+        grep -qx ask <<< "$(names "$COUNTS")" || break
+        [ "$waited" -lt 90 ] || { echo "the game did not answer: is it open and past the loading screen? For a closed game: console.sh counts closed"; exit 1; }
+      done
+    fi
+    for session in $(names "$COUNTS" | grep '^session-' | sort); do
+      last="$(names "$COUNTS/$session" | grep '\.counts$' | sort | tail -1 || true)"
+      [ -n "$last" ] || continue
+      mkdir -p "$TO/$session"
+      ftp --max-time 300 "$CARD$COUNTS/$session/$last" -o "$TO/$session/$last" && echo "$TO/$session/$last"
     done
     ;;
   shot)
@@ -46,5 +63,5 @@ case "${1:-}" in
     for name in $(names "$day" | grep '\.jpg$' | sort | tail -"${2:-1}"); do ftp --max-time 60 "$CARD$day/$name" -o "$TO/$name" && echo "$TO/$name"; done
     ;;
   put) ftp --max-time 600 -T "${2:?put FILE NAME}" "$CARD$HOME_FOLDER/${3:?put FILE NAME}" ;;
-  *) echo "console.sh list [FOLDER] | log | deploy | library | shaders | shot [COUNT] | put FILE NAME"; exit 2 ;;
+  *) echo "console.sh list [FOLDER] | log | deploy | library | shaders | counts [closed] | shot [COUNT] | put FILE NAME"; exit 2 ;;
 esac

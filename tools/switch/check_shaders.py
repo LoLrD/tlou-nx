@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import os
 import re
 import sys
 from pathlib import Path
@@ -6,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "out" / "shader" / "gcn_build_id.h"
 PACK = ROOT / "out" / "shaders" / "shaders.bin"
-READER = ROOT / "out" / "switch" / "obj" / "base" / "third_party" / "gcn-recompiler" / "src" / "api" / "gcn_shader_cache.cpp.o"
+READER = Path(os.environ["OUT_SWITCH"]) / "obj" / "base" / "third_party" / "gcn-recompiler" / "src" / "api" / "gcn_shader_cache.cpp.o"
 
 
 def main() -> int:

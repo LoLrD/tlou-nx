@@ -23,7 +23,14 @@ static void focus_changed(void) {
     tell(left ? "the game is not in front" : "the game is in front");
 }
 
+#if WITH_COUNTS
+static bool leaving;
+#endif
+
 static void changed(AppletHookType what, void *unused) {
+#if WITH_COUNTS
+    if (what == AppletHookType_OnExitRequest) __atomic_store_n(&leaving, true, __ATOMIC_RELEASE);
+#endif
     if (what == AppletHookType_OnOperationMode) tell(host_docked() ? "put into the dock" : "taken from the dock");
     if (what == AppletHookType_OnFocusState) focus_changed();
     if (what == AppletHookType_OnResume) resumed = true, __atomic_fetch_add(&stops, 1, __ATOMIC_RELEASE), tell("the game goes on after the HOME menu or sleep");
@@ -121,3 +128,9 @@ void switch_applet_start(void) {
 bool host_docked(void) { return appletGetOperationMode() == AppletOperationMode_Console; }
 bool host_focused(void) { return appletGetFocusState() == AppletFocusState_InFocus; }
 uint32_t host_stops(void) { return __atomic_load_n(&stops, __ATOMIC_ACQUIRE); }
+
+#if WITH_COUNTS
+void host_exit_hold(void) { ask("waiting for the counts at exit", appletLockExit()); }
+bool host_exit_asked(void) { return __atomic_load_n(&leaving, __ATOMIC_ACQUIRE); }
+void host_exit_let(void) { appletUnlockExit(); }
+#endif

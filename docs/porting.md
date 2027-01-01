@@ -7,8 +7,8 @@ One checkout builds one game at a time: `generated` and `out` belong to it. `GAM
 
 ## Tools
 
-A Mac with Apple silicon, clang, ninja, cmake, ccache, Docker, the Vulkan SDK in `~/VulkanSDK`, and two folders next to the
-repository: `venv`, Python with `iced-x86` and `numpy`, and `sysroot`, the headers of devkitA64, libnx and the Switch
+A Mac with Apple silicon, clang, LLVM 23 with lld from Homebrew, ninja, cmake, ccache, Docker, the Vulkan SDK in `~/VulkanSDK`,
+and two folders next to the repository: `venv`, Python with `iced-x86` and `numpy`, and `sysroot`, the headers of devkitA64, libnx and the Switch
 portlibs. Linking for the Switch runs in the `devkitpro/devkita64` image. Rosetta is needed only for the x86 tests.
 
 What differs from one computer to another lives in `local.env` next to the repository, never in git. It is a shell file and

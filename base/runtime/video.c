@@ -30,6 +30,9 @@ static struct {
 static u32 guard, count, waiting, rate, event_lock;
 static u64 flips, labels[BUFFERS];
 static float light = 1;
+#if WITH_COUNTS
+void count_start(void);
+#endif
 
 u64 *video_labels(void) { return labels; }
 
@@ -99,6 +102,9 @@ static void refresh(void *unused) {
         if (!flipped) continue;
         due = next_due(due, tick);
         __atomic_add_fetch(&flips, 1, __ATOMIC_RELAXED);
+#if WITH_COUNTS
+        count_start();
+#endif
         lock_take(&event_lock);
         for (u32 k = 0; k < waiting; ++k) queue_trigger(waiters[k].queue, FLIP_EVENT, FILTER_VIDEO, argument << 16, NULL);
         lock_give(&event_lock);

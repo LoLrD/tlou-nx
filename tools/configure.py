@@ -23,6 +23,17 @@ TRANSLATOR = [f"-I{path}" for path in (ROOT / "base" / "recomp", ROOT / "base" /
 SAMPLED = "-fdebug-info-for-profiling"
 PROFILE = ROOT / "tools" / "switch" / "commands.prof"
 PROFILED = [ROOT / "base" / "gpu" / "dk", ROOT / "base" / "gpu" / "pm4", LIBRARY / "src" / "api" / "gcn_recompiler.cpp", LIBRARY / "src" / "shader_recompiler" / "ir" / "passes" / "flatten_extended_userdata_pass.cpp"]
+RUNTIME = [ROOT / "base" / "runtime", ROOT / "base" / "third_party" / "atrac9_fast", ROOT / "base" / "third_party" / "minimp3"]
+APART = ("fiber.c", "count.c")
+WAYS = ("plain", "even", "counts", "commands", "guided")
+COUNTS = ["-fprofile-instr-generate", "-mllvm -do-counter-promotion=true", "-Wno-error"]
+LLVM = Path(os.environ.get("LLVM", "/opt/homebrew/opt/llvm/bin"))
+LINKER = Path(os.environ.get("LLD", "/opt/homebrew/opt/lld/bin"))
+COMMANDS = PROFILED[:2]
+LTO_JOBS = os.environ.get("LTO_JOBS", "3")
+GUIDED = ["-mllvm -hot-callsite-threshold=225", "-mllvm -inline-cold-callsite-threshold=225", "-mllvm -pgso=false", "-Wno-profile-instr-unprofiled", "-Wno-profile-instr-out-of-date"]
+NEAR = ["-hot-callsite-threshold=225", "-inline-cold-callsite-threshold=225", "-pgso=false", "-vectorize-loops=false", "-vectorize-slp=false", "-unroll-runtime=false", "-unroll-allow-partial=false", "-unroll-full-max-count=0",
+        "-unroll-allow-peeling=false", "-import-hot-multiplier=2", "-inline-threshold=100", "-split-machine-functions"]
 STRICT = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"]
 SWITCH = ["-target", "aarch64-none-elf", "-mcpu=cortex-a57+crc+crypto", "-mno-outline-atomics", "-O2", "-fPIE", "-fdirect-access-external-data", "-ffunction-sections", "-fdata-sections", "-D__SWITCH__=1", "-DHOST_SWITCH=1", "-D_GNU_SOURCE", "-nostdlibinc"]
 SYSTEM = [f"-isystem {SYSROOT / path}" for path in ("devkitA64/aarch64-none-elf/include", "libnx/include")]
@@ -61,48 +72,88 @@ def translator_sources() -> list[Path]:
     return found + [LIBRARY / "src" / path for path in ("video_core/amdgpu/pixel_format.cpp", "compat/shim.cpp", *(f"api/{name}.cpp" for name in ("gcn_recompiler", "gcn_msl", "gcn_spirv_geometry", "gcn_shader_cache", "gcn_rectlist")))]
 
 
+def profile_flags(target: str, way: str, game: Game) -> list[str]:
+    if way == "counts":
+        return [*COUNTS, f"-fprofile-list={escape(game.folder / 'config' / 'count_skip.txt')}", *(["-mllvm -profile-correlate=binary"] if target == "switch" else [])]
+    return ["-fprofile-instr-use=game.profdata", *GUIDED, *(["-fsplit-machine-functions"] if target == "switch" else [])]
+
+
+def linking(whole: bool) -> str:
+    return f"{LLVM}/clang++ -fuse-ld=lld --ld-path={LINKER}/ld64.lld -flto=thin -Wl,--thinlto-jobs={LTO_JOBS} {' '.join(f'-Wl,-mllvm,{key}' for key in NEAR if key != '-split-machine-functions')}" if whole else "clang++"
+
+
+def near_rules() -> list[str]:
+    return ["rule near", f"  command = {LINKER}/ld.lld -r -m aarch64elf --lto-O2 --thinlto-jobs={LTO_JOBS} --thinlto-cache-dir=near $keys @$out.rsp -o $out", "  rspfile = $out.rsp", "  rspfile_content = $in", "  description = join $out", ""]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("target", choices=TARGETS)
     parser.add_argument("--ordered", action="store_true")
     parser.add_argument("--no-werror", action="store_true")
     parser.add_argument("--renderer", choices=("metal", "dk", "none"))
+    parser.add_argument("--way", choices=WAYS, default="plain")
+    parser.add_argument("--lto", choices=("none", "commands", "all"), default="none")
+    parser.add_argument("--folder", type=Path)
     args = parser.parse_args()
+    lto = args.lto if args.lto != "none" else ""
     args.renderer = args.renderer or ("metal" if args.target == "mac" else "dk")
     strict = [flag for flag in STRICT if not args.no_werror or flag != "-Werror"]
     game = load()
-    folder = ROOT / "out" / args.target
+    folder = ROOT / (args.folder or Path("out") / args.target)
     folder.mkdir(parents=True, exist_ok=True)
     own, generated, borrowed = sources(args.target, game, args.renderer)
-    flags = [*TARGETS[args.target]["flags"], *COMMON, f"-DGUEST_ORDERED={int(args.ordered)}",
+    own = [source for source in own if args.way == "counts" or source.name != "count.c"]
+    flags = [*TARGETS[args.target]["flags"], *COMMON, f"-DGUEST_ORDERED={int(args.ordered)}", *(["-DWITH_COUNTS=1"] if args.way == "counts" else []),
              *(f"-I{ROOT / path}" for path in ("base/recomp", "base/runtime", "base/platform", "base/third_party", "generated"))]
     cache = "ccache " if shutil.which("ccache") else ""
-    lines = ["ninja_required_version = 1.10", f"flags = {' '.join(flags)}", "",
-             "rule quiet", f"  command = {cache}clang $flags $joined {' '.join(QUIET)} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
+    text = game.folder / "config" / "game.proftext"
+    guides = args.way in ("commands", "guided") and text.exists()
+    if args.way in ("commands", "guided") and not guides:
+        print(f"no {text.relative_to(ROOT)}: built without a profile", file=sys.stderr)
+    usual, counts = args.way == "plain" and not lto, folder / "game.profdata" if guides else game.folder / "config" / "count_skip.txt"
+    llvm, guided = ("", "") if usual else ("${llvm}", " $guided")
+    profiled = [*PROFILED, *([] if args.way == "commands" else [*RUNTIME, game.folder / "natives"])]
+    lines = ["ninja_required_version = 1.10", f"flags = {' '.join(flags)}", *([] if usual else ["llvm ="]), "",
+             "rule quiet", f"  command = {cache}{llvm}clang $flags $joined {' '.join(QUIET)}{guided} -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
-             "rule strict", f"  command = {cache}clang $flags -DWITH_MEASURE={WITH_MEASURE} {' '.join(strict)}{' -Wno-format ' + SAMPLED + ' -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} $guided -DGAME_NAME='\"{game.app}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
+             "rule strict", f"  command = {cache}{llvm}clang $flags -DWITH_MEASURE={WITH_MEASURE} {' '.join(strict)}{' -Wno-format ' + SAMPLED + ' -isystem ' + str(SYSROOT / 'portlibs/switch/include') if args.target == 'switch' else ''} $guided -DGAME_NAME='\"{game.app}\"' -g -MMD -MF $out.d -c $in -o $out", "  depfile = $out.d",
              "  deps = gcc", "  description = $in",
              "rule metal", f"  command = {cache}clang++ -std=c++23 -target arm64-apple-macos15 -O2 -g -fobjc-arc -fno-strict-aliasing -DHOST_MAC=1 -DWITH_MEASURE={WITH_MEASURE} {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
              "  depfile = $out.d", "  deps = gcc", "  description = $in",
-             "rule cpp", f"  command = {cache}clang++ -std=c++23 {' '.join([*SWITCH, '-nostdinc++', *STANDARD, *SYSTEM])} -fno-strict-aliasing -fvisibility=hidden -DNDEBUG -DWITH_MEASURE={WITH_MEASURE} -g1 {SAMPLED} $guided {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
+             "rule cpp", f"  command = {cache}{llvm}clang++ -std=c++23 {' '.join([*SWITCH, '-nostdinc++', *STANDARD, *SYSTEM])} -fno-strict-aliasing -fvisibility=hidden -DNDEBUG -DWITH_MEASURE={WITH_MEASURE} -g1 {SAMPLED} $guided {' '.join(TRANSLATOR)} -MMD -MF $out.d -c $in -o $out",
              "  depfile = $out.d", "  deps = gcc", "  description = $in",
-             "rule link", "  command = clang++ -target arm64-apple-macos15 -o $out @$out.rsp $libraries", "  rspfile = $out.rsp",
-             "  rspfile_content = $in", "  description = link $out", ""]
-    objects, joined = [], joined_sources(game)
+             "rule link", f"  command = {linking(lto == 'all')} -target arm64-apple-macos15 -o $out @$out.rsp $libraries", "  rspfile = $out.rsp",
+             "  rspfile_content = $in", "  description = link $out", "", *(near_rules() if lto else [])]
+    if guides:
+        lines += ["rule profile", f"  command = {LLVM}/llvm-profdata merge $in -o $out", "  description = $in", f"build {escape(counts)}: profile {escape(text)}", ""]
+    objects, pieces, joined = [], {"game": [], "commands": []}, joined_sources(game)
     if args.target == "switch":
         borrowed += translator_sources() + sorted((FRAMES / "src").glob("*.cpp"))
     for rule, group in (("quiet", generated), ("quiet", borrowed), ("strict", own)):
         for source in group:
             target = folder / "obj" / source.relative_to(ROOT).with_suffix(source.suffix + ".o")
-            guided = args.target == "switch" and source.suffix != ".S" and any(path in (source, source.parent) for path in PROFILED)
-            lines.append(f"build {escape(target)}: {'metal' if source.suffix == '.mm' else 'cpp' if source.suffix in ('.cpp', '.cc') else rule} {escape(source)}{f' | {escape(PROFILE)}' if guided else ''}")
-            if guided:
-                lines.append(f"  guided = -fprofile-sample-use={escape(PROFILE)}")
+            is_game = group is generated and source.suffix == ".c"
+            counted = args.way != "plain" and source.suffix in (".c", ".cpp", ".cc") and source.name not in APART and ((is_game and args.way != "commands") or any(path in (source, source.parent) for path in profiled))
+            profiles = counted and (guides or args.way == "counts")
+            guided = not profiles and args.target == "switch" and source.suffix != ".S" and any(path in (source, source.parent) for path in PROFILED)
+            needed = PROFILE if guided else counts if profiles else None
+            lines.append(f"build {escape(target)}: {'metal' if source.suffix == '.mm' else 'cpp' if source.suffix in ('.cpp', '.cc') else rule} {escape(source)}{f' | {escape(needed)}' if needed else ''}")
+            piece = "game" if is_game and lto == "all" else "commands" if lto and args.target == "switch" and source.parent in COMMANDS and source.suffix != ".S" else None
+            chosen = [*([f"-fprofile-sample-use={escape(PROFILE)}"] if guided else profile_flags(args.target, args.way, game) if profiles else []), *(["-flto=thin"] if piece else []), *(["-DGUEST_JOINED=1"] if piece == "game" else [])]
+            if chosen:
+                lines.append(f"  guided = {' '.join(chosen)}")
+            if counted or piece:
+                lines.append(f"  llvm = {LLVM}/")
             if source.parent == ROOT / "generated" and source.name in joined:
                 lines.append(f"  joined = {JOINED}")
-            objects.append(target)
+            (pieces[piece] if piece and args.target == "switch" else objects).append(target)
+    for piece, parts in pieces.items():
+        if parts:
+            objects.append(folder / "obj" / f"{piece}.o")
+            lines += [f"build {escape(objects[-1])}: near {' '.join(map(escape, parts))}", f"  keys = {' '.join(f'-mllvm {key}' for key in NEAR) if piece == 'game' else ''}"]
     (folder / "objects.txt").write_text("\n".join(str(o.relative_to(folder)) for o in objects) + "\n")
-    lines.append(f"build code: phony {' '.join(escape(o) for o in objects[:len(generated)])}")
+    lines.append(f"build code: phony {' '.join(escape(o) for o in [*pieces['game'], *objects][:len(generated)])}")
     if args.target == "mac":
         program = folder / game.name
         library, libraries = "", "-framework AudioToolbox -framework CoreFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo"

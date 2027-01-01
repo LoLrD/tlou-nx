@@ -18,3 +18,15 @@ clone() {
     *) cp "$@" ;;
   esac
 }
+
+built_as() {
+  local usual="plain none"
+  [ "$1" != switch ] || usual="guided all"
+  BUILT_WAY="${WAY:-${usual% *}}" BUILT_LTO="${LTO:-none}"
+  [ -n "${LTO:-}" ] || [ "$BUILT_WAY" != "${usual% *}" ] || BUILT_LTO="${usual#* }"
+  BUILT="out/$1"
+  [ "$BUILT_WAY $BUILT_LTO" = "$usual" ] || BUILT="$BUILT-$BUILT_WAY"
+  [ "$BUILT_WAY $BUILT_LTO" = "$usual" ] || [ "$BUILT_LTO" = none ] || BUILT="$BUILT-lto-$BUILT_LTO"
+}
+built_as switch
+export OUT_SWITCH="$ROOT/$BUILT"

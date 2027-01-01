@@ -47,6 +47,8 @@ made_from() {
   git diff -- $CODE
   cat "$BUILD/all.bin" "$BUILD/shaders.bin" | shasum
   ls -lT generated
+  built_as mac
+  echo "$BUILT"
 }
 MADE_FROM="$(made_from | shasum)"
 if [ ! -f out/stand/game ] || [ "$(cat out/stand/made_from 2> /dev/null)" != "$MADE_FROM" ]; then

@@ -5,6 +5,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/../game.sh"
 HERE="$ROOT/tools/stand" OUT="$ROOT/out/stand" BUILD="${1:-out/shaders}"
 DEKO3D="${DEKO3D:-$ROOT/../ref/deko3d}" FFMPEG="${FFMPEG:-/opt/homebrew/opt/ffmpeg}"
 SDK="$(ls -d "$HOME"/VulkanSDK/*/macOS | tail -1)"
+built_as mac
+MADE="$BUILT" LINK="clang++"
+[ "$BUILT_LTO" = none ] || LINK="$(PYTHONPATH=tools python3 -c "from configure import linking; print(linking(True))")"
+COUNTED=""
+[ "$BUILT_WAY" != counts ] || COUNTED="-DWITH_COUNTS=1"
 mkdir -p "$OUT/deko" "$OUT/render" "$OUT/inc" "$OUT/code"
 ln -sfn "$ROOT/../sysroot/libnx/include/switch" "$OUT/inc/switch"
 cp "$HERE/inc/switch.h" "$OUT/inc/switch.h"
@@ -32,7 +37,7 @@ nm -m $(ls "$OUT"/render/stand_*.o | grep -v stand_own) | awk '/ external / && !
 ld -r -arch arm64 "$OUT"/render/stand_*.o -o "$OUT/render/stand.o" -exported_symbols_list "$OUT/shown.txt"
 rm "$OUT"/render/stand_*.o
 nice -n 10 clang -target arm64-apple-macos15 -O1 -g -w -I"$OUT/inc" -I"$OUT/dk/include" $RENDER -c base/gpu/dk/system.c -o "$OUT/render/system.c.o"
-PLAIN="nice -n 10 clang -target arm64-apple-macos15 -O1 -g -w -std=gnu11 -fno-strict-aliasing -fwrapv -DHOST_MAC=1 -DWITH_MEASURE=$WITH_MEASURE -Ibase/recomp -Ibase/platform -Ibase/runtime -Ibase/third_party -Igenerated"
+PLAIN="nice -n 10 clang -target arm64-apple-macos15 -O1 -g -w -std=gnu11 -fno-strict-aliasing -fwrapv -DHOST_MAC=1 -DWITH_MEASURE=$WITH_MEASURE $COUNTED -Ibase/recomp -Ibase/platform -Ibase/runtime -Ibase/third_party -Igenerated"
 $PLAIN -Dreaddir=stand_readdir -c base/runtime/files.c -o "$OUT/render/files.c.o"
 $PLAIN -Ibase/platform/mac -Dhost_pool_map=mac_pool_map -Dhost_wake=mac_wake -Dhost_wait=mac_wait -Dhost_reserve=mac_reserve -Dhost_release=mac_release -Dhost_memory_describe=mac_memory_describe "-DGAME_NAME=\"$GAME-nx\"" -c base/platform/mac/host_mac.c -o "$OUT/render/host_mac.c.o"
 $PLAIN -Dqueue_trigger=stand_trigger -c base/gpu/pm4/processor.c -o "$OUT/render/processor.c.o"
@@ -45,9 +50,9 @@ if [ -d "$FFMPEG/include" ]; then
 else
   echo "no ffmpeg in $FFMPEG: the movies go through the decoder of the Mac, not through the code of the Switch"
 fi
-{ grep -vE "gpu/metal|$OWN" out/mac/objects.txt | sed 's#^#out/mac/#'; ls "$OUT"/render/*.o "$OUT"/deko/*.o; } > "$OUT/objects.txt"
+{ grep -vE "gpu/metal|$OWN" "$MADE/objects.txt" | sed "s#^#$MADE/#"; ls "$OUT"/render/*.o "$OUT"/deko/*.o; } > "$OUT/objects.txt"
 SEEN="$(printf -- '-Wl,-U,___wrap_%s ' nvMapCreate nvMapClose nvAddressSpaceMap nvAddressSpaceMapFixed nvAddressSpaceUnmap nvGpuChannelAppendEntry nvioctlChannel_AllocGpfifoEx2 nvioctlChannel_KickoffPb) -Wl,-U,_dk_render_samples"
-clang++ -target arm64-apple-macos15 $SEEN -o "$OUT/game.new" @"$OUT/objects.txt" out/shader/libgcn_recompiler.a "$SDK"/lib/libspirv-cross-{msl,glsl,core}.a $MOVIES \
+$LINK -target arm64-apple-macos15 $SEEN -o "$OUT/game.new" @"$OUT/objects.txt" out/shader/libgcn_recompiler.a "$SDK"/lib/libspirv-cross-{msl,glsl,core}.a $MOVIES \
   -framework AudioToolbox -framework CoreFoundation -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework ImageIO -framework Foundation 2> >(grep -v "ld: warning" >&2)
 mv "$OUT/game.new" "$OUT/game"
 echo "the stand is built"
