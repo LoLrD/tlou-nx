@@ -19,8 +19,8 @@ build the program from it yourself.
 
 ## How it runs
 
-25 to 30 frames a second in handheld mode at stock clocks with Detail at Low, the default, and about 20 in the heaviest places. It is
-playable, not smooth: expect it to slow down in crowds.
+25 to 30 frames a second in handheld mode at stock clocks with Detail at Low, the default, and about 20 in the heaviest places. It
+slows down most in crowds.
 
 The clocks are 1020 MHz for the processor, 460.8 MHz for the graphics and 1600 MHz for the memory.
 
