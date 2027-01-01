@@ -2,11 +2,12 @@
 #include "sizes.h"
 
 #include "../../../base/gpu/pm4/pm4.h"
+#include "../../../base/gpu/shader/edit.h"
 
-enum { SHARP_HEIGHT = 720 };
+enum { SHARP_HEIGHT = 720, QUARTER = 4 };
 enum { MODE_SEEN = 0x178C2D0, SCREEN = 0x179F820, TARGETS = 0x17A1290, OPTIONS = 0x181A770, POST = 0x1A75F30 };
 enum { SCREEN_SIZE = 8, SCREEN_SCALE = 0x10, SCREEN_SHAPE = 0x18, SCENE_SIZE = 0x24, SMOOTH_AT_THE_END = 0x1B7, STRETCH = 0x4C8 };
-enum { TARGET = 0x58, SCENE = 0x1B, WHOLE = 0x1C, SMOOTH = 0x24, MOVIE = 0x27, FORMAT = 0x1A };
+enum { TARGET = 0x58, SCENE = 0x1B, WHOLE = 0x1C, SMOOTH = 0x24, MOVIE = 0x27, SOFT_SHADOW_READ = 0x3F, SOFT_SHADOW = 0x40, FORMAT = 0x1A };
 enum { VIEW = 8, SURFACES = 0x20, WRITABLE = 0x30 };
 enum { SETS = 0x4850, SET = 0x50, MOVIE_SET = 0x5B, SCREEN_SURFACES = 0x7A08, SCREEN_WRITABLE = 0x7A10, BUFFERS = 3 };
 enum { PICTURE_WORDS = 0x20, TABLE_BYTES = 0x64, TABLE_KIND = 0x45, TABLE_ALIGN = 0x40, WRITTEN_BY_SHADERS = 0x6E, CACHES = 0x2000000, GROUP = 8 };
@@ -81,8 +82,14 @@ GUEST Ret f_0a87010(u64 rdi, u64 rsi, u64 rdx, u64 rcx, u64 r8, u64 r9, u64 rsp,
     return f_0a87010_original(rdi, rsi, rdx, rcx, r8, r9, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
 }
 
+void scene_soft_shadow(u64 *width, u64 *height) {
+    *width = (u32)*width * QUARTER / shader_grid_step;
+    *height = (u32)*height * QUARTER / shader_grid_step;
+}
+
 void scene_target_size(u64 target, u64 *width, u64 *height) {
     if ((u32)target == WHOLE) scene_screen(width, height);
+    if ((u32)target == SOFT_SHADOW || (u32)target == SOFT_SHADOW_READ) scene_soft_shadow(width, height);
 }
 
 static void target_add(u64 targets, u64 device, u64 heap, u32 target, u64 width, u64 height, u64 rsp, Thread *c) {

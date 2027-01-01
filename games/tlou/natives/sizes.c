@@ -8,7 +8,7 @@
 
 enum { COLOURS = 182, COLOUR = 0x58, COLOUR_SIZE = 0x44, DEPTHS = 26, DEPTH = 0x60, DEPTH_SIZE = 0x4C, SIZE_BYTES = 12, DEPTHS_AT = COLOURS * COLOUR, FIELDS_AT = 0x7A44, FIELDS = 12, TABLE = 0x7A58 };
 enum { TARGETS = 0x17A1290, ADDRESS_HIGH = 0x3F, PITCH_SHIFT = 13, PITCH_MASK = 0x3FFF };
-enum { HEAPS = 0x1512C28, HEAP_COUNT = 0x44, HEAP_STATE = 0x50, SCREEN_DEPTH = 0x19, SETS = 4, STEPS = 256 };
+enum { HEAPS = 0x1512C28, HEAP_COUNT = 0x44, HEAP_STATE = 0x50, SCREEN_DEPTH = 0x19, SOFT_SHADOW_DEPTH = 0x18, SETS = 4, STEPS = 256 };
 
 typedef struct {
     u64 position, end, start, flags;
@@ -66,6 +66,7 @@ void sizes_placed(void) {
 
 GUEST Ret f_0abcfa0(u64 targets, u64 heap, u64 out, u64 target, u64 width, u64 height, u64 rsp, Thread *c, V x0, V x1, V x2, V x3, V x4, V x5, V x6, V x7) {
     if ((u32)target == SCREEN_DEPTH) scene_screen(&width, &height);
+    if ((u32)target == SOFT_SHADOW_DEPTH) scene_soft_shadow(&width, &height);
     Ret made = f_0abcfa0_original(targets, heap, out, target, width, height, rsp, c, x0, x1, x2, x3, x4, x5, x6, x7);
     sizes_placed();
     return made;

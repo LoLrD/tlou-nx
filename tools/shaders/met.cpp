@@ -6,7 +6,7 @@
 
 namespace {
 
-constexpr uint32_t OLD_SCENE = 960 << 16 | 540;
+constexpr uint32_t OLD_SCENE = 960 << 16 | 540, OLD_STEP = 4;
 
 using Key = std::pair<uint64_t, uint32_t>;
 
@@ -62,7 +62,7 @@ Input met_input(const std::filesystem::path &path, const Set &set) {
         uint32_t *words = (uint32_t *)data;
         for (uint64_t k = 0; k < std::min(head.size, input.code_end - head.at) / 4; ++k)
             for (const SceneNumber *number = scene_numbers; number < scene_numbers + scene_number_count; ++number)
-                if (words[k] == scene_word(number, OLD_SCENE)) words[k] = number->word;
+                if (words[k] == scene_word(number, OLD_SCENE, OLD_STEP)) words[k] = number->word;
     }
     input.name = catalog_name(input.head.code, replay, &input);
     return input;

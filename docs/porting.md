@@ -175,6 +175,9 @@ the scene can have. The game must leave the numbers alone; the packer compiles s
 `gpu_submit_scene` tells the renderer the size in use. The first size is packed whole, the others against it, so a copy takes about a
 twenty-fifth of its place.
 
+The numbers are the sides of the grid of the soft shadow. `shader_grid_step` tells how many pixels of the scene a cell of it takes, as
+on the PS4 two, and `gpu_scene_step` names a shader that means the quarter of the scene instead.
+
 The translation of a shader can be too big for the compiler of the console: a shader that keeps an array in registers and indexes it
 turns into thousands of comparisons. The log of `pack.sh` then says `scratch: … bytes`, and the console journal `has no code`. Such a
 shader can be written by hand: `games/<name>/shaders/<hash>.glsl` is compiled instead of the translation, with the same bindings,

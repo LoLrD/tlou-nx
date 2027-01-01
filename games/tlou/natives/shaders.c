@@ -2,9 +2,11 @@
 #include "../../../base/gpu/shader/edit.h"
 
 enum { COPY_WORDS = 0x82C46B8B, COPY_FEW_WORDS = 0x3F8BAC22, COUNT = 6, FILL = 0x3F8640E, FILL_BYTES = 8, VALUE = 4 };
-enum { DEPTH_BLUR_FIRST = 0xE772672A, DEPTH_BLUR_ACROSS = 0x1C79578B, DEPTH_BLUR_DOWN = 0x0506B946, SCENE_TO_SCREEN = 0x0C94A3E5, SCENE_TO_SCREEN_GAMMA = 0x9E182DDB, SMOOTH_EDGES = 0x15D34DCB, COPY_COLOR = 0x3E891345, LAST_COLORS = 0x440CA07C, MOTION_DEPTH = 0xEBC15A8B, MOTION_DEPTH_BIT = 0x10, CLOTH_64 = 0x4DDCC090, CLOTH_128 = 0x106BEAFD, CLOTH_256 = 0x12C24522, CLOTH_512 = 0xE44070DB, CLOTH_JOINTS = 6, CLOTH_JOINTS_BEFORE = 29 };
+enum { DEPTH_BLUR_FIRST = 0xE772672A, DEPTH_BLUR_ACROSS = 0x1C79578B, DEPTH_BLUR_DOWN = 0x0506B946, SCENE_TO_SCREEN = 0x0C94A3E5, SCENE_TO_SCREEN_GAMMA = 0x9E182DDB, SMOOTH_EDGES = 0x15D34DCB, COPY_COLOR = 0x3E891345, LAST_COLORS = 0x440CA07C, MOTION_DEPTH = 0xEBC15A8B, MOTION_DEPTH_BIT = 0x10, CLOTH_64 = 0x4DDCC090, CLOTH_128 = 0x106BEAFD, CLOTH_256 = 0x12C24522, CLOTH_512 = 0xE44070DB, CLOTH_JOINTS = 6, CLOTH_JOINTS_BEFORE = 29, FOG_TO_SCENE = 0x32F47B40, FOG_STEP = 4 };
 
 const ShaderEdit shader_edits[] = {
+    {0x42CB16A5, 33, 0x20021E05, 0x20021E80},
+    {0x42CB16A5, 43, 0x20021E04, 0x20021E80},
     {0x42CB16A5, 69, 0x00060010, 0x00060F10},
     {0x75B23A3E, 27, 0xBF8C0F72, 0x262A2AA0},
     {0x951B339E, 22, 0xBF8C0F71, 0x262424A0},
@@ -14,12 +16,14 @@ const ShaderEdit shader_edits[] = {
 };
 const u32 shader_edit_count = sizeof shader_edits / sizeof *shader_edits;
 
-const u32 shader_grid_step = 4;
+const u32 shader_grid_step = 2;
 
 const SceneNumber scene_numbers[] = {{0x43F00000, false, false}, {0x43870000, true, false}, {0x3B088889, false, true}, {0x3B72B9D6, true, true}};
 const u32 scene_number_count = sizeof scene_numbers / sizeof *scene_numbers;
 const u32 scene_sizes[] = {896 << 16 | 504, 768 << 16 | 432, 960 << 16 | 540, 1024 << 16 | 576, 1152 << 16 | 648, 1280 << 16 | 720};
 const u32 scene_size_count = sizeof scene_sizes / sizeof *scene_sizes;
+
+u32 gpu_scene_step(u64 hash) { return hash == FOG_TO_SCENE ? FOG_STEP : shader_grid_step; }
 
 const SkinShader *gpu_shader_skin(u64 hash) {
     static const SkinShader list[] = {

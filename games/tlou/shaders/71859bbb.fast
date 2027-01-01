@@ -1,0 +1,138 @@
+#version 450
+#extension GL_ARB_gpu_shader_int64 : require
+#extension GL_ARB_shader_ballot : require
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(binding = 2, std140) uniform constants
+{
+    uvec4 grid;
+    vec4 rays, lens, curve, view[4];
+} constants_1;
+
+layout(binding = 1, std430) readonly buffer ssbo_2
+{
+    vec4 data[];
+} people;
+
+layout(binding = 0) uniform writeonly image2D cs_img3;
+layout(binding = 0) uniform sampler2D _1689;
+layout(binding = 1) uniform sampler2D _1692;
+layout(binding = 2) uniform sampler2D _1694;
+
+const uint WAVE = 32u, WAVES = 8u, SIDE = 16u, GROUP = 256u, MOST = 256u, ROWS = 4u;
+
+shared vec2 ends[WAVES];
+shared uint many;
+shared vec4 rounds[MOST], axes[MOST];
+
+vec2 farther(vec2 a, uint lane)
+{
+    vec2 b = readInvocationARB(a, lane);
+    return vec2(min(a.x, b.x), max(a.y, b.y));
+}
+
+vec2 ends_of_wave(float depth)
+{
+    uint lane = gl_SubGroupInvocationARB;
+    vec2 found = vec2(depth);
+    found = farther(found, lane ^ 16u);
+    found = farther(found, lane ^ 8u);
+    found = farther(found, lane ^ 4u);
+    found = farther(found, lane ^ 2u);
+    return farther(found, lane ^ 1u);
+}
+
+vec2 ray_at(vec2 cell)
+{
+    vec2 screen = (cell + 0.5) * 2.0 / vec2(constants_1.grid.xy) - 1.0;
+    return constants_1.rays.yw * vec2(screen.x, -screen.y) - constants_1.lens.zw;
+}
+
+vec3 turned_back(vec3 way) { return vec3(dot(constants_1.view[0].xyz, way), dot(constants_1.view[1].xyz, way), dot(constants_1.view[2].xyz, way)); }
+
+float fade() { return constants_1.curve.x * constants_1.curve.x / (1.0 - constants_1.curve.x * constants_1.curve.x); }
+
+void choose(uint ball)
+{
+    vec2 depth = ends[0];
+    for (uint k = 1u; k < WAVES; ++k) depth = vec2(min(depth.x, ends[k].x), max(depth.y, ends[k].y));
+    vec2 corner = vec2(gl_WorkGroupID.xy * SIDE), one = ray_at(corner), two = ray_at(corner + float(SIDE - 1u));
+    vec2 low = min(one, two), high = max(one, two), slant = 1.0 + max(low * low, high * high);
+    vec3 from = vec3(min(low * depth.x, low * depth.y), depth.x), to = vec3(max(high * depth.x, high * depth.y), depth.y), eye = turned_back(constants_1.view[3].xyz);
+    for (; ball < constants_1.grid.z; ball += GROUP)
+    {
+        vec4 round = people.data[ball * ROWS];
+        vec3 center = constants_1.view[0].xyz * round.x + constants_1.view[1].xyz * round.y + constants_1.view[2].xyz * round.z + constants_1.view[3].xyz;
+        vec3 away = max(vec3(0.0), max(from - center, center - to));
+        vec2 aside = max(vec2(0.0), max(low * center.z - center.xy, center.xy - high * center.z));
+        float reach = round.w * round.w;
+        if (dot(away, away) < reach && aside.x * aside.x < slant.x * reach && aside.y * aside.y < slant.y * reach)
+        {
+            uint at = atomicAdd(many, 1u);
+            if (at >= MOST) return;
+            vec4 along = people.data[ball * ROWS + 1u];
+            float stretch = people.data[ball * ROWS + 3u].w;
+            rounds[at] = vec4(round.xyz + eye, (1.0 + fade()) / reach);
+            axes[at] = vec4(along.xyz * sqrt(max(0.0, 1.0 - stretch * stretch)), along.w);
+        }
+    }
+}
+
+vec3 normal_of(vec2 kept)
+{
+    vec2 flat_way = kept * 2.0 - 1.0;
+    float up = 1.0 - abs(flat_way.x) - abs(flat_way.y);
+    vec2 turned = (1.0 - abs(flat_way.yx)) * vec2(flat_way.x >= 0.0 ? 1.0 : -1.0, flat_way.y >= 0.0 ? 1.0 : -1.0);
+    return normalize(vec3(up >= 0.0 ? flat_way : turned, up));
+}
+
+float bent(float light, float bend)
+{
+    float square = bend * bend, scale = (square + 1.0) / (1.0 + 2.0 * bend + square);
+    return (light * scale + 2.0 * bend * scale - bend) * light + (square * scale - square + bend);
+}
+
+void main()
+{
+    uvec2 cell = min(gl_WorkGroupID.xy * SIDE + gl_LocalInvocationID.xy, constants_1.grid.xy - 1u);
+    ivec2 pixel = ivec2(cell * constants_1.grid.w);
+    float depth = constants_1.lens.y / (texelFetch(_1692, pixel, 0).x - constants_1.lens.x);
+    vec2 around = ends_of_wave(depth);
+    uint lane = gl_LocalInvocationIndex;
+    if (lane % WAVE == 0u) ends[lane / WAVE] = around;
+    if (lane == 0u) many = 0u;
+    memoryBarrierShared();
+    barrier();
+    if (lane < constants_1.grid.z) choose(lane);
+    memoryBarrierShared();
+    barrier();
+    uint count = min(many, MOST);
+    vec2 light = vec2(1.0);
+    if (count > 0u)
+    {
+        vec3 place = turned_back(vec3(ray_at(vec2(cell)) * depth, depth)), normal = normal_of(texelFetch(_1689, pixel, 0).xy);
+        float edge = 1.0 + fade();
+        for (uint k = 0u; k < count; k += 2u)
+        {
+            vec4 one = rounds[k], two = rounds[k + 1u];
+            vec3 to_one = place - one.xyz, to_two = place - two.xyz;
+            vec2 far = vec2(dot(to_one, to_one), dot(to_two, to_two)), strength = max(edge - far * vec2(one.w, two.w), 0.0);
+            if (k + 1u == count) strength.y = 0.0;
+            if (strength.x + strength.y > 0.0)
+            {
+                vec4 first = axes[k], second = axes[k + 1u];
+                vec2 up = vec2(dot(first.xyz, to_one), dot(second.xyz, to_two)), facing = vec2(dot(first.xyz, normal), dot(second.xyz, normal)), ahead = vec2(dot(to_one, normal), dot(to_two, normal));
+                vec2 near = inversesqrt(far - up * up), level = inversesqrt(1.0 - facing * facing);
+                vec2 wide = clamp(vec2(first.w, second.w) * near, 0.0, 1.0), turn = clamp(level * near * (up * facing - ahead), 0.0, 1.0);
+                vec2 across = turn * 0.998046875 + 0.0009765625, down = wide * 0.9921875 + 0.00390625;
+                vec2 kept = vec2(textureLod(_1694, vec2(across.x, down.x), 0.0).x, textureLod(_1694, vec2(across.y, down.y), 0.0).x);
+                strength = min(strength, 1.0);
+                vec2 around_them = 1.0 - strength * wide * wide, under_them = kept * strength + (1.0 - strength);
+                light *= vec2(around_them.x * around_them.y, under_them.x * under_them.y);
+            }
+        }
+        light = vec2(bent(light.x, constants_1.curve.y), bent(light.y, constants_1.curve.z));
+    }
+    imageStore(cs_img3, ivec2(cell), vec4(light, 0.0, 0.0));
+}

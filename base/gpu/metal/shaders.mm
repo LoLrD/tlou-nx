@@ -49,7 +49,7 @@ bool source_read(void *context, u64 at, void *out, u64 size) {
     Source *source = (Source *)context;
     if (!guest_read(nullptr, at, out, size)) return false;
     source->other |= !shader_edit(source->hash, source->code, at, out, size);
-    if (at >= source->code && at < source->end) scene_fit((u32 *)out, std::min(size, source->end - at) / 4, gpu_scene);
+    if (at >= source->code && at < source->end) scene_fit(source->hash, (u32 *)out, std::min(size, source->end - at) / 4, gpu_scene);
     return true;
 }
 

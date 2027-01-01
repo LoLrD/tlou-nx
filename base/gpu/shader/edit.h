@@ -22,6 +22,8 @@ extern const SceneNumber scene_numbers[];
 extern const u32 scene_number_count;
 extern const u32 scene_sizes[];
 extern const u32 scene_size_count;
+
+u32 gpu_scene_step(u64 hash);
 #ifdef __cplusplus
 }
 #endif
@@ -32,17 +34,17 @@ static inline const SceneNumber *scene_number(u32 word) {
     return 0;
 }
 
-static inline u32 scene_word(const SceneNumber *number, u32 scene) {
-    float side = (float)(number->down ? scene & 0xFFFF : scene >> 16) / 4, value = number->inverse ? 1 / side : side;
+static inline u32 scene_word(const SceneNumber *number, u32 scene, u32 step) {
+    float side = (float)(number->down ? scene & 0xFFFF : scene >> 16) / step, value = number->inverse ? 1 / side : side;
     u32 word;
     __builtin_memcpy(&word, &value, sizeof word);
     return word;
 }
 
-static inline void scene_fit(u32 *words, u64 count, u32 scene) {
+static inline void scene_fit(u64 hash, u32 *words, u64 count, u32 scene) {
     for (u32 *word = words; word < words + count; ++word) {
         const SceneNumber *number = scene_number(*word);
-        if (number) *word = scene_word(number, scene);
+        if (number) *word = scene_word(number, scene, gpu_scene_step(hash));
     }
 }
 

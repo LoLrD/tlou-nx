@@ -595,7 +595,7 @@ bool replay_edited(void *context, uint64_t at, void *out, uint64_t size) {
     Input *input = (Input *)context;
     if (!replay(context, at, out, size)) return false;
     input->other |= !shader_edit(input->head.hash, input->head.code, at, out, size);
-    if (input->scene && at >= input->head.code && at < input->code_end) scene_fit((uint32_t *)out, std::min(size, input->code_end - at) / 4, input->scene);
+    if (input->scene && at >= input->head.code && at < input->code_end) scene_fit(input->head.hash, (uint32_t *)out, std::min(size, input->code_end - at) / 4, input->scene);
     return true;
 }
 

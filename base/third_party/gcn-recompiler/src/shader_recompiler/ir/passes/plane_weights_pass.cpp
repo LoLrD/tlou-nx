@@ -96,7 +96,7 @@ std::optional<Cell> CellOf(IR::Block* block, IR::Block::iterator weight) {
 }
 
 struct Axis {
-    IR::Value near, far, cells, pixel;
+    IR::Value near, far, cells, pixel, offset;
 };
 
 std::optional<Axis> AxisOf(const IR::Value& a, const IR::Value& b) {
@@ -122,7 +122,7 @@ std::optional<Axis> AxisOf(const IR::Value& a, const IR::Value& b) {
             const auto grid = Split(back->Arg(side), IR::Opcode::FPMul32, number);
             const IR::Inst* const offset = Find(back->Arg(side ^ 1), IR::Opcode::FPNeg32);
             if (grid && offset && offset->Arg(0) == moved->other) {
-                return Axis{near, far, grid->known, grid->other};
+                return Axis{near, far, grid->known, grid->other, moved->other};
             }
         }
     }
@@ -176,7 +176,9 @@ void WeighByPlane(IR::Program& program, const std::array<Cell, CELLS>& cells, co
     const IR::F32 by_x{ir.FPMul(cell_x, whole)};
     const IR::F32 by_y{ir.FPMul(cell_y, whole)};
     const auto inside = [&](const Axis& axis) {
-        return ir.FPMul(IR::F32{axis.cells}, ir.FPSub(IR::F32{axis.pixel}, IR::F32{axis.near}));
+        const IR::F32 early{ir.FPSub(IR::F32{axis.offset}, number(HALF_A_PIXEL / step))};
+        return ir.FPAdd(
+            ir.FPMul(IR::F32{axis.cells}, ir.FPSub(IR::F32{axis.pixel}, IR::F32{axis.near})), early);
     };
     const IR::F32 here{ir.FPAdd(ir.FPMul(IR::F32{any.bias}, sharp), ir.FPMul(near, whole))};
     const IR::F32 corner{ir.FPSub(ir.FPSub(here, ir.FPMul(by_x, inside(across))),
