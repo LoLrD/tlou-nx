@@ -165,6 +165,9 @@ Copy from `out/sd/switch/tlou-nx` to `/switch/tlou-nx` on the card:
 
 Everything else in the folder `game`, saves and settings stay.
 
+From 0.1.4 or older to 0.2.0 the build tools are new and every shader is compiled again, so this build takes almost as long as the
+first one.
+
 If you come from 0.1.2, the build also makes the archives in the result folder smaller, about 23 GB instead of 29. Copy the folder
 `game` again if you want that space on the card, the old archives work with the new program too.
 
@@ -286,7 +289,7 @@ Large textures are read smaller, or the memory of the console is not enough. Thi
 ### 5. Shaders
 
 The longest step. Every shader of the game is found in its files and compiled for the GPU of the Switch, about 145 thousand
-variants. Making the set again took us about twenty minutes, the first time takes longer.
+variants. Making the whole set took us over an hour on five cores, a change of a few shaders takes minutes.
 
 ```bash
 tools/shaders/pack.sh

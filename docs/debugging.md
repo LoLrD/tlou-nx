@@ -232,10 +232,10 @@ image layout, waits and memory are different, so an error there shows only on th
   otherwise `not seen`. Two rows check the measuring itself: `nothing` must be `not seen`, `3 ms of extra work` must show about 3 for `command thread`.
   When one of them does not, do not trust the table. The picture is the player's own, only the street is full, whatever `crowd` says, and the table
   tells how many people were there, so that `usual` can be compared with the journal of an ordinary game.
-  `measure_only = "sound, fast_pitch"` measures only these groups or single switches, for those the first table left in doubt, at most four minutes
+  `measure_only = "skip_covered, exact_waits"` measures only these switches, for those the first table left in doubt, at most four minutes
   in a place. A place where none of them is measured is passed by, and when no place measures them, the journal says so and the game starts as usual.
   The corner of the screen shows how much is done and how many minutes are left, the journal tells the minutes before the place is there. Without
-  `measure_only` it is long: `city` takes 14 minutes, `city-live` 23, `ride` 16.
+  `measure_only` it is long: `city` takes 6 minutes, `city-live` 10, `ride` 6.
 - `measure_table = "1"` beside `measure` prices all the switches at once. The port reads `keys/<place>-1.txt` beside the settings file
   and stops at once when a table is missing or asks for a switch this build does not have. The first line names the
   columns: `+` joins switches that go together, `=3000` is the value a switch works with instead of 1, `=0:1000` also gives another value than 0 for
