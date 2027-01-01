@@ -1,18 +1,18 @@
 FROM devkitpro/devkita64:20260219
 
-ARG LLVM=19
+ARG LLVM_VERSION=23
 ARG JOBS=6
 ARG SPIRV_CROSS_TAG=vulkan-sdk-1.4.363.0
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bc ca-certificates ccache cmake curl ffmpeg git gnupg liblz4-dev ninja-build python3-venv rsync \
  && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm.gpg \
- && echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-${LLVM} main" \
+ && echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-${LLVM_VERSION} main" \
       > /etc/apt/sources.list.d/llvm.list \
  && apt-get update && apt-get install -y --no-install-recommends \
-      clang-${LLVM} libc++-${LLVM}-dev libc++abi-${LLVM}-dev \
+      clang-${LLVM_VERSION} lld-${LLVM_VERSION} llvm-${LLVM_VERSION} libc++-${LLVM_VERSION}-dev libc++abi-${LLVM_VERSION}-dev \
  && rm -rf /var/lib/apt/lists/* \
- && ln -s /usr/bin/clang-${LLVM} /usr/local/bin/clang && ln -s /usr/bin/clang++-${LLVM} /usr/local/bin/clang++
+ && ln -s /usr/bin/clang-${LLVM_VERSION} /usr/local/bin/clang && ln -s /usr/bin/clang++-${LLVM_VERSION} /usr/local/bin/clang++
 
 RUN mkdir -p /opt/lz4/include /opt/lz4/lib \
  && cp /usr/include/lz4.h /usr/include/lz4hc.h /opt/lz4/include/ \
@@ -34,6 +34,6 @@ RUN set -eux; git clone --depth 1 --branch "$SPIRV_CROSS_TAG" https://github.com
 
 RUN git clone https://github.com/switchbrew/nx-hbloader.git /opt/nx-hbloader
 
-ENV PATH=/opt/venv/bin:$PATH
+ENV PATH=/opt/venv/bin:$PATH LLVM=/usr/lib/llvm-${LLVM_VERSION}/bin LLD=/usr/lib/llvm-${LLVM_VERSION}/bin
 WORKDIR /work
 ENTRYPOINT ["bash", "/src/tools/docker/build.sh"]

@@ -149,7 +149,7 @@ prepare_folders() {
   ln -sfn /opt/venv "$WORK/venv"
   image="$(sha256sum < tools/docker/Dockerfile)"
   if [ "$(cat "$WORK/image.sum" 2> /dev/null)" != "$image" ]; then
-    rm -rf out/switch out/shader out/tools out/pack
+    rm -rf out/switch out/switch-* out/shader out/tools out/pack
     echo "$image" > "$WORK/image.sum"
   fi
 }
@@ -172,7 +172,7 @@ check_mip_mode() {
 }
 
 use_clang() {
-  export CC=clang CXX=clang++ CFLAGS=-fsigned-char CXXFLAGS="-stdlib=libc++ -fsigned-char" LDFLAGS=-stdlib=libc++
+  export CC=clang CXX=clang++ CFLAGS=-fsigned-char CXXFLAGS="-stdlib=libc++ -fsigned-char -include cstdlib" LDFLAGS=-stdlib=libc++
 }
 
 program() {
@@ -210,7 +210,7 @@ shaders() {
 
 link() {
   bash tools/switch/link.sh
-  cp "out/switch/$APP.nro" "$CARD/"
+  cp "$OUT_SWITCH/$APP.nro" "$CARD/"
   cp out/shaders/all.bin "$CARD/$APP-shaders.bin"
   rm -f "$ICONS/sce_sys"/*
   cp "$DISC_DATA/sce_sys/param.sfo" "$DISC_DATA/sce_sys/${ICON%.*}"*".${ICON##*.}" "$ICONS/sce_sys/"
@@ -254,7 +254,7 @@ build_card() {
 
 build_icon() {
   [ -f /keys/prod.keys ] || { echo "There is no prod.keys in the folder you gave." >&2; exit 1; }
-  [ -f "out/switch/$APP.nro" ] && [ -f "$ICONS/sce_sys/$ICON" ] || { echo "Build the game first, then its icon." >&2; exit 1; }
+  [ -f "$OUT_SWITCH/$APP.nro" ] && [ -f "$ICONS/sce_sys/$ICON" ] || { echo "Build the game first, then its icon." >&2; exit 1; }
   mkdir -p "$SD"
   DISC_DATA="$ICONS" LOADER_FROM=/opt/nx-hbloader FORWARDER_PYTHON=/opt/venv/bin/python SWITCH_PROD_KEYS=/keys/prod.keys \
     bash tools/switch/forwarder.sh
